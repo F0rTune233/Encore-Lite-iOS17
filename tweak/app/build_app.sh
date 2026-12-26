@@ -10,8 +10,9 @@ rm -rf "$APP"; mkdir -p "$APP"
 
 IOS_MIN=${ENCORE_IOS_MIN:-16.0}
 HOST_IOS=${ENCORE_HOST_IOS:-16}
+MAX_TARGET_IOS=${ENCORE_MAX_TARGET_IOS:-26}
 clang -target "arm64-apple-ios${IOS_MIN}-macabi" -isysroot "$SDK" -mcpu=apple-a9 -fobjc-arc -O2 -Wall \
-  -DENCORE_HOST_IOS="$HOST_IOS" \
+  -DENCORE_HOST_IOS="$HOST_IOS" -DENCORE_MAX_TARGET_IOS="$MAX_TARGET_IOS" \
   -iframework "$SDK/System/iOSSupport/System/Library/Frameworks" -isystem "$SDK/System/iOSSupport/usr/include" \
   -framework UIKit -framework Foundation -framework CoreGraphics -framework UserNotifications -framework WebKit -lz \
   "$HERE/EncoreLite.m" "$HERE/DecryptDay.m" "$HERE/Install.m" -o "$APP/EncoreLite"

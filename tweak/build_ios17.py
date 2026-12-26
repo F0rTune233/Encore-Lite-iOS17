@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Build the Sileo package for iOS 17.0 on Dopamine-RootHide (iphoneos-arm64e).
 
-  python3 tweak/build_ios17.py
+  python3 tweak/build_ios17.py          # Version 1: iOS 18 edition
+  python3 tweak/build_ios17.py --ios26  # Version 2: iOS 18 + iOS 26 extended edition
 
 Output:
-  build/tweak-ios17/dev.px86.encore-lite_<version>_iphoneos-arm64e.deb
+  build/tweak-ios17/dev.px86.encore-lite_0.4.12-ios17.1_iphoneos-arm64e.deb
+  build/tweak-ios17-ios26/dev.px86.encore-lite_0.4.12-ios17.2-ios26_iphoneos-arm64e.deb
 """
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
@@ -20,7 +23,6 @@ import tarfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-OUT = ROOT / 'build/tweak-ios17'
 
 os.environ.setdefault('ENCORE_IOS_MIN', '17.0')
 os.environ.setdefault('ENCORE_HOST_IOS', '17')
@@ -30,7 +32,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from apple_platform import target_platform  # noqa: E402
 
 PATCHER = [HERE / 'patcher' / n for n in ('metallib.cpp', 'fixups.cpp', 'rewrite.cpp', 'exports.cpp', 'main.mm')]
-FLAGS = ['-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers', '-DENCORE_HOST_IOS=17', '-framework', 'Foundation']
+BASE_FLAGS = ['-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers', '-DENCORE_HOST_IOS=17', '-framework', 'Foundation']
 SUPPORT = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip() + '/System/iOSSupport/'
 UIKIT = ('-iframework', SUPPORT + 'System/Library/Frameworks', '-isystem', SUPPORT + 'usr/include', '-framework', 'UIKit')
 TIME = 1797984000
@@ -50,8 +52,8 @@ def run(*args, env=None):
     subprocess.run([str(a) for a in args], check=True, env=merged)
 
 
-def device(sources, name, *flags, entitlements=None, architectures=('arm64',)):
-    out = OUT / 'device' / name
+def device(out_dir, flags, sources, name, *extra_flags, entitlements=None, architectures=('arm64',)):
+    out = out_dir / 'device' / name
     out.parent.mkdir(parents=True, exist_ok=True)
     sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
     parts = []
@@ -61,7 +63,7 @@ def device(sources, name, *flags, entitlements=None, architectures=('arm64',)):
         run(
             compiler, '-target', architecture + '-apple-ios17.0-macabi',
             '-isysroot', sdk, '-mcpu=apple-a12', '-fobjc-arc',
-            *sources, *FLAGS, *flags, '-o', part,
+            *sources, *flags, *extra_flags, '-o', part,
         )
         target_platform(part, device=True)
         run('strip', '-x', part)
@@ -76,10 +78,10 @@ def device(sources, name, *flags, entitlements=None, architectures=('arm64',)):
     return out
 
 
-def data_files():
-    data = OUT / 'data'
+def data_files(out_dir, ios26=False):
+    data = out_dir / 'data'
     data.mkdir(parents=True, exist_ok=True)
-    catalog_src = ROOT / 'build/sdk17/SDK16.tsv'
+    catalog_src = ROOT / ('build/sdk17-ios26/SDK16.tsv' if ios26 else 'build/sdk17/SDK16.tsv')
     if not catalog_src.is_file():
         raise FileNotFoundError(f'Missing iOS 17 SDK catalog: {catalog_src}')
     (data / 'catalog.tsv').write_bytes(catalog_src.read_bytes())
@@ -89,8 +91,8 @@ def data_files():
     return data
 
 
-def side_by_side(library):
-    out = OUT / 'device/embedded' / library.name
+def side_by_side(out_dir, library):
+    out = out_dir / 'device/embedded' / library.name
     out.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(library, out)
     if COMPAT in subprocess.check_output(['otool', '-L', library], text=True):
@@ -103,12 +105,13 @@ def job(label, program, **more):
     return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
 
 
-def components(patcher, installer, launch, store, data):
+def components(out_dir, patcher, installer, launch, store, data, ios26=False):
     _number, root, _embeds, system = ROOTHIDE
     build = ROOT / 'build'
     beside = 'usr/lib/encore-lite/'
+    mobile_lib = build / ('mobile17-ios26/EncoreApps17.dylib' if ios26 else 'mobile17/EncoreApps17.dylib')
     libs = [
-        build / 'mobile17/EncoreApps17.dylib',
+        mobile_lib,
         build / 'synchronization/libswiftSynchronization.dylib',
         build / 'swift-darwin/libswift_errno.dylib',
         build / 'swift-darwin/libswift_stdio.dylib',
@@ -116,7 +119,7 @@ def components(patcher, installer, launch, store, data):
         build / 'image-playground/ImagePlayground',
         build / 'contacts/ContactProvider',
     ]
-    libraries = {beside + p.name: side_by_side(p) for p in libs}
+    libraries = {beside + p.name: side_by_side(out_dir, p) for p in libs}
 
     binaries = {
         **libraries,
@@ -189,14 +192,14 @@ def archive(files):
     return lzma.compress(raw.getvalue(), preset=9)
 
 
-def package(files):
+def package(out_dir, files, ios26=False):
     architecture = 'iphoneos-arm64e'
     root = ''
     fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@STATE@', '/var/lib/encore-lite')
     for name, (data, _mode) in files.items():
         assert not name.startswith('System/'), 'read-only on some phones: ' + name
         assert b'/Users/' not in data, 'local path in ' + name
-    control = fill('control-ios17')
+    control = fill('control-ios17-ios26' if ios26 else 'control-ios17')
     size = sum(len(d) for d, _ in files.values()) // 1024
     meta = {
         'control': ((control.rstrip('\n') + f'\nInstalled-Size: {size}\n').encode(), 0o644),
@@ -205,7 +208,7 @@ def package(files):
     for script in ('preinst', 'postinst', 'prerm', 'postrm'):
         meta[script] = (fill(script).encode(), 0o755)
     fields = dict(line.split(': ', 1) for line in control.splitlines() if ': ' in line and line[0] != ' ')
-    out = OUT / f"{fields['Package']}_{fields['Version']}_{fields['Architecture']}.deb"
+    out = out_dir / f"{fields['Package']}_{fields['Version']}_{fields['Architecture']}.deb"
     deb = b'!<arch>\n'
     for name, data in (('debian-binary', b'2.0\n'), ('control.tar.xz', archive(meta)), ('data.tar.xz', archive(files))):
         deb += ('%-16s%-12d%-6d%-6d%-8s%-10d`\n' % (name, TIME, 0, 0, '100644', len(data))).encode() + data + b'\n' * (len(data) % 2)
@@ -214,22 +217,33 @@ def package(files):
 
 
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    data = data_files()
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--ios26', action='store_true',
+                    help='package the iOS 18 + iOS 26 extended edition')
+    args = ap.parse_args()
+
+    out_dir = ROOT / ('build/tweak-ios17-ios26' if args.ios26 else 'build/tweak-ios17')
+    flags = list(BASE_FLAGS)
+    app_env = {'ENCORE_MAX_TARGET_IOS': '28'} if args.ios26 else {'ENCORE_MAX_TARGET_IOS': '26'}
+    if args.ios26:
+        flags += ['-DENCORE_MAX_TARGET_IOS=28', '-DENCORE_SPOOF_IOS26=1']
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    data = data_files(out_dir, ios26=args.ios26)
     run('bash', str(ROOT / 'scripts/build_decrypt_helper.sh'))
     run('python3', str(ROOT / 'scripts/build_widget_memory.py'))
-    run('bash', str(HERE / 'app/build_app.sh'))
+    run('bash', str(HERE / 'app/build_app.sh'), env=app_env)
 
     with ThreadPoolExecutor() as pool:
         patcher_f = pool.submit(
-            device, PATCHER, 'arm64e/encore-patch',
+            device, out_dir, flags, PATCHER, 'arm64e/encore-patch',
             '-std=c++17', '-DENCORE_JAILBREAK=2',
             entitlements=HERE / 'patcher/entitlements.plist',
             architectures=('arm64',),
         )
         tweak_fs = [
             pool.submit(
-                device, [HERE / folder / f'{name}.m'], f'arm64e/{name}.dylib',
+                device, out_dir, flags, [HERE / folder / f'{name}.m'], f'arm64e/{name}.dylib',
                 '-dynamiclib', '-install_name', f'/{TWEAKS}{name}.dylib',
                 *more, architectures=('arm64', 'arm64e'),
             )
@@ -242,8 +256,8 @@ def main():
         patcher = patcher_f.result()
         installer, launch, store = (f.result() for f in tweak_fs)
 
-    files = components(patcher, installer, launch, store, data)
-    out = package(files)
+    files = components(out_dir, patcher, installer, launch, store, data, ios26=args.ios26)
+    out = package(out_dir, files, ios26=args.ios26)
     print(f'{out}: {len(files)} files, {out.stat().st_size / 1e6:.2f} MB')
 
 

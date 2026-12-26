@@ -109,6 +109,9 @@ static BOOL reportsNewer(void) { return access(kOffFile.fileSystemRepresentation
 #ifndef ENCORE_HOST_IOS
 #define ENCORE_HOST_IOS 16
 #endif
+#ifndef ENCORE_MAX_TARGET_IOS
+#define ENCORE_MAX_TARGET_IOS 26
+#endif
 // EncoreStore, which shows GET*, runs on the target host iOS version.
 static BOOL hasDecryptDay(void) { return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == ENCORE_HOST_IOS; }
 static BOOL decryptDayOn(void) { return !access(kDecryptDayOn.fileSystemRepresentation, F_OK); }
@@ -778,7 +781,9 @@ static NSString *const kClear = @"logs";    // a request without an app
         : @"Downloads go through the App Store. Turn this on to get apps that need a newer iOS from decrypt.day.";
     if (section == SectionUpdates) return _updates.on ? @"When a new version of Encore Lite patches differently, it updates all patched apps by itself, one after the other."
         : @"After an update of Encore Lite, patched apps keep their older patch until you tap one and choose Update Patch. Newly installed apps are still patched by themselves.";
-    return _switch.on ? (ENCORE_HOST_IOS >= 17
+    return _switch.on ? (ENCORE_MAX_TARGET_IOS >= 27
+                         ? @"The App Store sees iOS 26.2 (or 18.7 if /private/var/tmp/encore-spoof-ios18 exists), offering iOS 18 and iOS 26 apps. Turn this off to keep apps on native versions."
+                         : ENCORE_HOST_IOS >= 17
                          ? @"The App Store sees iOS 18.7, so it offers apps that need iOS 18. Turn this off to keep apps from updating to versions that have to be patched."
                          : @"The App Store sees iOS 18.7, so it offers apps that need iOS 17 or 18. Turn this off to keep apps from updating to versions that have to be patched.")
         : [NSString stringWithFormat:@"The App Store sees iOS %@. Apps that need a newer one cannot be downloaded or updated.", UIDevice.currentDevice.systemVersion];

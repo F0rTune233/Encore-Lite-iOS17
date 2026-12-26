@@ -10,8 +10,38 @@
 #include <os/log.h>
 #include <unistd.h>
 
-// The newest version whose apps iOS 16 can decrypt: apps that require iOS 26 come only with newer FairPlay data.
-static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
+// Default spoofed OS version. In the iOS 26 extended edition (-DENCORE_SPOOF_IOS26=1), defaults to 26.2 (23C55)
+// and can be dropped back to 18.7 (22H20) at runtime by creating /private/var/tmp/encore-spoof-ios18,
+// or overridden by writing "<version> <build>" into /private/var/tmp/encore-spoof-version.
+#ifndef ENCORE_SPOOF_IOS26
+#define ENCORE_SPOOF_IOS26 0
+#endif
+
+static NSString *spoofVersion(void) {
+    NSString *custom = [[NSString stringWithContentsOfFile:@"/private/var/tmp/encore-spoof-version" encoding:NSUTF8StringEncoding error:nil]
+                        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (custom.length) {
+        NSArray<NSString *> *parts = [custom componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if (parts.count >= 1 && parts[0].length) return parts[0];
+    }
+#if ENCORE_SPOOF_IOS26
+    if (access("/private/var/tmp/encore-spoof-ios18", F_OK) != 0) return @"26.2";
+#endif
+    return @"18.7";
+}
+
+static NSString *spoofBuild(void) {
+    NSString *custom = [[NSString stringWithContentsOfFile:@"/private/var/tmp/encore-spoof-version" encoding:NSUTF8StringEncoding error:nil]
+                        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (custom.length) {
+        NSArray<NSString *> *parts = [custom componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if (parts.count >= 2 && parts[1].length) return parts[1];
+    }
+#if ENCORE_SPOOF_IOS26
+    if (access("/private/var/tmp/encore-spoof-ios18", F_OK) != 0) return @"23C55";
+#endif
+    return @"22H20";
+}
 
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
 
@@ -112,8 +142,9 @@ static NSURLRequest *withNewerVersion(NSURLRequest *request) {
     NSMutableDictionary *body = [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:NSPropertyListMutableContainers format:&format error:nil];
     if (![body isKindOfClass:NSDictionary.class]) return request;
     BOOL changed = NO;
-    for (NSString *key in @[@"osVersion", @"mtOsVersion"]) if (body[key]) { body[key] = kVersion; changed = YES; }
-    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) if (body[key]) { body[key] = kBuild; changed = YES; }
+    NSString *ver = spoofVersion(), *bld = spoofBuild();
+    for (NSString *key in @[@"osVersion", @"mtOsVersion"]) if (body[key]) { body[key] = ver; changed = YES; }
+    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) if (body[key]) { body[key] = bld; changed = YES; }
     NSData *data = changed ? [NSPropertyListSerialization dataWithPropertyList:body format:format options:0 error:nil] : nil;
     if (!data) return request;
     NSMutableURLRequest *copy = [request mutableCopy];
@@ -125,10 +156,15 @@ static NSURLRequest *withNewerVersion(NSURLRequest *request) {
 static void hookStore(void) {
     dlopen("/System/Library/PrivateFrameworks/AppleMediaServices.framework/AppleMediaServices", RTLD_LAZY);
     Class device = object_getClass(objc_getClass("AMSDevice")), session = objc_getClass("AMSURLSession");
-    for (NSArray *pair in @[@[@"productVersion", kVersion], @[@"buildVersion", kBuild]]) {
-        SEL s = NSSelectorFromString(pair[0]); NSString *newer = pair[1];
+    {
+        SEL s = sel_registerName("productVersion");
         __block IMP old = NULL;
-        old = hook(device, sel_getName(s), ^id(id self) { return enabled() ? newer : ((id (*)(id, SEL))old)(self, s); });
+        old = hook(device, sel_getName(s), ^id(id self) { return enabled() ? spoofVersion() : ((id (*)(id, SEL))old)(self, s); });
+    }
+    {
+        SEL s = sel_registerName("buildVersion");
+        __block IMP old = NULL;
+        old = hook(device, sel_getName(s), ^id(id self) { return enabled() ? spoofBuild() : ((id (*)(id, SEL))old)(self, s); });
     }
     {
         SEL s = sel_registerName("dataTaskWithRequest:completionHandler:");

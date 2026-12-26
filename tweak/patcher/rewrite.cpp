@@ -74,9 +74,18 @@ void setWeak(Bytes &d, const Import &e, bool weak) {
 #ifndef ENCORE_HOST_IOS
 #define ENCORE_HOST_IOS 16
 #endif
+#ifndef ENCORE_MAX_TARGET_IOS
+#define ENCORE_MAX_TARGET_IOS 26
+#endif
 
 // Frameworks absent from the host OS whose every import is therefore missing.
-#if ENCORE_HOST_IOS >= 17
+#if ENCORE_HOST_IOS >= 17 && ENCORE_MAX_TARGET_IOS >= 27
+const std::set<std::string> kUnmapped = {"MarketplaceKit", "libswiftSynchronization",
+                                         "libswift_errno", "libswift_stdio", "libswift_signal",
+                                         "libswift_Builtin_float", "libswift_DarwinFoundation1", "libswift_DarwinFoundation2",
+                                         "libswiftsys_time", "libswift_math", "libswift_time", "libswift_unistd",
+                                         "libswiftCompatibilitySpan"};
+#elif ENCORE_HOST_IOS >= 17
 const std::set<std::string> kUnmapped = {"MarketplaceKit", "libswiftSynchronization",
                                          "libswift_errno", "libswift_stdio", "libswift_signal"};
 #else
@@ -85,8 +94,15 @@ const std::set<std::string> kUnmapped = {"libswiftObservation", "MarketplaceKit"
 #endif
 const std::set<std::string> kSplitOverlays = {"libswift_errno", "libswift_stdio", "libswift_signal"};
 // The only modules whose missing functions get a zero-returning stand-in: apps guard the others at the feature level.
+#if ENCORE_MAX_TARGET_IOS >= 27
+const std::set<std::string> kStandInModules = {"SwiftUI", "SwiftUICore", "UIKit", "Foundation", "CoreGraphics", "Combine",
+                                               "Swift", "Observation", "StoreKit", "DataDetection", "FoundationModels",
+                                               "GenerativeModels", "IntelligencePlatform", "IntelligenceFlow",
+                                               "IntelligenceFlowProto", "PhotosIntelligence"};
+#else
 const std::set<std::string> kStandInModules = {"SwiftUI", "SwiftUICore", "UIKit", "Foundation", "CoreGraphics", "Combine",
                                                "Swift", "Observation", "StoreKit"};
+#endif
 // Initializers the compat library wraps under a shorter name of its own.
 const std::map<std::string, std::string> kRenamed = {
 #if ENCORE_HOST_IOS < 17

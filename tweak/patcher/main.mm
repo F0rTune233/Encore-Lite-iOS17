@@ -63,8 +63,12 @@ extern "C" int proc_pidpath(int, void *, uint32_t);
 #ifndef ENCORE_HOST_IOS
 #define ENCORE_HOST_IOS 16
 #endif
+#ifndef ENCORE_MAX_TARGET_IOS
+#define ENCORE_MAX_TARGET_IOS 26
+#endif
 static const int kHostIOS = ENCORE_HOST_IOS;
 static const int kTargetMinIOS = ENCORE_HOST_IOS + 1;
+static const int kTargetMaxIOS = ENCORE_MAX_TARGET_IOS;
 static const bool kEmbeds = ENCORE_JAILBREAK != ENCORE_ROOTFUL;
 
 static NSString *jailbreakRoot() {
@@ -578,7 +582,7 @@ static std::vector<App> installedApps() {
             NSDictionary *record = a.identifier.length ? recordOf(a.identifier) : nil;
             a.waits = a.identifier.length && marked(a.identifier, path);
             a.decrypted = a.waits || ([record[@"decrypted"] boolValue] && [path isEqual:record[@"path"]] && [a.version isEqual:record[@"version"]]);
-            if (a.identifier.length && a.executable.length && !a.decrypted && a.major >= kTargetMinIOS && a.major < 26 && conditionOf(a) == Foreign) a.decrypted = a.outside = true;
+            if (a.identifier.length && a.executable.length && !a.decrypted && a.major >= kTargetMinIOS && a.major < kTargetMaxIOS && conditionOf(a) == Foreign) a.decrypted = a.outside = true;
             if (!a.name.length) a.name = n.stringByDeletingPathExtension;
             if (a.identifier.length && a.executable.length && ![a.identifier hasPrefix:@"com.apple."]) out.push_back(a);
         }
@@ -850,7 +854,7 @@ static void patchApp(const App &a, bool settle = false) {
     }
     const bool signOnly = a.major < kTargetMinIOS;
     if (signOnly && !a.decrypted) fail(@"%@ supports iOS %d already", a.name, kHostIOS);
-    if (a.major >= 26) fail(@"%@ needs iOS %@: iOS %d cannot open its encryption", a.name, a.minimum, kHostIOS);
+    if (a.major >= kTargetMaxIOS) fail(@"%@ needs iOS %@: iOS %d cannot open its encryption", a.name, a.minimum, kHostIOS);
     switch (conditionOf(a)) {
     case Patched: {
         NSDictionary *record = recordOf(a.identifier);
@@ -1071,7 +1075,7 @@ static void report() {
         const bool failed = !busy && (old || c == Store) && [failure[@"build"] isEqual:old && adapterNow() ? updateOf(a, adapterNow()) : buildOf(a)];
         if (c == Patched) state = old ? @"outdated" : ours ? @"patched" : @"elsewhere";
         else if (c == Foreign) state = @"changed";
-        else if (a.major >= 26) state = @"unsupported";
+        else if (a.major >= kTargetMaxIOS) state = @"unsupported";
         else if (c == Store) state = [skipped containsObject:a.identifier] ? @"restored" : failed ? @"failed" : @"waiting";
         NSMutableDictionary *entry = [@{@"id": a.identifier, @"name": a.name, @"minimum": a.minimum, @"state": state, @"restorable": @(ours && c != Store && !record[@"discarded"]),
                                         @"kept": @(keptBytes(a.identifier))} mutableCopy];
@@ -1297,7 +1301,7 @@ static bool automaticPass() {
     // New apps first: those patched by an older version work already.
     std::vector<std::pair<App, bool>> todo;
     auto stopped = [&](const App &a) { return [failures[a.identifier][@"reason"] isEqual:kStopped]; };       // last: it may happen again
-    for (bool update : {false, true}) for (bool late : {false, true}) for (auto &a : apps) if (stopped(a) == late && (a.major >= kTargetMinIOS || (a.decrypted && !update)) && a.major < 26 && ![skipped containsObject:a.identifier]) todo.push_back({a, update});
+    for (bool update : {false, true}) for (bool late : {false, true}) for (auto &a : apps) if (stopped(a) == late && (a.major >= kTargetMinIOS || (a.decrypted && !update)) && a.major < kTargetMaxIOS && ![skipped containsObject:a.identifier]) todo.push_back({a, update});
     bool chosen = false;
     for (auto &[a, update] : todo) @autoreleasepool {
         if (serveRequests()) {              // somebody waits for those: not only after all the others
@@ -1406,7 +1410,7 @@ int main(int argc, char **argv) {
                     if (a.major < kTargetMinIOS) continue;
                     Condition c = conditionOf(a);
                     say(@"%-28s %-38s iOS %-6s %s", a.name.UTF8String, a.identifier.UTF8String, a.minimum.UTF8String,
-                        a.major >= 26 ? "cannot run" : c == Store ? "not patched" : c == Patched ? (recordOf(a.identifier) ? "patched" : "patched elsewhere") : "changed by something else");
+                        a.major >= kTargetMaxIOS ? "cannot run" : c == Store ? "not patched" : c == Patched ? (recordOf(a.identifier) ? "patched" : "patched elsewhere") : "changed by something else");
                 }
                 return 0;
             }

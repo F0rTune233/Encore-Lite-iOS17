@@ -128,8 +128,11 @@ void EncoreInstallIPA(NSString *ipa, NSString *itemID, NSString *name, NSString 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSDictionary *info = infoOfIPA(ipa);
         NSString *identifier = text(info[@"CFBundleIdentifier"]), *minimum = text(info[@"MinimumOSVersion"]), *error = nil;
+#ifndef ENCORE_MAX_TARGET_IOS
+#define ENCORE_MAX_TARGET_IOS 26
+#endif
         if (!identifier.length || [identifier containsString:@"/"] || [identifier hasPrefix:@"."]) error = @"The download is not an app iOS can read.";
-        else if (minimum.intValue >= 26) error = [NSString stringWithFormat:@"This app needs iOS %@. Encore Lite adapts apps up to iOS 18.", minimum];
+        else if (minimum.intValue >= ENCORE_MAX_TARGET_IOS) error = [NSString stringWithFormat:@"This app needs iOS %@. Encore Lite adapts apps below iOS %d.", minimum, ENCORE_MAX_TARGET_IOS];
         else {
             NSMutableDictionary *metadata = [@{@"itemId": @(itemID.longLongValue), @"softwareVersionBundleId": identifier, @"kind": @"software",
                                                // Which release this is, in Apple's own numbering, is not known. Without a number the App Store

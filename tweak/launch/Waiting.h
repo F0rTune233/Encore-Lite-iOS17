@@ -51,11 +51,14 @@ static BOOL encoreWaits(NSString *app, NSString *state, NSString *marks) {
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
     NSString *minimum = info[@"MinimumOSVersion"], *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"];
     for (id value in @[minimum ?: @0, program ?: @0, identifier ?: @0]) if (![value isKindOfClass:NSString.class]) return NO;
-    if (minimum.intValue >= 26 || [identifier hasPrefix:@"com.apple."]) return NO;      // as in automaticPass
-    BOOL encrypted = encoreEncrypted([app stringByAppendingPathComponent:program]);
 #ifndef ENCORE_HOST_IOS
 #define ENCORE_HOST_IOS 16
 #endif
+#ifndef ENCORE_MAX_TARGET_IOS
+#define ENCORE_MAX_TARGET_IOS 26
+#endif
+    if (minimum.intValue >= ENCORE_MAX_TARGET_IOS || [identifier hasPrefix:@"com.apple."]) return NO;      // as in automaticPass
+    BOOL encrypted = encoreEncrypted([app stringByAppendingPathComponent:program]);
 
     // Installed from decrypt.day: not encrypted, but marked until it is signed again (waitingMark in patcher/main.mm).
     // The mark names the copy that is being replaced, if there is one.

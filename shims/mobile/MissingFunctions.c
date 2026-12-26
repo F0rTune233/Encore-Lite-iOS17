@@ -547,7 +547,13 @@ static bool eligible(const char *name, bool relinked) {
         if (n >= m && !strcmp(name + n - m, nonFunction[i])) return false;
     }
     static const char *const modules[] = {"SwiftUI", "SwiftUICore", "UIKit", "Foundation", "CoreGraphics", "Combine",
-                                          "Swift", "Observation", "StoreKit"};
+                                          "Swift", "Observation", "StoreKit"
+#ifdef ENCORE_IOS26
+                                          , "DataDetection", "FoundationModels", "GenerativeModels",
+                                          "IntelligencePlatform", "IntelligenceFlow", "IntelligenceFlowProto",
+                                          "PhotosIntelligence"
+#endif
+    };
     const char *p = name + 3;
     if (relinked) return true;                  // Apple frameworks relinked from iOS 27 (EncoreModern)
     if (*p == 's' || *p == 'S') return true;  // standard library
