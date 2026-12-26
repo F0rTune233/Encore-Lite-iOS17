@@ -1,0 +1,107 @@
+name: Build Encore Lite for iOS 17.0 (Dopamine-RootHide)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipsw_url:
+        description: "Optional direct Apple iOS 17.0 arm64e IPSW URL (leave empty to auto-resolve iPhone15,2 17.0)"
+        required: false
+        default: ""
+  push:
+    branches: [ main ]
+
+jobs:
+  build-ios17-roothide:
+    runs-on: macos-15
+    env:
+      ENCORE_IOS_MIN: "17.0"
+      ENCORE_HOST_IOS: "17"
+      ENCORE_IOS_TBDS: ${{ github.workspace }}/build/ios17_tbds
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools (ldid, ipsw, numpy)
+        run: |
+          brew install ldid blacktop/tap/ipsw
+          python3 -m pip install --upgrade numpy
+          xcodebuild -version
+          xcrun --show-sdk-path
+          xcrun --show-sdk-version
+
+      - name: Cache iOS 17.0 TBDs
+        id: cache-tbds
+        uses: actions/cache@v4
+        with:
+          path: build/ios17_tbds
+          key: ios17-0-arm64e-tbds-v1
+
+      - name: Extract iOS 17.0 dyld_shared_cache and generate TBDs
+        if: steps.cache-tbds.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          IPSW_URL="${{ inputs.ipsw_url }}"
+          if [ -z "$IPSW_URL" ]; then
+            IPSW_URL=$(python3 - <<'PY'
+          import json, urllib.request
+          url = "https://api.ipsw.me/v4/device/iPhone15,2?type=ipsw"
+          with urllib.request.urlopen(url, timeout=30) as r:
+              data = json.load(r)
+          for fw in data["firmwares"]:
+              if fw.get("version") == "17.0":
+                  print(fw["url"])
+                  break
+          else:
+              raise SystemExit("Could not find iOS 17.0 firmware for iPhone15,2")
+          PY
+            )
+          fi
+          echo "Using iOS 17.0 IPSW: $IPSW_URL"
+          mkdir -p build/ios17-cache
+          ipsw extract --dyld --dyld-arch arm64e --remote "$IPSW_URL" -o build/ios17-cache
+          CACHE_MAIN=$(find build/ios17-cache -name 'dyld_shared_cache_arm64e' | head -n 1)
+          test -n "$CACHE_MAIN"
+          echo "Found shared cache: $CACHE_MAIN"
+          python3 scripts/build_ios17_tbds.py --cache "$CACHE_MAIN" --out build/ios17_tbds
+          rm -rf build/ios17-cache
+
+      - name: Fetch open-source Swift 6.4.2 runtime headers & RangeSet
+        run: bash scripts/modern/swiftrt/fetch_sources.sh
+
+      - name: Build standalone iOS 18 compatibility libraries
+        run: |
+          set -euo pipefail
+          python3 scripts/build_synchronization.py
+          python3 scripts/build_image_playground.py
+          python3 scripts/build_contact_provider.py
+          bash shims/swift-darwin/build.sh "$ENCORE_IOS_TBDS"
+          bash shims/swift-signal/build.sh "$ENCORE_IOS_TBDS"
+
+      - name: Build EncoreApps17.dylib
+        run: python3 scripts/build_mobile_ios17.py
+
+      - name: Build iOS 17.0 SDK symbol catalog
+        run: |
+          python3 scripts/build_sdk_catalog.py \
+            --old "$ENCORE_IOS_TBDS" \
+            --library build/mobile17/EncoreApps17.dylib \
+            --shared /usr/lib/EncoreApps17.dylib \
+            --out build/sdk17
+
+      - name: Package Dopamine-RootHide .deb (iphoneos-arm64e)
+        run: python3 tweak/build_ios17.py
+
+      - name: Inspect built .deb package
+        run: |
+          set -euo pipefail
+          DEB=$(ls build/tweak-ios17/*.deb | head -n 1)
+          ls -lh "$DEB"
+          shasum -a 256 "$DEB"
+          ar t "$DEB"
+
+      - name: Upload RootHide .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: encore-lite-ios17-roothide-deb
+          path: build/tweak-ios17/*.deb
+          if-no-files-found: error
