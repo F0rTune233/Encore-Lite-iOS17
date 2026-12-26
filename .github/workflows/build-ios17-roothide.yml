@@ -48,9 +48,9 @@ jobs:
           xcrun --show-sdk-path
           xcrun --show-sdk-version
 
-      - name: Cache iOS 17.0 TBDs
+      - name: Restore iOS 17.0 TBDs cache
         id: cache-tbds
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: build/ios17_tbds
           key: ios17-0-arm64e-tbds-v1
@@ -83,6 +83,13 @@ jobs:
           echo "Found shared cache: $CACHE_MAIN"
           python3 scripts/build_ios17_tbds.py --cache "$CACHE_MAIN" --out build/ios17_tbds
           rm -rf build/ios17-cache
+
+      - name: Save iOS 17.0 TBDs cache
+        if: steps.cache-tbds.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/ios17_tbds
+          key: ios17-0-arm64e-tbds-v1
 
       - name: Fetch open-source Swift 6.4.2 runtime headers & RangeSet
         run: bash scripts/modern/swiftrt/fetch_sources.sh
