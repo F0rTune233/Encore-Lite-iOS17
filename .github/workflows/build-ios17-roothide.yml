@@ -41,7 +41,7 @@ jobs:
           chmod +x "$HOME/.local/bin/ipsw"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
-          python3 -m pip install --only-binary=:all: numpy
+          python3 -m pip install --break-system-packages --only-binary=:all: numpy
           ldid -h | head -n 2 || true
           ipsw version
           xcodebuild -version
