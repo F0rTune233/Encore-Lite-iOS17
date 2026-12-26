@@ -266,8 +266,16 @@ def compile_ios26_extensions(work, sdk, common, catalyst, desktop, run):
         proto / 'Misc.swift',
         proto / 'TaskExecutorDecl.swift',
     ]
+    swiftrt_src = work / 'swiftrt_src'
+    swiftrt_src.mkdir(exist_ok=True)
+    swiftrt_rel = []
+    for src in swiftrt_files:
+        dst = swiftrt_src / src.name
+        dst.write_bytes(src.read_bytes())
+        swiftrt_rel.append(Path('swiftrt_src') / src.name)
+
     swiftrt_o = work / 'swiftrt26_swift.o'
-    swift_prefix = ['-file-prefix-map', f'{ROOT}/=', '-file-prefix-map', f'{work}/=']
+    swift_prefix = ['-file-prefix-map', f'{ROOT}=encore', '-file-prefix-map', f'{work}=work']
     run([
         'xcrun', 'swiftc', '-target', f'arm64-apple-macosx{sdk_major}.0', '-target-cpu', 'apple-a12',
         '-sdk', sdk, '-parse-as-library', '-module-name', 'EncoreSwiftRT26', '-module-abi-name', 'Swift',
@@ -276,7 +284,7 @@ def compile_ios26_extensions(work, sdk, common, catalyst, desktop, run):
         '-enable-experimental-feature', 'AddressableTypes',
         '-enable-experimental-feature', 'LifetimeDependence',
         *avail,
-        '-emit-object', *swiftrt_files, '-o', swiftrt_o,
+        '-emit-object', *swiftrt_rel, '-o', swiftrt_o,
     ])
     for sym in build_missing.defined(swiftrt_o):
         if any(x in sym for x in UTF8SPAN_INTERNAL):
