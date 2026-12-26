@@ -3,6 +3,10 @@ name: Build Encore Lite for iOS 17.0 (Dopamine-RootHide)
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: "GitHub macOS runner label"
+        required: false
+        default: "macos-15-intel"
       ipsw_url:
         description: "Optional direct Apple iOS 17.0 arm64e IPSW URL (leave empty to auto-resolve iPhone15,2 17.0)"
         required: false
@@ -12,7 +16,7 @@ on:
 
 jobs:
   build-ios17-roothide:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     env:
       ENCORE_IOS_MIN: "17.0"
       ENCORE_HOST_IOS: "17"
