@@ -208,8 +208,9 @@ def compile_ios26_extensions(work, sdk, common, catalyst, desktop, run):
 
     # 1. C runtime (swift_getFixedArrayTypeMetadata, swift_job_run_on_task_executor)
     rt_c_o = work / 'swiftrt26_runtime.o'
-    run(['xcrun', 'clang', *desktop, '-mcpu=apple-a12', '-O2', '-isysroot', sdk,
-         '-c', proto / 'runtime.c', '-o', rt_c_o])
+    run(['xcrun', 'clang', *desktop, '-mcpu=apple-a12', '-O2', '-DNDEBUG',
+         f'-ffile-prefix-map={ROOT}/=', f'-ffile-prefix-map={work}/=',
+         '-isysroot', sdk, '-c', proto / 'runtime.c', '-o', rt_c_o])
     extra_objs.append(rt_c_o)
 
     # 2. C++ layout-string value witnesses (swift_cvw_*) & reflection helpers (packs.cpp is already in VariadicGenerics.o)
@@ -221,15 +222,18 @@ def compile_ios26_extensions(work, sdk, common, catalyst, desktop, run):
         '-DSWIFT_RUNTIME_STDLIB_INTERNAL',
         '-DSWIFT_TARGET_LIBRARY_NAME=swiftRuntimeCore',
         '-D__SWIFT_CURRENT_DYLIB=swiftCore',
+        '-DNDEBUG',
     ]
     cxx = [
         'xcrun', 'clang++', '-std=c++17', '-O2', '-fno-exceptions', '-fno-rtti',
-        *desktop, '-mcpu=apple-a12', '-isysroot', sdk, *inc, *defs, '-fvisibility=hidden', '-c',
+        *desktop, '-mcpu=apple-a12', '-isysroot', sdk, *inc, *defs,
+        f'-ffile-prefix-map={ROOT}/=', f'-ffile-prefix-map={work}/=',
+        '-fvisibility=hidden', '-c',
     ]
     for src, out_name, extra_cxx in (
         (rt / 'stdlib/public/runtime/BytecodeLayouts.cpp', 'swiftrt26_bytecode_layouts.o', []),
-        (proto / 'cvw.cpp', 'swiftrt26_cvw.o', ['-DNDEBUG']),
-        (proto / 'reflection.cpp', 'swiftrt26_reflection.o', ['-DNDEBUG']),
+        (proto / 'cvw.cpp', 'swiftrt26_cvw.o', []),
+        (proto / 'reflection.cpp', 'swiftrt26_reflection.o', []),
     ):
         obj = work / out_name
         run(cxx + extra_cxx + [src, '-o', obj])
@@ -263,11 +267,12 @@ def compile_ios26_extensions(work, sdk, common, catalyst, desktop, run):
         proto / 'TaskExecutorDecl.swift',
     ]
     swiftrt_o = work / 'swiftrt26_swift.o'
+    swift_prefix = ['-file-prefix-map', f'{ROOT}/=', '-file-prefix-map', f'{work}/=']
     run([
         'xcrun', 'swiftc', '-target', f'arm64-apple-macosx{sdk_major}.0', '-target-cpu', 'apple-a12',
         '-sdk', sdk, '-parse-as-library', '-module-name', 'EncoreSwiftRT26', '-module-abi-name', 'Swift',
         '-O', '-wmo', '-enable-library-evolution', '-enable-builtin-module', '-no-stdlib-rpath',
-        '-suppress-warnings',
+        '-suppress-warnings', *swift_prefix,
         '-enable-experimental-feature', 'AddressableTypes',
         '-enable-experimental-feature', 'LifetimeDependence',
         *avail,
@@ -286,7 +291,7 @@ def compile_ios26_extensions(work, sdk, common, catalyst, desktop, run):
         if not files:
             continue
         obj = work / f'ios26_{mod}.o'
-        run(common + catalyst + noauto + [
+        run(common + catalyst + noauto + swift_prefix + [
             '-I', work, '-module-name', mod, '-suppress-warnings',
             '-emit-object', *files, '-o', obj,
         ])
@@ -298,7 +303,7 @@ def compile_ios26_extensions(work, sdk, common, catalyst, desktop, run):
         if not files:
             continue
         obj = work / f'ios26_seam_{mod}.o'
-        run(common + catalyst + noauto + [
+        run(common + catalyst + noauto + swift_prefix + [
             '-I', work, '-module-name', f'Encore{mod}Seam26', '-module-abi-name', abi,
             '-suppress-warnings',
             '-emit-object', *files, '-o', obj,
@@ -509,6 +514,10 @@ def compile_ios17(work, tbds_dir, ios26=False):
         raise ValueError('iOS 17.0 does not have mandatory imports: ' + repr(absent[:30]))
 
     base.weaken_flat_imports(result)
+    raw = result.read_bytes()
+    if b'/Users/' in raw:
+        leaked = re.findall(rb'/Users/[^\x00\n]{1,200}', raw)
+        raise ValueError('Local build path leaked into EncoreApps17.dylib: ' + repr(leaked[:10]))
     run(['codesign', '-f', '-s', '-', result])
     run(['codesign', '--verify', '--strict', result])
     return result
