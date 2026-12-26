@@ -13,5 +13,5 @@ git sparse-checkout set --no-cone \
   stdlib/public/runtime stdlib/public/SwiftShims stdlib/public/CompatibilityOverride stdlib/include \
   include/swift/ABI include/swift/Runtime include/swift/Basic include/swift/Demangling include/swift/Threading \
   '/lib/Demangling/' '/stdlib/public/LLVMSupport/' \
-  include/swift/Reflection include/swift/AST/Ownership.h include/swift/AST/ReferenceStorage.def '/include/swift/AST/LayoutConstraintKind.h' '/include/swift/AST/RequirementKind.h' \
+  include/swift/Reflection include/swift/RemoteInspection include/swift/Remote include/swift/AST/Ownership.h include/swift/AST/ReferenceStorage.def '/include/swift/AST/LayoutConstraintKind.h' '/include/swift/AST/RequirementKind.h' \
   '/include/swift/*.h' '/include/swift/*.def'
