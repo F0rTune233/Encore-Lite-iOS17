@@ -6,7 +6,7 @@ on:
       runner:
         description: "GitHub macOS runner label"
         required: false
-        default: "macos-15-intel"
+        default: "macos-26-intel"
       ipsw_url:
         description: "Optional direct Apple iOS 17.0 arm64e IPSW URL (leave empty to auto-resolve iPhone15,2 17.0)"
         required: false
@@ -16,7 +16,7 @@ on:
 
 jobs:
   build-ios17-roothide:
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     env:
       ENCORE_IOS_MIN: "17.0"
       ENCORE_HOST_IOS: "17"
@@ -44,9 +44,15 @@ jobs:
           python3 -m pip install --break-system-packages --only-binary=:all: numpy
           ldid -h | head -n 2 || true
           ipsw version
+          ls -d /Applications/Xcode*.app || true
+          NEWEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$NEWEST_XCODE" ]; then
+            sudo xcode-select -s "$NEWEST_XCODE/Contents/Developer"
+          fi
           xcodebuild -version
           xcrun --show-sdk-path
           xcrun --show-sdk-version
+          xcrun swiftc --version
 
       - name: Restore iOS 17.0 TBDs cache
         id: cache-tbds
