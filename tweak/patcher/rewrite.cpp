@@ -98,11 +98,13 @@ const std::map<std::string, std::string> kRenamed = {
     {"__availability_version_check", "_encore_availability_check"},
 };
 
+#if ENCORE_HOST_IOS < 17
 // swift-perception as a framework: it has to choose Observation like the app, which was built for iOS 17 without asking.
 const std::set<std::string> kPerception = {"Perception", "PerceptionCore"};
 bool containsPerception(const Bytes &d) {                    // swift-perception linked into this program
     return memmem(d.data(), d.size(), "\0_PerceptionRegistrar", 22) && memmem(d.data(), d.size(), "\0PerceptionCore", 16);
 }
+#endif
 
 bool plainFunction(const std::string &name) {
     if (starts(name, "_OBJC_")) return false;
