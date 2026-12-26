@@ -25,10 +25,25 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install build tools (ldid, ipsw, numpy)
+      - name: Install build tools (prebuilt ldid, ipsw, numpy)
         run: |
-          brew install ldid blacktop/tap/ipsw
-          python3 -m pip install --upgrade numpy
+          set -euo pipefail
+          ARCH=$(uname -m)
+          mkdir -p "$HOME/.local/bin"
+          if [ "$ARCH" = "arm64" ]; then
+            LDID_ASSET="ldid_macosx_arm64"
+          else
+            LDID_ASSET="ldid_macosx_x86_64"
+          fi
+          curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/${LDID_ASSET}" -o "$HOME/.local/bin/ldid"
+          chmod +x "$HOME/.local/bin/ldid"
+          curl -fsSL "https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_universal.tar.gz" | tar -xz -C "$HOME/.local/bin" ipsw
+          chmod +x "$HOME/.local/bin/ipsw"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          python3 -m pip install --only-binary=:all: numpy
+          ldid -h | head -n 2 || true
+          ipsw version
           xcodebuild -version
           xcrun --show-sdk-path
           xcrun --show-sdk-version
