@@ -42,11 +42,13 @@ INSTALL = '/usr/lib/EncoreApps17.dylib'
 # Curated shims/mobile sources needed on iOS 17.0 (excluding iOS 16-only hacks such as
 # Graph.c, HostingNudge.m, WeakAvailability.c, StaticArrays.c, TraitObserver.m, etc.).
 MOBILE_SWIFT = (
+    'Accessibility.swift',
     'ActivityKitBackport.swift',
     'ActorChecks.swift',
     'AsyncIteratorNext.swift',
     'Continuations.swift',
     'CoreGraphicsOverlay.swift',
+    'Regex.swift',
     'StoreKitTransactions.swift',
     'SymbolImages.swift',
 )
@@ -54,16 +56,19 @@ MOBILE_C = (
     'AssociatedWitness.c',
     'AsyncIteratorThunkSize.c',
     'BNNSGraph.c',
+    'ExecutorCheck.c',
     'HookNotice.c',
     'MissingData.c',
     'MissingFunctions.c',
     'NewerSystem.c',
     'SystemGesture.c',
+    'TypedAllocation.c',
 )
 MOBILE_OBJC = (
     'AppSelectorGaps.m',
     'FoundationCompat.m',
     'HealthTypes.m',
+    'ImageAsset.m',
     'JailbreakHiding.m',
     'LocalAuthPolicy.m',
     'MetalVersions.m',
@@ -72,6 +77,7 @@ MOBILE_OBJC = (
     'NewerFunctions.m',
     'NewerInitializers.m',
     'OSVersion.m',
+    'RenderingAttributes.m',
     'SymbolNames.m',
     'SymbolTransforms.m',
     'UIKitSelectors.m',

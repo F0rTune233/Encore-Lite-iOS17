@@ -163,7 +163,13 @@ pthread_mutex_t tableLock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 bool needsOwnInstantiation(const TypeContextDescriptor *description) {
   if (!description->isGeneric()) return false;
   auto flags = description->getGenericContext()->getGenericContextHeader().Flags;
+#ifdef ENCORE_IOS17
+  // iOS 17.0 (Swift 5.9) natively supports variadic type packs (hasTypePacks).
+  // Only intercept Swift 6.2 value generics (InlineArray<let count: Int, E>).
+  return flags.hasValues();
+#else
   return flags.hasTypePacks() || flags.hasValues();
+#endif
 }
 
 const TypeGenericContextDescriptorHeader &typeHeader(const TypeContextDescriptor *description) {
@@ -491,15 +497,21 @@ MetadataResponse instantiate(MetadataRequest request, const void *const *argumen
   *bucket = e;
   pthread_mutex_unlock(&tableLock);
 
+#ifndef ENCORE_IOS17
   straightenConformances(description);
+#endif
   auto *pattern = header.DefaultInstantiationPattern.get();
   auto instantiateFn = reinterpret_cast<InstantiateFn>(pattern->InstantiationFunction.get());
   Metadata *metadata = instantiateFn(description, e->key, pattern);
+#ifndef ENCORE_IOS17
   if (auto *cls = dyn_cast<ClassMetadata>(metadata)) restoreAfterArguments(cls, description, pattern);
   else restoreAfterArguments(static_cast<ValueMetadata *>(metadata), description, pattern);
+#endif
   metadata = markCanonical(metadata, description, pattern);
+#ifndef ENCORE_IOS17
   auto *classDescription = dyn_cast<ClassDescriptor>(description);
   const MethodTables *tables = classDescription ? takeMethodTables(classDescription) : nullptr;
+#endif
   e->metadata = metadata;
 
   if (pattern->CompletionFunction) {
@@ -513,7 +525,9 @@ MetadataResponse instantiate(MetadataRequest request, const void *const *argumen
       swift_checkMetadataState(MetadataRequest(dependency.Requirement, /*non-blocking*/ false), dependency.Value);
     }
   }
+#ifndef ENCORE_IOS17
   if (tables) installMethods(static_cast<ClassMetadata *>(metadata), tables);   // the parent's methods are in place now
+#endif
   __atomic_store_n(&e->complete, 1, __ATOMIC_RELEASE);
   return MetadataResponse{metadata, MetadataState::Complete};
 }
@@ -570,7 +584,9 @@ __attribute__((constructor)) void installGenericMetadataHook() {
   auto hook = encoreHookFunction();
   if (target && hook)
     hook(target, (void *)hookedGetGenericMetadata, (void **)&originalGetGenericMetadata);
+#ifndef ENCORE_IOS17
   void *tables = core ? followTailBranches(dlsym(core, "swift_getWitnessTable")) : nullptr;
   if (tables && hook) hook(tables, (void *)hookedGetWitnessTable, (void **)&originalGetWitnessTable);
+#endif
 }
 } // namespace

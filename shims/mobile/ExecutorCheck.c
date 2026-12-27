@@ -43,8 +43,13 @@ static bool isQueueExecutor(void *object) {
 
 // SerialExecutor's newer requirements, in order: enqueue(Job), enqueue(ExecutorJob), isSameExclusiveExecutionContext(other:),
 // checkIsolated() and, from iOS 26's SDK on, isIsolatingCurrentContext(). A class passes itself in x20.
+// On iOS 17.0 (Swift 5.9), the first three exist natively, so checkIsolated() is skipped witness #0.
 static bool checksItself(ExecutorRef executor) {
+#ifdef ENCORE_IOS17
+    enum { CHECK = 0 };
+#else
     enum { CHECK = 3 };
+#endif
     const void *const *table = (const void *const *)(executor.implementation & ~(uintptr_t)7);
     uintptr_t witnesses[8];
     if (encoreSkippedWitnesses(table, witnesses, 8) <= CHECK || witnesses[CHECK] & 1) return false;

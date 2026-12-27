@@ -171,6 +171,7 @@ def compile_objects(work, modern=False, ios17=False):
                '-mcpu=apple-a9', '-isysroot', sdk, '-I', proto / 'gen', '-I', rt / 'include', '-I', rt / 'stdlib/public/SwiftShims',
                '-I', rt / 'stdlib/public/runtime', '-I', rt / 'stdlib/include', '-DSWIFT_RUNTIME_STDLIB_INTERNAL',
                '-DSWIFT_TARGET_LIBRARY_NAME=swiftRuntimeCore', '-D__SWIFT_CURRENT_DYLIB=swiftCore', '-DNDEBUG',
+               *(['-DENCORE_IOS17'] if ios17 else []),
                '-fvisibility=hidden', '-ffile-prefix-map=%s/=' % ROOT, '-c']     # the demangler's messages name its files
         # The type-name decoder of EncoreModern16 (see build_proto.py), behind frameworks/AppIntentsLookup.c here.
         private = ['-DSWIFT_INLINE_NAMESPACE=__encore', '-fvisibility-inlines-hidden',

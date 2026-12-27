@@ -612,7 +612,11 @@ static const void *enc_retry_lookup(void *context) {
     return r->fn(r->name, r->len, r->ctx, r->args);
 }
 const void *swift_getTypeByMangledNameInContext2(const char *name, size_t len, const void *ctx, const void *const *args) {
-    static fn_tbm fn; if (!fn) fn = (fn_tbm)old_sym("swift_getTypeByMangledNameInContext");
+    static fn_tbm fn;
+    if (!fn) {
+        fn = (fn_tbm)old_sym("swift_getTypeByMangledNameInContext2");
+        if (!fn) fn = (fn_tbm)old_sym("swift_getTypeByMangledNameInContext");
+    }
     size_t tlen = len;
     const char *tname = encore_translate_mangled(name, len, &tlen);
     const void *result = fn ? fn(tname, tlen, ctx, args) : NULL;
@@ -625,7 +629,11 @@ const void *swift_getTypeByMangledNameInContext2(const char *name, size_t len, c
 }
 typedef const void *(*fn_state)(size_t, const char *, size_t, const void *, const void *const *);
 const void *swift_getTypeByMangledNameInContextInMetadataState2(size_t st, const char *name, size_t len, const void *ctx, const void *const *args) {
-    static fn_state fn; if (!fn) fn = (fn_state)old_sym("swift_getTypeByMangledNameInContextInMetadataState");
+    static fn_state fn;
+    if (!fn) {
+        fn = (fn_state)old_sym("swift_getTypeByMangledNameInContextInMetadataState2");
+        if (!fn) fn = (fn_state)old_sym("swift_getTypeByMangledNameInContextInMetadataState");
+    }
     size_t tlen = len;
     const char *tname = encore_translate_mangled(name, len, &tlen);
     const void *result = fn ? fn(st, tname, tlen, ctx, args) : NULL;
@@ -669,7 +677,11 @@ static const void *enc_opaque_argument(const void *const *args, const void *desc
     return name ? swift_getTypeByMangledNameInContext(name, length, desc, args) : NULL;
 }
 MetadataResponse swift_getOpaqueTypeMetadata2(size_t req, const void *const *args, const void *desc, unsigned idx) {
-    static fn_otm fn; if (!fn) fn = (fn_otm)old_sym("swift_getOpaqueTypeMetadata");
+    static fn_otm fn;
+    if (!fn) {
+        fn = (fn_otm)old_sym("swift_getOpaqueTypeMetadata2");
+        if (!fn) fn = (fn_otm)old_sym("swift_getOpaqueTypeMetadata");
+    }
     MetadataResponse r = { NULL, 0 };
     if (!desc) {
         r.Value = &encore_empty_tuple_fullmetadata + sizeof(void *); return r;
@@ -680,7 +692,11 @@ MetadataResponse swift_getOpaqueTypeMetadata2(size_t req, const void *const *arg
 
 typedef const void *(*fn_otc)(const void *const *, const void *, unsigned);
 const void *swift_getOpaqueTypeConformance2(const void *const *args, const void *desc, unsigned idx) {
-    static fn_otc fn; if (!fn) fn = (fn_otc)old_sym("swift_getOpaqueTypeConformance");
+    static fn_otc fn;
+    if (!fn) {
+        fn = (fn_otc)old_sym("swift_getOpaqueTypeConformance2");
+        if (!fn) fn = (fn_otc)old_sym("swift_getOpaqueTypeConformance");
+    }
     const void *own = desc ? enc_opaque_argument(args, desc, idx) : NULL;
     return own ? own : fn && desc ? fn(args, desc, idx) : NULL;
 }
