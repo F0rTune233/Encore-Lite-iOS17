@@ -63,7 +63,7 @@ static IMP replace(Class cls, SEL sel, IMP imp) {
 }
 
 static NSString *webUAUnderscore, *webUADot, *webUADefault;
-static IMP origWebInit, origWebSetUA;
+static IMP origWebInit, origWebInitCoder, origWebSetUA;
 
 static NSString *rewriteWebUA(NSString *ua, NSString *appName) {
     if (!ua.length) {
@@ -81,15 +81,26 @@ static NSString *rewriteWebUA(NSString *ua, NSString *appName) {
     return out;
 }
 
+static void applyWebUA(id self, id config) {
+    if (!self || !origWebSetUA) return;
+    SEL appSel = sel_registerName("applicationNameForUserAgent");
+    NSString *appName = [config respondsToSelector:appSel] ? ((NSString *(*)(id, SEL))objc_msgSend)(config, appSel) : nil;
+    SEL uaSel = sel_registerName("customUserAgent");
+    NSString *existing = [self respondsToSelector:uaSel] ? ((NSString *(*)(id, SEL))objc_msgSend)(self, uaSel) : nil;
+    ((void (*)(id, SEL, NSString *))origWebSetUA)(self, sel_registerName("setCustomUserAgent:"), rewriteWebUA(existing, appName));
+}
+
 static id encoreWebInit(id self, SEL _cmd, CGRect frame, id config) {
     self = ((id (*)(id, SEL, CGRect, id))origWebInit)(self, _cmd, frame, config);
-    if (self && origWebSetUA) {
-        SEL appSel = sel_registerName("applicationNameForUserAgent");
-        NSString *appName = [config respondsToSelector:appSel] ? ((NSString *(*)(id, SEL))objc_msgSend)(config, appSel) : nil;
-        SEL uaSel = sel_registerName("customUserAgent");
-        NSString *existing = [self respondsToSelector:uaSel] ? ((NSString *(*)(id, SEL))objc_msgSend)(self, uaSel) : nil;
-        ((void (*)(id, SEL, NSString *))origWebSetUA)(self, sel_registerName("setCustomUserAgent:"), rewriteWebUA(existing, appName));
-    }
+    applyWebUA(self, config);
+    return self;
+}
+
+static id encoreWebInitCoder(id self, SEL _cmd, NSCoder *coder) {
+    self = ((id (*)(id, SEL, NSCoder *))origWebInitCoder)(self, _cmd, coder);
+    SEL cfgSel = sel_registerName("configuration");
+    id config = [self respondsToSelector:cfgSel] ? ((id (*)(id, SEL))objc_msgSend)(self, cfgSel) : nil;
+    applyWebUA(self, config);
     return self;
 }
 
@@ -113,15 +124,30 @@ static void installWebViewUserAgent(NSOperatingSystemVersion target) {
         : [NSString stringWithFormat:@"Mozilla/5.0 (iPhone; CPU iPhone OS %@ like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/%@ Mobile/15E148 Safari/604.1", webUAUnderscore, webUADot];
     origWebSetUA = replace(wk, sel_registerName("setCustomUserAgent:"), (IMP)encoreWebSetUA);
     origWebInit = replace(wk, sel_registerName("initWithFrame:configuration:"), (IMP)encoreWebInit);
+    origWebInitCoder = replace(wk, sel_registerName("initWithCoder:"), (IMP)encoreWebInitCoder);
+}
+
+static NSString *readOverrideVersion(NSString *bundleID) {
+    NSString *home = NSHomeDirectory();
+    NSArray<NSString *> *paths = @[
+        [home stringByAppendingPathComponent:@"Documents/encore-osversion.txt"],
+        [@"/private/var/tmp/encore-osversion-" stringByAppendingString:bundleID ?: @""],
+    ];
+    for (NSString *path in paths) {
+        NSString *text = [[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL]
+                          stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (text.length) return text;
+    }
+    return nil;
 }
 
 __attribute__((constructor))
 static void installReportedVersion(void) {
+    NSString *bundleID = NSBundle.mainBundle.bundleIdentifier;
     NSString *minimum = encoreRequiredVersion(NSBundle.mainBundle.infoDictionary);
-    NSString *overridePath = [@"/private/var/tmp/encore-osversion-" stringByAppendingString:NSBundle.mainBundle.bundleIdentifier ?: @""];
-    NSString *override = [[NSString stringWithContentsOfFile:overridePath encoding:NSUTF8StringEncoding error:NULL]
-                          stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (!minimum && !override.length) return;
+    NSString *override = readOverrideVersion(bundleID);
+    BOOL autoClaudeWebUA = [bundleID isEqualToString:@"com.anthropic.claude"];
+    if (!minimum && !override.length && !autoClaudeWebUA) return;
     NSOperatingSystemVersion target = minimum ? (NSOperatingSystemVersion){[minimum componentsSeparatedByString:@"."][0].integerValue, 9, 9}
                                               : (NSOperatingSystemVersion){0, 0, 0};
     if (override.length) {
@@ -130,16 +156,22 @@ static void installReportedVersion(void) {
             parts.count > 1 ? parts[1].integerValue : 0, parts.count > 2 ? parts[2].integerValue : 0};
     }
     NSProcessInfo *process = NSProcessInfo.processInfo;
-    if (!override.length && target.majorVersion <= process.operatingSystemVersion.majorVersion) return;
-    if (target.majorVersion == 0 || [process isOperatingSystemAtLeastVersion:target]) return;
-    reported = target;
-    reportedString = target.patchVersion
-        ? [NSString stringWithFormat:@"%ld.%ld.%ld", (long)target.majorVersion, (long)target.minorVersion, (long)target.patchVersion]
-        : [NSString stringWithFormat:@"%ld.%ld", (long)target.majorVersion, (long)target.minorVersion];
-    Class processClass = NSProcessInfo.class;
-    originalVersion = replace(processClass, @selector(operatingSystemVersion), (IMP)appVersion);
-    originalVersionString = replace(processClass, @selector(operatingSystemVersionString), (IMP)appVersionString);
-    originalAtLeast = replace(processClass, @selector(isOperatingSystemAtLeastVersion:), (IMP)appAtLeast);
-    originalSystemVersion = replace(UIDevice.class, @selector(systemVersion), (IMP)appSystemVersion);
-    if (override.length) installWebViewUserAgent(target);
+    if ((override.length || target.majorVersion > process.operatingSystemVersion.majorVersion) &&
+        target.majorVersion != 0 && ![process isOperatingSystemAtLeastVersion:target]) {
+        reported = target;
+        reportedString = target.patchVersion
+            ? [NSString stringWithFormat:@"%ld.%ld.%ld", (long)target.majorVersion, (long)target.minorVersion, (long)target.patchVersion]
+            : [NSString stringWithFormat:@"%ld.%ld", (long)target.majorVersion, (long)target.minorVersion];
+        Class processClass = NSProcessInfo.class;
+        originalVersion = replace(processClass, @selector(operatingSystemVersion), (IMP)appVersion);
+        originalVersionString = replace(processClass, @selector(operatingSystemVersionString), (IMP)appVersionString);
+        originalAtLeast = replace(processClass, @selector(isOperatingSystemAtLeastVersion:), (IMP)appAtLeast);
+        originalSystemVersion = replace(UIDevice.class, @selector(systemVersion), (IMP)appSystemVersion);
+    }
+    if (override.length) {
+        installWebViewUserAgent(target);
+    } else if (autoClaudeWebUA) {
+        // Claude Artifacts check WKWebView's Safari User-Agent for >= 26.2 while native UI stays on 18.9.9.
+        installWebViewUserAgent((NSOperatingSystemVersion){26, 2, 0});
+    }
 }
