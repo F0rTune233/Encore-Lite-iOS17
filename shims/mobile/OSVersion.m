@@ -83,6 +83,7 @@ static char kEncoreUCCKey;
 @end
 
 static char kEncoreStoreKey;
+static void claudeWebLog(NSString *line);
 
 static void relaxClaudeCookiePolicy(id store) {
     if (!webClaudeHelpers || !store) return;
