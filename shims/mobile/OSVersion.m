@@ -73,6 +73,8 @@ static char kEncoreUCCKey;
 - (id)websiteDataStore;
 - (id)configuration;
 - (NSString *)customUserAgent;
+- (BOOL)isPersistent;
+- (BOOL)_resourceLoadStatisticsEnabled;
 - (void)addUserScript:(id)userScript;
 - (void)addScriptMessageHandler:(id)handler name:(NSString *)name;
 - (instancetype)initWithSource:(NSString *)source injectionTime:(NSInteger)time forMainFrameOnly:(BOOL)mainOnly;
@@ -89,24 +91,28 @@ static void relaxClaudeCookiePolicy(id store) {
     if (!webClaudeHelpers || !store) return;
     if (objc_getAssociatedObject(store, &kEncoreStoreKey)) return;
     objc_setAssociatedObject(store, &kEncoreStoreKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    BOOL rls = NO, tp = NO, tpc = NO;
+    BOOL rls = NO, tp = NO, tpc = NO, pers = NO, rlsAfter = NO;
     @try {
-        if ([store respondsToSelector:@selector(_setResourceLoadStatisticsEnabled:)]) {
-            [store _setResourceLoadStatisticsEnabled:NO];
-            rls = YES;
+        if ([store respondsToSelector:@selector(isPersistent)]) pers = [store isPersistent];
+        if ([store respondsToSelector:@selector(_setThirdPartyCookieBlockingMode:onlyOnSitesWithoutUserInteraction:completionHandler:)]) {
+            [store _setThirdPartyCookieBlockingMode:NO onlyOnSitesWithoutUserInteraction:NO completionHandler:^{}];
+            tpc = YES;
         }
         if ([store respondsToSelector:@selector(_setTrackingPreventionEnabled:)]) {
             [store _setTrackingPreventionEnabled:NO];
             tp = YES;
         }
-        if ([store respondsToSelector:@selector(_setThirdPartyCookieBlockingMode:onlyOnSitesWithoutUserInteraction:completionHandler:)]) {
-            [store _setThirdPartyCookieBlockingMode:NO onlyOnSitesWithoutUserInteraction:NO completionHandler:^{}];
-            tpc = YES;
+        if ([store respondsToSelector:@selector(_setResourceLoadStatisticsEnabled:)]) {
+            [store _setResourceLoadStatisticsEnabled:NO];
+            rls = YES;
+        }
+        if ([store respondsToSelector:@selector(_resourceLoadStatisticsEnabled)]) {
+            rlsAfter = [store _resourceLoadStatisticsEnabled];
         }
     } @catch (id e) {
         claudeWebLog([NSString stringWithFormat:@"relaxStore err=%@", e]);
     }
-    claudeWebLog([NSString stringWithFormat:@"relaxStore(%@) rls=%d tp=%d 3pc=%d", store, rls, tp, tpc]);
+    claudeWebLog([NSString stringWithFormat:@"relaxStore(%@) pers=%d rls=%d tp=%d 3pc=%d rlsAfter=%d", store, pers, rls, tp, tpc, rlsAfter]);
 }
 
 static void claudeWebLog(NSString *line) {
@@ -217,7 +223,20 @@ static NSString *claudePolyfillScript(void) {
         @"}"
         @"window.addEventListener('error',function(e){L('[onerror] '+(e.message||e)+' @ '+(e.filename||'')+':'+(e.lineno||0));});"
         @"window.addEventListener('unhandledrejection',function(e){L('[unhandledrejection] '+(e.reason&&(e.reason.stack||e.reason.message)||e.reason));});"
-        @"L('[init] top='+(window===window.top)+' href='+location.href+' cookieLen='+(document.cookie?document.cookie.length:0)+' ua='+navigator.userAgent);"
+        @"window.addEventListener('message',function(e){try{var d=typeof e.data==='string'?e.data:JSON.stringify(e.data);if(d&&d.length>260)d=d.slice(0,260)+'...';L('[msg] top='+(window===window.top)+' from='+e.origin+' data='+d);}catch(err){}});"
+        @"if(typeof window.fetch==='function'){"
+        @"  var _f=window.fetch.bind(window);"
+        @"  window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';return _f(u,o).then(function(r){if(!r.ok)L('[fetch '+r.status+'] '+url);return r;},function(err){L('[fetch-err] '+url+' '+err);throw err;});};"
+        @"}"
+        @"document.addEventListener('DOMContentLoaded',function(){"
+        @"  try{"
+        @"    if(location.hostname.indexOf('claudeusercontent')!==-1){"
+        @"      var html=document.documentElement?document.documentElement.innerHTML:'';"
+        @"      L('[frame-dom] href='+location.href+' sw='+('serviceWorker' in navigator)+' cookieLen='+(document.cookie?document.cookie.length:0)+' len='+html.length+' html='+html.slice(0,500).replace(/\\s+/g,' '));"
+        @"    }"
+        @"  }catch(err){L('[dom-err] '+err);}"
+        @"});"
+        @"L('[init] top='+(window===window.top)+' href='+location.href+' sw='+('serviceWorker' in navigator)+' cookieLen='+(document.cookie?document.cookie.length:0)+' ua='+navigator.userAgent);"
         @"}catch(e){L('[polyfill-err] '+e);}"
         @"})();", uaEscaped];
 }
