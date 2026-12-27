@@ -170,10 +170,12 @@ def main():
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
             **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
     if IOS26:
-        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.3', control_)
-        # Default decrypt.day to "newest" (iOS 26/27 apps only) on first install and restart AppStore so GET* activates immediately.
+        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.4', control_)
+        # Default decrypt.day to "newest" (iOS 26/27 apps only) on first install, owned by mobile (501:501) so EncoreLite.app can change it.
         extra_post = (
             f'[ -f "{SYSTEM}/private/var/tmp/encore-decryptday.on" ] || printf "newest" > "{SYSTEM}/private/var/tmp/encore-decryptday.on"\n'
+            f'chown 501:501 "{SYSTEM}/private/var/tmp/encore-decryptday.on" 2>/dev/null || true\n'
+            f'chmod 666 "{SYSTEM}/private/var/tmp/encore-decryptday.on" 2>/dev/null || true\n'
             'killall -9 AppStore 2>/dev/null || true\n'
         )
         post = meta['postinst'][0].decode().replace('\nexit 0', '\n' + extra_post + 'exit 0')

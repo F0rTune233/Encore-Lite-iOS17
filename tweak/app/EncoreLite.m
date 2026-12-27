@@ -1213,7 +1213,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (NSInteger)kind:(NSInteger)section { return _troubleshooting ? kFirstOther + section : section; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return _troubleshooting ? SectionCount - kFirstOther : kFirstOther; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionDecryptDay ? hasDecryptDay() : section == SectionUpdates ? (kOnlyAsked ? [self updatable].count > 0 : _updates.on ? 1 : 2) : section == SectionApps ? MAX((NSInteger)_apps.count, 1) : section == SectionLogs ? 4 : section == SectionNewer ? (kOnlyAsked ? 1 + _switch.on : 0) : 1; }
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionDecryptDay ? (hasDecryptDay() ? 2 : 0) : section == SectionUpdates ? (kOnlyAsked ? [self updatable].count > 0 : _updates.on ? 1 : 2) : section == SectionApps ? MAX((NSInteger)_apps.count, 1) : section == SectionLogs ? 4 : section == SectionNewer ? (kOnlyAsked ? 1 + _switch.on : 0) : 1; }
 // A section without rows takes no room.
 - (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)index { return kOnlyAsked && ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
 - (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)index { return kOnlyAsked && ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
@@ -1239,9 +1239,13 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (kind == SectionSwitch) {
         content.text = kOnlyAsked ? EL(@"hook") : EL(@"store.compatibility");
         cell.accessoryView = _switch;
-    } else if (kind == SectionDecryptDay) {
+    } else if (kind == SectionDecryptDay && at.row == 0) {
         content.text = EL(@"store.downloads");
         cell.accessoryView = _decryptDay;
+    } else if (kind == SectionDecryptDay) {
+        content.text = ELText(@"Download by App Store Link / ID", @"通过 App Store 链接 / ID 下载");
+        content.textProperties.color = self.view.tintColor;
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionUpdates && (kOnlyAsked || at.row == 1)) {
         const NSUInteger count = [self updatable].count;
         content.text = count ? [NSString stringWithFormat:EL(@"updates.all.count"), (unsigned long)count] : EL(@"updates.all");
@@ -1308,6 +1312,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     [table deselectRowAtIndexPath:at animated:YES];
     UITableViewCell *cell = [table cellForRowAtIndexPath:at];
     const NSInteger kind = [self kind:at.section];
+    if (kind == SectionDecryptDay && at.row == 1) [self promptDecryptDownload];
     if (kind == SectionLogs && at.row == 0) [self.navigationController pushViewController:[LogController new] animated:YES];
     if (kind == SectionNewer) [self.navigationController pushViewController:at.row == _switch.on ? [VersionsController new] : [NewerController new] animated:YES];
     if (kind == SectionFiles) [self.navigationController pushViewController:[StoredController new] animated:YES];
@@ -1316,6 +1321,39 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (kind == SectionLogs && at.row == 3 && !_asked[kClear]) [self confirmClearing];
     if (kind == SectionUpdates && (kOnlyAsked || at.row == 1) && [self updatable].count) [self confirmUpdatingAll];
     if (kind == SectionApps && _apps.count) [self choose:_apps[at.row] from:cell];
+}
+
+- (void)promptDecryptDownload {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:ELText(@"Download from decrypt.day", @"从 decrypt.day 下载")
+        message:ELText(@"Paste an App Store share link (apps.apple.com/.../id...) or App ID (e.g. id6473753684).",
+                       @"粘贴 App Store 分享链接（apps.apple.com/.../id...）或纯 App ID（如 id6473753684）。")
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"https://apps.apple.com/.../id...";
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+        NSString *clip = UIPasteboard.generalPasteboard.string;
+        if (clip.length && ([clip containsString:@"apps.apple.com"] || [clip rangeOfString:@"id[0-9]{6,}" options:NSRegularExpressionSearch].location != NSNotFound)) {
+            tf.text = clip;
+        }
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:ELText(@"Download", @"下载") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *raw = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!raw.length) return;
+        NSRange r = [raw rangeOfString:@"id[0-9]{5,}" options:NSRegularExpressionSearch];
+        NSString *appID = r.location != NSNotFound ? [raw substringWithRange:r] : nil;
+        if (!appID) {
+            NSRange d = [raw rangeOfString:@"^[0-9]{5,}$" options:NSRegularExpressionSearch];
+            if (d.location != NSNotFound) appID = [@"id" stringByAppendingString:[raw substringWithRange:d]];
+        }
+        if (!appID) {
+            [self tell:ELText(@"Invalid Link or ID", @"链接或 ID 无效")
+               because:ELText(@"Could not find an App Store ID (id...) in that text.", @"未在输入内容中找到 App Store ID（id...）。")];
+            return;
+        }
+        [self startDecryptDownload:appID name:nil];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 // The apps with an older patch that have not been asked about yet, one whose update failed among them.

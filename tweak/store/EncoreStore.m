@@ -332,10 +332,29 @@ static void reloadUpdates(void) {
 
 // On the main thread, once the App Store runs. While a library is loaded, this thread holds dyld's lock. Another one that is setting up a class can
 // want that lock, and a message to the same class from here then waits for it forever: the App Store stayed black (issue 47).
+static Class findOfferButtonClass(void) {
+    Class offer = objc_getClass("_TtC8AppStore11OfferButton");
+    if (offer) return offer;
+    offer = objc_getClass("_TtC11AppStoreKit11OfferButton");
+    if (offer) return offer;
+    unsigned int count = 0;
+    Class *classes = objc_copyClassList(&count);
+    for (unsigned int i = 0; i < count; i++) {
+        const char *name = class_getName(classes[i]);
+        if (name && strstr(name, "OfferButton") && !strstr(name, "Test") && [classes[i] isSubclassOfClass:UIView.class]) {
+            offer = classes[i];
+            break;
+        }
+    }
+    free(classes);
+    return offer;
+}
+
 static void begin(void) {
     @autoreleasepool {
-        Class offer = objc_getClass("_TtC8AppStore11OfferButton");
+        Class offer = findOfferButtonClass();
         if (!offer) { os_log(OS_LOG_DEFAULT, "EncoreStore: OfferButton class not found"); return; }
+        os_log(OS_LOG_DEFAULT, "EncoreStore: hooked %{public}s", class_getName(offer));
         buttons = [NSHashTable weakObjectsHashTable];
         readInstalledApps();
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue
