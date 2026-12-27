@@ -18,7 +18,9 @@ from without_dups import without_dups
 from salvage import salvage, type_names
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-VERSION = sys.argv[1]
+IOS26 = '--ios26' in sys.argv
+POS = [a for a in sys.argv[1:] if a != '--ios26']
+VERSION = POS[0]
 REF = ROOT / 'build/ios17/ref' / VERSION
 SHIMS, OUT = ROOT / 'shims', REF / 'compat'
 SWIFT_SOURCES = ROOT / 'build/modern/swiftrt/swift-6.4.2/stdlib/public/core'
@@ -26,8 +28,8 @@ SDK = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'],
 TARGET = 'arm64-apple-ios17.0'
 SWIFT = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-O', '-wmo', '-enable-library-evolution', '-parse-as-library', '-suppress-warnings',
          '-Xfrontend', '-disable-availability-checking', '-Xfrontend', '-disable-autolink-frameworks', '-Xfrontend',
-         '-disable-cross-import-overlays']
-CLANG = ['clang', '-target', TARGET, '-isysroot', SDK, '-O2', '-w', '-DENCORE_SYSTEM=17']
+         '-disable-cross-import-overlays', *(['-D', 'ENCORE_IOS26'] if IOS26 else [])]
+CLANG = ['clang', '-target', TARGET, '-isysroot', SDK, '-O2', '-w', '-DENCORE_SYSTEM=17', *(['-DENCORE_IOS26'] if IOS26 else [])]
 # name, sources, ABI module name (None: the names are given in the source), more flags
 MODULES = [
     ('EncoreConcurrency', ['subviews/Concurrency.swift'], None, []),
@@ -190,6 +192,125 @@ if tuple(map(int, VERSION.split('.'))) >= (17, 2):
     OWN += ['_%s_%s_exception_ports' % (who, what) for who in ('task', 'thread') for what in ('set', 'swap')]
 STANDINS = ['_encore_async_stub', '_encore_async_fp_stub']
 
+IOS26_FORCE_LOAD_MARKERS = (
+    '__swift_FORCE_LOAD_$_swift_Builtin_float',
+    '__swift_FORCE_LOAD_$_swift_DarwinFoundation1',
+    '__swift_FORCE_LOAD_$_swift_DarwinFoundation2',
+    '__swift_FORCE_LOAD_$_swiftsys_time',
+    '__swift_FORCE_LOAD_$_swift_math',
+    '__swift_FORCE_LOAD_$_swift_time',
+    '__swift_FORCE_LOAD_$_swift_unistd',
+    '__swift_FORCE_LOAD_$_swiftCompatibilitySpan',
+)
+IOS26_STANDALONE_MODULES = (
+    'CommunicationsUI', 'CoreText', 'DataDetection', 'FoundationModels',
+    'GenerativeModels', 'GeoServices', 'IntelligenceFlow', 'IntelligenceFlowProto',
+    'IntelligencePlatform', 'JetEngine', 'MusicKit', 'PhotosIntelligence',
+    'SFSymbols', 'XPC',
+)
+IOS26_ABI_SEAMS = {'AVFoundation': 'AVFoundation', 'os': 'os', 'Metal': 'Metal'}
+UTF8SPAN_INTERNAL = (
+    '18_unsafeBaseAddress', '14_countAndFlags', '9_asciiBit',
+    '7_nfcBit', '10_countMask', '10_flagsMask',
+)
+IOS26_EXTRA_WANTED = [
+    *IOS26_FORCE_LOAD_MARKERS,
+    '_swift_getFixedArrayTypeMetadata',
+    '_OBJC_CLASS_$_UIGlassEffect', '_OBJC_METACLASS_$_UIGlassEffect',
+    '_OBJC_CLASS_$_UIGlassContainerEffect', '_OBJC_METACLASS_$_UIGlassContainerEffect',
+    '_OBJC_CLASS_$_UIScrollEdgeEffect', '_OBJC_METACLASS_$_UIScrollEdgeEffect',
+    '_OBJC_CLASS_$_UIScrollEdgeEffectStyle', '_OBJC_METACLASS_$_UIScrollEdgeEffectStyle',
+    '_OBJC_CLASS_$_UIScrollEdgeElementContainerInteraction', '_OBJC_METACLASS_$_UIScrollEdgeElementContainerInteraction',
+    '_OBJC_CLASS_$_UITabAccessory', '_OBJC_METACLASS_$_UITabAccessory',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV5glassAEyFZ',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV10clearGlassAEyFZ',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV19prominentClearGlassAEyFZ',
+]
+
+if IOS26:
+    SALVAGED.append(('EncoreGlass26', ['../tweak/ios17/compat/LiquidGlass26.swift'], 'SwiftUI', []))
+    for mod in IOS26_STANDALONE_MODULES:
+        files = folder('modern/swift/' + mod)
+        if files:
+            SALVAGED.append((mod, files, mod, []))
+    for mod, abi in IOS26_ABI_SEAMS.items():
+        files = folder('modern/swift/' + mod)
+        if files:
+            SALVAGED.append(('Encore' + mod + 'Seam26', files, abi, []))
+    for csrc in ('../tweak/ios17/compat/LiquidGlassUIKit26.m', 'modern/uikit/Controls_Glass.m', 'modern/uikit/Controls_Selectors.m'):
+        CSOURCES.append(csrc)
+        ALWAYS.append(csrc)
+
+
+def ios26_runtime(run, objects):
+    """Compile Swift 6.2/6.4 runtime backports (FixedArray, layout-string CVW, InlineArray, UTF8Span, OutputSpan, force-load markers)."""
+    proto = ROOT / 'scripts/modern/swiftrt/proto'
+    rt = ROOT / 'build/modern/swiftrt/swift-6.4.2'
+    core = rt / 'stdlib/public/core'
+    config = rt / 'include/swift/Runtime/Config.h'
+    cfg_text = config.read_text()
+    upstream = '#define SWIFT_REFCOUNT_CC SWIFT_CC_PreserveMost\n#define SWIFT_REFCOUNT_CC_PRESERVEMOST 1\n'
+    if upstream in cfg_text:
+        config.write_text(cfg_text.replace(upstream, '#define SWIFT_REFCOUNT_CC\n'))
+
+    prefix_c = [f'-ffile-prefix-map={ROOT}/=', f'-ffile-prefix-map={OUT}/=']
+    # 1. runtime.c
+    rt_o = OUT / 'swiftrt26_runtime.o'
+    name, code, err = run('swiftrt26_runtime', [*CLANG, '-DNDEBUG', *prefix_c, '-c', proto / 'runtime.c', '-o', rt_o])
+    if code: return name, code, err
+    objects['swiftrt26_runtime'] = rt_o
+
+    # 2. BytecodeLayouts.cpp, cvw.cpp, reflection.cpp
+    inc = ['-I', proto / 'gen', '-I', rt / 'include', '-I', rt / 'stdlib/public/SwiftShims',
+           '-I', rt / 'stdlib/public/runtime', '-I', rt / 'stdlib/include']
+    defs = ['-DSWIFT_RUNTIME_STDLIB_INTERNAL', '-DSWIFT_TARGET_LIBRARY_NAME=swiftRuntimeCore',
+            '-D__SWIFT_CURRENT_DYLIB=swiftCore', '-DNDEBUG']
+    cxx = ['clang++', '-std=c++17', '-O2', '-w', '-fno-exceptions', '-fno-rtti', '-target', TARGET, '-isysroot', SDK,
+           *inc, *defs, *prefix_c, '-fvisibility=hidden', '-c']
+    for src, key in ((rt / 'stdlib/public/runtime/BytecodeLayouts.cpp', 'swiftrt26_bytecode'),
+                     (proto / 'cvw.cpp', 'swiftrt26_cvw'),
+                     (proto / 'reflection.cpp', 'swiftrt26_reflection')):
+        obj = OUT / (key + '.o')
+        name, code, err = run(key, [*cxx, src, '-o', obj])
+        if code: return name, code, err
+        objects[key] = obj
+
+    # 3. Force-load markers
+    ms = OUT / 'swiftrt26_markers.s'
+    ms.write_text('.data\n.p2align 3\n' + ''.join(f'.globl {m}\n{m}:\n    .quad 0\n' for m in IOS26_FORCE_LOAD_MARKERS))
+    mo = OUT / 'swiftrt26_markers.o'
+    name, code, err = run('swiftrt26_markers', [*CLANG, '-c', ms, '-o', mo])
+    if code: return name, code, err
+    objects['swiftrt26_markers'] = mo
+
+    # 4. Swift 6.2/6.4 stdlib types (copied to relative paths so #file never leaks /Users/)
+    src_dir = OUT / 'swiftrt26_src'
+    src_dir.mkdir(exist_ok=True)
+    rel_files = []
+    for src in (core / 'UTF8SpanIterators.swift', core / 'UTF8SpanFundamentals.swift',
+                proto / 'InlineArrayDecl.swift', proto / 'UTF8SpanDecl.swift',
+                proto / 'UTF8SpanHelpers.swift', proto / 'UTF8SpanStdlib.swift',
+                proto / 'StdlibInternals.swift', proto / 'Misc.swift', proto / 'TaskExecutorDecl.swift'):
+        dst = src_dir / src.name
+        dst.write_bytes(src.read_bytes())
+        rel_files.append(Path('swiftrt26_src') / src.name)
+    avail = [f for v in ('6.0', '6.1', '6.2', '6.3', '6.4') for f in ('-Xfrontend', '-define-availability', '-Xfrontend', f'SwiftStdlib {v}:iOS 17.0')]
+    so = OUT / 'swiftrt26_swift.o'
+    name, code, err = run('swiftrt26_swift', [
+        'xcrun', 'swiftc', '-target', 'arm64-apple-ios26.0', '-sdk', SDK,
+        '-parse-as-library', '-module-name', 'EncoreSwiftRT26', '-module-abi-name', 'Swift',
+        '-O', '-wmo', '-enable-library-evolution', '-enable-builtin-module', '-suppress-warnings',
+        '-Xfrontend', '-disable-availability-checking',
+        '-file-prefix-map', f'{ROOT}=encore', '-file-prefix-map', f'{OUT}=work',
+        '-enable-experimental-feature', 'AddressableTypes',
+        '-enable-experimental-feature', 'LifetimeDependence',
+        *avail, '-emit-object', *rel_files, '-o', so,
+    ])
+    if code: return name, code, err
+    objects['swiftrt26_swift'] = so
+    return 'swiftrt26', 0, ''
+
 
 def defined_names(path):        # also those that only are another name of something the system has ("I")
     lines = [l.split() for l in subprocess.check_output(['nm', '-g', path], text=True).splitlines()]
@@ -214,7 +335,9 @@ def pack_names(run, objects):       # compat/PackNames17.cpp with a private copy
 
 def main():
     if not SWIFT_SOURCES.exists(): sys.exit('no sources of Swift: run scripts/modern/swiftrt/fetch_sources.sh')
-    wanted = {l.strip() for l in open(sys.argv[2]) if l.strip()} if len(sys.argv) > 2 else set()
+    wanted = {l.strip() for l in open(POS[1]) if l.strip()} if len(POS) > 1 else set()
+    if IOS26:
+        wanted.update(IOS26_EXTRA_WANTED)
     have17, sdk = (set(p.read_text().split('\n')) for p in (REF / 'have.txt', ROOT / 'build/ios17/sdk.txt'))
     # What real apps name, and what iOS 18.6 has: the SDK's stubs leave many names out.
     wanted |= {l.split()[0] for l in (SHIMS / 'missing/wanted.txt').read_text().splitlines() if l.strip()}
@@ -259,10 +382,33 @@ def main():
             *(f for v in ('5.9', '6.0', '6.1', '6.2') for f in ('-Xfrontend', '-define-availability', '-Xfrontend', 'SwiftStdlib %s:iOS 17.0' % v)),
             '-emit-object', ROOT / 'scripts/modern/swiftrt/proto/StdlibInternals.swift', *ranges, SHIMS / 'missing/runtime/RangeSetOperations.swift', '-o', objects['RangeSet']]))
         jobs.append(pool.submit(pack_names, run, objects))
+        if IOS26:
+            jobs.append(pool.submit(ios26_runtime, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
-        objects.pop(name)
+        objects.pop(name, None)
+    if IOS26:
+        # Hide duplicate definitions in swiftrt26_* objects (e.g. TaskEntries.c / RangeSet / StdlibInternals already provide some).
+        rt_keys = [k for k in list(objects) if k.startswith('swiftrt26_')]
+        taken = {s for k, p in objects.items() if k not in rt_keys for s in defined_names(p)}
+        for k in rt_keys:
+            syms = set(defined_names(objects[k]))
+            dups = sorted(syms & taken)
+            if dups:
+                hide_file = OUT / (k + '.hide')
+                hide_file.write_text('\n'.join(dups) + '\n')
+                uniq = OUT / (k + '.unique.o')
+                _, c2, e2 = run(k + '_dedup', ['ld', '-r', '-arch', 'arm64', '-unexported_symbols_list', hide_file, objects[k], '-o', uniq])
+                if c2: sys.exit(e2)
+                objects[k] = uniq
+                print(f'  {k}: hid {len(dups)} duplicate symbols')
+            taken |= syms - set(dups)
+            # Export all swift_cvw_* / runtime C entry points from swiftrt26 objects automatically.
+            for s in syms - set(dups):
+                if s.startswith(('_swift_cvw_', '_swift_getFixedArray', '__swift_FORCE_LOAD_$_')):
+                    wanted.add(s)
+
     defined = {s for p in objects.values() for s in defined_names(p)}
     system = have17 - set(FORCED)
     system_types = type_names(system)
@@ -390,14 +536,15 @@ def main():
         for s in tables: provided[s] = 'tables'
     print('witness tables filled at load', len(tables))
     alias.update(REPLACED)
-    have = sorted(s for s in provided if (s in wanted or s in sdk or s in exists18) and s not in have17)
+    have = sorted(s for s in provided if (s in wanted or s in sdk or s in exists18) and s not in have17
+                  and not (IOS26 and any(x in s for x in UTF8SPAN_INTERNAL)))
     # A salvaged group that gives nothing the system lacks is not linked.
     idle = {g[0] for g in SALVAGED} - {provided[s] for s in have}
     use = set(objects) - idle
     print('not needed:', ' '.join(sorted(n for n in idle if n in objects)))
     (OUT / 'exports').write_text('\n'.join(have + [s for s in [*FORCED, *REPLACED.values(), *OWN, *STANDINS] if s not in have]) + '\n')
     (OUT / 'aliases').write_text(''.join('%s %s\n' % (a, b) for a, b in [*alias.items(), *((m, s) for s, m in thunks.items())] if b in have or b in REPLACED.values()))
-    frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit GameKit NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio'.split()
+    frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit GameKit NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio MusicKit DataDetection'.split()
     link = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-emit-library', '-o', OUT / 'EncoreApps17.dylib', *[objects[n] for n in sorted(use)],
             '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
             '-Xlinker', '-dead_strip', '-Xlinker', '-dead_strip_dylibs', '-lc++', '-licucore', *(f for n in frameworks for f in ('-Xlinker', '-weak_framework', '-Xlinker', n))]

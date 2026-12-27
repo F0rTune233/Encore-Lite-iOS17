@@ -614,7 +614,11 @@ static std::vector<App> installedApps() {
             // Info.plist may ask for more than the program does: the App Store thins apps for the iOS that the phone reports and puts
             // that there. Such an app runs here as it is. One that was patched although it does is still looked after.
             uint32_t built = 0;
+#ifdef ENCORE_IOS26
+            if (a.needsNewer) {
+#else
             if (a.needsNewer && a.major < 26) {
+#endif
                 const Condition condition = conditionOf(a, &built);
                 if (condition != Patched && built && built <= host) { a.needsNewer = false; a.fits = true; }
                 if (a.needsNewer && !a.decrypted && condition == Foreign) a.decrypted = a.outside = true;

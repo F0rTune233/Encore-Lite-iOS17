@@ -78,13 +78,29 @@ void setWeak(Bytes &d, const Import &e, bool weak) {
     else { uint32_t v = load<uint32_t>(d, e.entryOffset); store<uint32_t>(d, e.entryOffset, weak ? v | 1 << 8 : v & ~(1u << 8)); }
 }
 
-// Frameworks absent from iOS 16 whose every import is therefore missing.
+// Frameworks absent from the host OS whose every import is therefore missing.
+#ifdef ENCORE_IOS26
+const std::set<std::string> kUnmapped = {"libswiftObservation", "MarketplaceKit", "Symbols", "libswiftSynchronization",
+                                         "libswift_errno", "libswift_stdio", "libswift_signal",
+                                         "libswift_Builtin_float", "libswift_DarwinFoundation1", "libswift_DarwinFoundation2",
+                                         "libswiftsys_time", "libswift_math", "libswift_time", "libswift_unistd",
+                                         "libswiftCompatibilitySpan", "FoundationModels", "GenerativeModels",
+                                         "IntelligenceFlow", "IntelligenceFlowProto", "IntelligencePlatform", "PhotosIntelligence"};
+#else
 const std::set<std::string> kUnmapped = {"libswiftObservation", "MarketplaceKit", "Symbols", "libswiftSynchronization",
                                          "libswift_errno", "libswift_stdio", "libswift_signal"};
+#endif
 const std::set<std::string> kSplitOverlays = {"libswift_errno", "libswift_stdio", "libswift_signal"};
 // The only modules whose missing functions get a zero-returning stand-in: apps guard the others at the feature level.
+#ifdef ENCORE_IOS26
+const std::set<std::string> kStandInModules = {"SwiftUI", "SwiftUICore", "UIKit", "Foundation", "CoreGraphics", "Combine",
+                                               "Swift", "Observation", "StoreKit", "DataDetection", "FoundationModels",
+                                               "GenerativeModels", "IntelligencePlatform", "IntelligenceFlow",
+                                               "IntelligenceFlowProto", "PhotosIntelligence", "DesignLibrary"};
+#else
 const std::set<std::string> kStandInModules = {"SwiftUI", "SwiftUICore", "UIKit", "Foundation", "CoreGraphics", "Combine",
                                                "Swift", "Observation", "StoreKit"};
+#endif
 // Initializers the compat library wraps under a shorter name of its own.
 const std::map<std::string, std::string> kRenamed = {
     {"_$s9WidgetKit19StaticConfigurationV4kind8provider7contentACyxGSS_qd__x5EntryQyd__ctcAA16TimelineProviderRd__lufC", "_$encoreStaticConfiguration"},
