@@ -904,8 +904,10 @@ static void patchApp(const App &a, bool settle = false) {
     }
     const bool signOnly = !a.needsNewer;
     if (signOnly && !a.decrypted) fail(@"%@ supports " ENCORE_NAME @" already", a.name);
+#ifndef ENCORE_IOS26
     // One from decrypt.day has nothing to decrypt: it is rewritten like the others.
     if (a.major >= 26 && !a.decrypted) fail(@"%@ needs iOS %@: " ENCORE_NAME @" cannot open its encryption", a.name, a.minimum);
+#endif
     switch (conditionOf(a)) {
     case Patched: {
         NSDictionary *record = recordOf(a.identifier);
@@ -1325,7 +1327,9 @@ static void report() {
         if (runs) state = @"runs";
         else if (c == Patched) state = old ? @"outdated" : ours ? @"patched" : @"elsewhere";
         else if (c == Foreign) state = @"changed";
+#ifndef ENCORE_IOS26
         else if (a.major >= 26 && !a.decrypted) state = @"unsupported";
+#endif
         else if (c == Store) state = [skipped containsObject:a.identifier] ? @"restored" : failed ? @"failed" : @"waiting";
         NSMutableDictionary *entry = [@{@"id": a.identifier, @"name": a.name, @"minimum": a.minimum, @"state": state, @"restorable": @(ours && c != Store && !record[@"discarded"]),
                                         @"kept": @(keptBytes(a.identifier))} mutableCopy];
@@ -1580,7 +1584,11 @@ static bool automaticPass() {
     // New apps first: those patched by an older version work already.
     std::vector<std::pair<App, bool>> todo;
     auto stopped = [&](const App &a) { return [failures[a.identifier][@"reason"] isEqual:kStopped]; };       // last: it may happen again
+#ifdef ENCORE_IOS26
+    for (bool update : {false, true}) for (bool late : {false, true}) for (auto &a : apps) if (stopped(a) == late && (a.needsNewer || (a.decrypted && !update)) && ![skipped containsObject:a.identifier]) todo.push_back({a, update});
+#else
     for (bool update : {false, true}) for (bool late : {false, true}) for (auto &a : apps) if (stopped(a) == late && (a.needsNewer || (a.decrypted && !update)) && (a.major < 26 || a.decrypted) && ![skipped containsObject:a.identifier]) todo.push_back({a, update});
+#endif
     bool chosen = false;
     for (auto &[a, update] : todo) @autoreleasepool {
         if (serveRequests()) {              // somebody waits for those: not only after all the others
@@ -1828,7 +1836,11 @@ int main(int argc, char **argv) {
                     if (!a.needsNewer) continue;
                     Condition c = conditionOf(a);
                     printf("%-28s %-38s iOS %-6s %s\n", a.name.UTF8String, a.identifier.UTF8String, a.minimum.UTF8String,
+#ifdef ENCORE_IOS26
+                        c == Store ? "not patched" : c == Patched ? (recordOf(a.identifier) ? "patched" : "patched elsewhere") : "changed by something else");
+#else
                         a.major >= 26 && !a.decrypted ? "cannot run" : c == Store ? "not patched" : c == Patched ? (recordOf(a.identifier) ? "patched" : "patched elsewhere") : "changed by something else");
+#endif
                 }
                 return 0;
             }
