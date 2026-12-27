@@ -71,6 +71,7 @@ static char kEncoreUCCKey;
 - (NSString *)applicationNameForUserAgent;
 - (id)userContentController;
 - (id)websiteDataStore;
+- (id)httpCookieStore;
 - (id)configuration;
 - (NSString *)customUserAgent;
 - (BOOL)isPersistent;
@@ -82,18 +83,32 @@ static char kEncoreUCCKey;
 - (void)_setResourceLoadStatisticsEnabled:(BOOL)enabled;
 - (void)_setTrackingPreventionEnabled:(BOOL)enabled;
 - (void)_setThirdPartyCookieBlockingMode:(BOOL)enabled onlyOnSitesWithoutUserInteraction:(BOOL)only completionHandler:(void (^)(void))handler;
+- (void)setCookiePolicy:(NSInteger)policy completionHandler:(void (^)(void))handler;
+- (void)getAllCookies:(void (^)(NSArray<NSHTTPCookie *> *cookies))handler;
 @end
 
 static char kEncoreStoreKey;
+static id lastClaudeCookieStore;
 static void claudeWebLog(NSString *line);
 
 static void relaxClaudeCookiePolicy(id store) {
     if (!webClaudeHelpers || !store) return;
+    if ([store respondsToSelector:@selector(httpCookieStore)]) {
+        id cs = [store httpCookieStore];
+        if (cs) lastClaudeCookieStore = cs;
+    }
     if (objc_getAssociatedObject(store, &kEncoreStoreKey)) return;
     objc_setAssociatedObject(store, &kEncoreStoreKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    BOOL rls = NO, tp = NO, tpc = NO, pers = NO, rlsAfter = NO;
+    BOOL rls = NO, tp = NO, tpc = NO, pers = NO, rlsAfter = NO, cpol = NO;
     @try {
         if ([store respondsToSelector:@selector(isPersistent)]) pers = [store isPersistent];
+        if ([store respondsToSelector:@selector(httpCookieStore)]) {
+            id cs = [store httpCookieStore];
+            if (cs && [cs respondsToSelector:@selector(setCookiePolicy:completionHandler:)]) {
+                [cs setCookiePolicy:0 completionHandler:^{}]; // WKCookiePolicyAllow = 0
+                cpol = YES;
+            }
+        }
         if ([store respondsToSelector:@selector(_setThirdPartyCookieBlockingMode:onlyOnSitesWithoutUserInteraction:completionHandler:)]) {
             [store _setThirdPartyCookieBlockingMode:NO onlyOnSitesWithoutUserInteraction:NO completionHandler:^{}];
             tpc = YES;
@@ -112,7 +127,7 @@ static void relaxClaudeCookiePolicy(id store) {
     } @catch (id e) {
         claudeWebLog([NSString stringWithFormat:@"relaxStore err=%@", e]);
     }
-    claudeWebLog([NSString stringWithFormat:@"relaxStore(%@) pers=%d rls=%d tp=%d 3pc=%d rlsAfter=%d", store, pers, rls, tp, tpc, rlsAfter]);
+    claudeWebLog([NSString stringWithFormat:@"relaxStore(%@) pers=%d cpol=%d rls=%d tp=%d 3pc=%d rlsAfter=%d", store, pers, cpol, rls, tp, tpc, rlsAfter]);
 }
 
 static void claudeWebLog(NSString *line) {
@@ -147,7 +162,24 @@ static void claudeWebLog(NSString *line) {
 @implementation EncoreWebLogHandler
 - (void)userContentController:(id)ucc didReceiveScriptMessage:(id)message {
     id body = [message respondsToSelector:@selector(body)] ? [message body] : nil;
-    if (body) claudeWebLog([NSString stringWithFormat:@"JS: %@", body]);
+    if (!body) return;
+    NSString *s = [NSString stringWithFormat:@"%@", body];
+    claudeWebLog([@"JS: " stringByAppendingString:s]);
+    if ([s containsString:@"__frame_denied"] && lastClaudeCookieStore && [lastClaudeCookieStore respondsToSelector:@selector(getAllCookies:)]) {
+        static BOOL dumpedOnce = NO;
+        if (!dumpedOnce) {
+            dumpedOnce = YES;
+            [lastClaudeCookieStore getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
+                NSMutableArray *hits = [NSMutableArray array];
+                for (NSHTTPCookie *c in cookies) {
+                    if ([c.domain containsString:@"claudeusercontent"]) {
+                        [hits addObject:[NSString stringWithFormat:@"%@(%@)", c.domain, c.name]];
+                    }
+                }
+                claudeWebLog([NSString stringWithFormat:@"httpCookieStore total=%lu claudeusercontent=%@", (unsigned long)cookies.count, hits.count ? [hits componentsJoinedByString:@","] : @"(none)"]);
+            }];
+        }
+    }
 }
 @end
 
@@ -228,11 +260,42 @@ static NSString *claudePolyfillScript(void) {
         @"  var _f=window.fetch.bind(window);"
         @"  window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';return _f(u,o).then(function(r){if(!r.ok)L('[fetch '+r.status+'] '+url);return r;},function(err){L('[fetch-err] '+url+' '+err);throw err;});};"
         @"}"
+        @"if(typeof HTMLFormElement!=='undefined'&&HTMLFormElement.prototype.submit){"
+        @"  var _origSub=HTMLFormElement.prototype.submit;"
+        @"  HTMLFormElement.prototype.submit=function(){"
+        @"    try{"
+        @"      var act=this.action||'';"
+        @"      if(act.indexOf('claudeusercontent')!==-1){"
+        @"        var names=[];for(var i=0;i<this.elements.length;i++){var el=this.elements[i];if(el.name)names.push(el.name+':'+(el.value?el.value.length:0));}"
+        @"        L('[form.submit] top='+(window===window.top)+' loc='+location.href+' method='+this.method+' target='+this.target+' act='+act+' fields='+names.join(','));"
+        @"        if(location.href.indexOf('about:blank')===0&&window.top&&window.top!==window){"
+        @"          try{"
+        @"            var td=window.top.document;"
+        @"            var tgt=this.target;"
+        @"            if(!tgt||tgt==='_self'){"
+        @"              var fn=window.name||(window.frameElement&&window.frameElement.name)||('__ef_'+Date.now());"
+        @"              window.name=fn;if(window.frameElement)window.frameElement.name=fn;tgt=fn;"
+        @"            }"
+        @"            var f2=td.createElement('form');"
+        @"            f2.method=this.method||'POST';f2.action=act;f2.target=tgt;f2.style.display='none';"
+        @"            for(var j=0;j<this.elements.length;j++){var e1=this.elements[j];if(!e1.name)continue;var inp=td.createElement('input');inp.type='hidden';inp.name=e1.name;inp.value=e1.value;f2.appendChild(inp);}"
+        @"            td.body.appendChild(f2);"
+        @"            L('[form.submit->top] target='+tgt+' act='+act);"
+        @"            _origSub.call(f2);"
+        @"            setTimeout(function(){try{f2.remove();}catch(e){}},3000);"
+        @"            return;"
+        @"          }catch(re){L('[form.submit->top err] '+re);}"
+        @"        }"
+        @"      }"
+        @"    }catch(e){}"
+        @"    return _origSub.call(this);"
+        @"  };"
+        @"}"
         @"document.addEventListener('DOMContentLoaded',function(){"
         @"  try{"
         @"    if(location.hostname.indexOf('claudeusercontent')!==-1){"
         @"      var html=document.documentElement?document.documentElement.innerHTML:'';"
-        @"      L('[frame-dom] href='+location.href+' sw='+('serviceWorker' in navigator)+' cookieLen='+(document.cookie?document.cookie.length:0)+' len='+html.length+' html='+html.slice(0,500).replace(/\\s+/g,' '));"
+        @"      L('[frame-dom] href='+location.href+' ref='+document.referrer+' sw='+('serviceWorker' in navigator)+' cookieLen='+(document.cookie?document.cookie.length:0)+' len='+html.length+' html='+html.slice(0,500).replace(/\\s+/g,' '));"
         @"    }"
         @"  }catch(err){L('[dom-err] '+err);}"
         @"});"
