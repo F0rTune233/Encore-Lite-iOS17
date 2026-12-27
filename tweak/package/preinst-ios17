@@ -1,0 +1,8 @@
+#!@ROOT@/bin/sh
+# Any chip with iOS 17 (Darwin 23.x). The version is checked here too: some package managers install without looking at "firmware".
+PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
+case "$(uname -r)" in
+23.*) exit 0 ;;
+esac
+echo "Encore Lite (iOS 17) needs iOS 17 (Darwin 23.x)." >&2
+exit 1

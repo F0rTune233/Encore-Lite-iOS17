@@ -205,8 +205,8 @@ def package(out_dir, files, ios26=False):
         'control': ((control.rstrip('\n') + f'\nInstalled-Size: {size}\n').encode(), 0o644),
         'md5sums': (''.join(f'{hashlib.md5(d).hexdigest()}  {n}\n' for n, (d, _) in sorted(files.items())).encode(), 0o644),
     }
-    for script in ('preinst', 'postinst', 'prerm', 'postrm'):
-        meta[script] = (fill(script).encode(), 0o755)
+    for script, src_name in (('preinst', 'preinst-ios17'), ('postinst', 'postinst'), ('prerm', 'prerm'), ('postrm', 'postrm')):
+        meta[script] = (fill(src_name).encode(), 0o755)
     fields = dict(line.split(': ', 1) for line in control.splitlines() if ': ' in line and line[0] != ' ')
     out = out_dir / f"{fields['Package']}_{fields['Version']}_{fields['Architecture']}.deb"
     deb = b'!<arch>\n'
