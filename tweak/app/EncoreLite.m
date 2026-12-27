@@ -130,8 +130,15 @@ static NSString *settle(NSMutableDictionary<NSString *, NSDate *> *asked) {
 
 static BOOL there(NSString *file) { return !access(file.fileSystemRepresentation, F_OK); }
 static BOOL reportsNewer(void) { return !there(kOffFile); }
-// EncoreStore, which shows GET*, works on iOS 16 only.
-static BOOL hasDecryptDay(void) { return NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 16; }
+// EncoreStore, which shows GET*, works on iOS 16 (and iOS 17 in the iOS 26 extended build).
+static BOOL hasDecryptDay(void) {
+    const NSInteger major = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+#ifdef ENCORE_IOS26
+    return major == 16 || major == 17;
+#else
+    return major == 16;
+#endif
+}
 static NSString *decryptDayName(void) { return @[@"off", @"iOS 26 and 27", @"all"][ELDecryptDay()]; }       // for the logs
 static NSString *setDecryptDay(ELDecryptDayMode mode) {
     if (mode == ELDecryptDayOff) return unlink(EL_DECRYPT_DAY_FILE) && errno != ENOENT ? @(strerror(errno)) : nil;

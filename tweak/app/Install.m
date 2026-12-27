@@ -157,7 +157,20 @@ void EncoreInstallIPA(NSString *ipa, NSString *itemID, NSString *name, NSString 
             else if ((error = install(ipa, identifier, metadata, report))) unlink(mark.fileSystemRepresentation);
         }
         unlink(ipa.fileSystemRepresentation);
-        if (!error) { report(EL(@"install.prepare")); error = waitUntilReady(identifier, state); }
+        if (!error) {
+#if ENCORE_SYSTEM >= 17
+            // On iOS 17, encore-patch runs on demand (`requests`), so enqueue an adapt request for the newly installed decrypted IPA.
+            NSString *choices = @"/private/var/tmp/encore-choices";
+            [NSFileManager.defaultManager createDirectoryAtPath:choices withIntermediateDirectories:YES attributes:nil error:nil];
+            NSString *tmpChoice = [choices stringByAppendingPathComponent:[@"." stringByAppendingString:identifier]];
+            NSString *finalChoice = [choices stringByAppendingPathComponent:identifier];
+            if ([@"adapt" writeToFile:tmpChoice atomically:NO encoding:NSUTF8StringEncoding error:nil]) {
+                rename(tmpChoice.fileSystemRepresentation, finalChoice.fileSystemRepresentation);
+            }
+#endif
+            report(EL(@"install.prepare"));
+            error = waitUntilReady(identifier, state);
+        }
         dispatch_async(dispatch_get_main_queue(), ^{ completion(error); });
     });
 }

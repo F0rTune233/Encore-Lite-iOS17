@@ -25,13 +25,16 @@ static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
 #define ENCORE_SYSTEM 16
 #endif
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
-#if ENCORE_SYSTEM >= 17
+#if ENCORE_SYSTEM >= 17 && !defined(ENCORE_IOS26)
 static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
 static BOOL installs(void) { return enabled(); }
 static NSString *storeVersion(void) { return enabled() ? kVersion : nil; }
 static NSString *storeBuild(void) { return enabled() ? kBuild : nil; }
 static NSString *pageVersion(void) { return storeVersion(); }
 #else
+#if ENCORE_SYSTEM >= 17
+static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
+#endif
 // Those come from decrypt.day, once the App Store offers them.
 static NSString *const kNewestVersion = @"27.2", *const kNewestBuild = @"24B156";
 // Apps from decrypt.day (tweak/store) are installed with the version spoof off.
@@ -310,7 +313,14 @@ static void hookTestFlight(void) {
 __attribute__((constructor)) static void start(void) {
     // Nothing at all while the App Store is still being loaded: EncoreStore.m says why.
     if (!strcmp(getprogname(), "AppStore")) {
-        dispatch_async(dispatch_get_main_queue(), ^{ if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 16) hookPages(); });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            const NSInteger major = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+            if (major == 16
+#ifdef ENCORE_IOS26
+                || major == 17
+#endif
+            ) hookPages();
+        });
         return;
     }
     @autoreleasepool {

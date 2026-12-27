@@ -350,6 +350,11 @@ static void begin(void) {
 
 __attribute__((constructor)) static void start(void) {
     char version[16] = {0}; size_t size = sizeof version - 1;
-    if (sysctlbyname("kern.osproductversion", version, &size, NULL, 0) || strncmp(version, "16.", 3)) return;
+    if (sysctlbyname("kern.osproductversion", version, &size, NULL, 0)) return;
+#ifdef ENCORE_IOS26
+    if (strncmp(version, "16.", 3) && strncmp(version, "17.", 3)) return;
+#else
+    if (strncmp(version, "16.", 3)) return;
+#endif
     dispatch_async(dispatch_get_main_queue(), ^{ begin(); });
 }
