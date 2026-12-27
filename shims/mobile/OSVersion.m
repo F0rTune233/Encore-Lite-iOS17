@@ -70,13 +70,43 @@ static char kEncoreUCCKey;
 @protocol EncoreWKCompat <NSObject>
 - (NSString *)applicationNameForUserAgent;
 - (id)userContentController;
+- (id)websiteDataStore;
 - (id)configuration;
 - (NSString *)customUserAgent;
 - (void)addUserScript:(id)userScript;
 - (void)addScriptMessageHandler:(id)handler name:(NSString *)name;
 - (instancetype)initWithSource:(NSString *)source injectionTime:(NSInteger)time forMainFrameOnly:(BOOL)mainOnly;
 - (id)body;
+- (void)_setResourceLoadStatisticsEnabled:(BOOL)enabled;
+- (void)_setTrackingPreventionEnabled:(BOOL)enabled;
+- (void)_setThirdPartyCookieBlockingMode:(BOOL)enabled onlyOnSitesWithoutUserInteraction:(BOOL)only completionHandler:(void (^)(void))handler;
 @end
+
+static char kEncoreStoreKey;
+
+static void relaxClaudeCookiePolicy(id store) {
+    if (!webClaudeHelpers || !store) return;
+    if (objc_getAssociatedObject(store, &kEncoreStoreKey)) return;
+    objc_setAssociatedObject(store, &kEncoreStoreKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    BOOL rls = NO, tp = NO, tpc = NO;
+    @try {
+        if ([store respondsToSelector:@selector(_setResourceLoadStatisticsEnabled:)]) {
+            [store _setResourceLoadStatisticsEnabled:NO];
+            rls = YES;
+        }
+        if ([store respondsToSelector:@selector(_setTrackingPreventionEnabled:)]) {
+            [store _setTrackingPreventionEnabled:NO];
+            tp = YES;
+        }
+        if ([store respondsToSelector:@selector(_setThirdPartyCookieBlockingMode:onlyOnSitesWithoutUserInteraction:completionHandler:)]) {
+            [store _setThirdPartyCookieBlockingMode:NO onlyOnSitesWithoutUserInteraction:NO completionHandler:^{}];
+            tpc = YES;
+        }
+    } @catch (id e) {
+        claudeWebLog([NSString stringWithFormat:@"relaxStore err=%@", e]);
+    }
+    claudeWebLog([NSString stringWithFormat:@"relaxStore(%@) rls=%d tp=%d 3pc=%d", store, rls, tp, tpc]);
+}
 
 static void claudeWebLog(NSString *line) {
     if (!webClaudeHelpers || !line.length) return;
@@ -172,7 +202,13 @@ static NSString *claudePolyfillScript(void) {
         @"}"
         @"if(typeof CSS!=='undefined'&&CSS.supports){"
         @"  var _sup=CSS.supports.bind(CSS);"
-        @"  CSS.supports=function(){var r=_sup.apply(CSS,arguments);if(!r)L('[CSS.supports=false] '+Array.prototype.join.call(arguments,', '));return r;};"
+        @"  CSS.supports=function(){"
+        @"    var a0=arguments[0]?String(arguments[0]):'';"
+        @"    if(a0.indexOf('field-sizing')!==-1){L('[CSS.supports->true] '+Array.prototype.join.call(arguments,', '));return true;}"
+        @"    var r=_sup.apply(CSS,arguments);"
+        @"    if(!r)L('[CSS.supports=false] '+Array.prototype.join.call(arguments,', '));"
+        @"    return r;"
+        @"  };"
         @"}"
         @"if(typeof console!=='undefined'&&console.error){"
         @"  var _ce=console.error.bind(console);"
@@ -180,7 +216,7 @@ static NSString *claudePolyfillScript(void) {
         @"}"
         @"window.addEventListener('error',function(e){L('[onerror] '+(e.message||e)+' @ '+(e.filename||'')+':'+(e.lineno||0));});"
         @"window.addEventListener('unhandledrejection',function(e){L('[unhandledrejection] '+(e.reason&&(e.reason.stack||e.reason.message)||e.reason));});"
-        @"L('[init] top='+(window===window.top)+' href='+location.href+' ua='+navigator.userAgent);"
+        @"L('[init] top='+(window===window.top)+' href='+location.href+' cookieLen='+(document.cookie?document.cookie.length:0)+' ua='+navigator.userAgent);"
         @"}catch(e){L('[polyfill-err] '+e);}"
         @"})();", uaEscaped];
 }
@@ -209,7 +245,9 @@ static void attachClaudeWebHelpers(id self) {
 
 static NSString *rewriteWebUA(NSString *ua, NSString *appName) {
     if (!ua.length) {
-        return appName.length ? [webUADefault stringByAppendingFormat:@" %@", appName] : webUADefault;
+        NSString *cleanApp = appName;
+        if ([cleanApp hasPrefix:@"Mobile/15E148 "]) cleanApp = [cleanApp substringFromIndex:14];
+        return cleanApp.length ? [webUADefault stringByAppendingFormat:@" %@", cleanApp] : webUADefault;
     }
     static NSRegularExpression *osRe, *verRe;
     static dispatch_once_t once;
@@ -241,7 +279,14 @@ static void applyWebUA(id self, id config) {
 }
 
 static id encoreWebInit(id self, SEL _cmd, CGRect frame, id config) {
+    if (webClaudeHelpers && config && [config respondsToSelector:@selector(websiteDataStore)]) {
+        relaxClaudeCookiePolicy([config websiteDataStore]);
+    }
     self = ((id (*)(id, SEL, CGRect, id))origWebInit)(self, _cmd, frame, config);
+    if (webClaudeHelpers && self && [self respondsToSelector:@selector(configuration)]) {
+        id c = [self configuration];
+        if ([c respondsToSelector:@selector(websiteDataStore)]) relaxClaudeCookiePolicy([c websiteDataStore]);
+    }
     applyWebUA(self, config);
     return self;
 }
@@ -290,6 +335,15 @@ static void installWebViewUserAgent(NSOperatingSystemVersion target, BOOL enable
     origWebInitCoder = replace(wk, sel_registerName("initWithCoder:"), (IMP)encoreWebInitCoder);
     origWebLoadRequest = replace(wk, sel_registerName("loadRequest:"), (IMP)encoreWebLoadRequest);
     origWebLoadHTML = replace(wk, sel_registerName("loadHTMLString:baseURL:"), (IMP)encoreWebLoadHTML);
+    if (webClaudeHelpers) {
+        [[NSHTTPCookieStorage sharedHTTPCookieStorage] setCookieAcceptPolicy:NSHTTPCookieAcceptPolicyAlways];
+        Class dsCls = objc_getClass("WKWebsiteDataStore");
+        SEL defSel = sel_registerName("defaultDataStore");
+        if (dsCls && [dsCls respondsToSelector:defSel]) {
+            id defStore = ((id (*)(id, SEL))objc_msgSend)(dsCls, defSel);
+            relaxClaudeCookiePolicy(defStore);
+        }
+    }
     claudeWebLog([NSString stringWithFormat:@"installed WKWebView hooks target=%@ defaultUA=%@", webUADot, webUADefault]);
 }
 
