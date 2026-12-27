@@ -14,6 +14,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #include <dlfcn.h>
+#include <objc/message.h>
 #include <objc/runtime.h>
 #include <string.h>
 #include "CompatLibrary.h"
@@ -61,14 +62,68 @@ static IMP replace(Class cls, SEL sel, IMP imp) {
     return m ? method_setImplementation(m, imp) : NULL;
 }
 
+static NSString *webUAUnderscore, *webUADot, *webUADefault;
+static IMP origWebInit, origWebSetUA;
+
+static NSString *rewriteWebUA(NSString *ua, NSString *appName) {
+    if (!ua.length) {
+        return appName.length ? [webUADefault stringByAppendingFormat:@" %@", appName] : webUADefault;
+    }
+    static NSRegularExpression *osRe, *verRe;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        osRe = [NSRegularExpression regularExpressionWithPattern:@"OS [0-9]+_[0-9]+(?:_[0-9]+)?" options:0 error:nil];
+        verRe = [NSRegularExpression regularExpressionWithPattern:@"Version/[0-9]+(?:\\.[0-9]+)+" options:0 error:nil];
+    });
+    NSMutableString *out = [ua mutableCopy];
+    if (osRe) [osRe replaceMatchesInString:out options:0 range:NSMakeRange(0, out.length) withTemplate:[@"OS " stringByAppendingString:webUAUnderscore]];
+    if (verRe) [verRe replaceMatchesInString:out options:0 range:NSMakeRange(0, out.length) withTemplate:[@"Version/" stringByAppendingString:webUADot]];
+    return out;
+}
+
+static id encoreWebInit(id self, SEL _cmd, CGRect frame, id config) {
+    self = ((id (*)(id, SEL, CGRect, id))origWebInit)(self, _cmd, frame, config);
+    if (self && origWebSetUA) {
+        SEL appSel = sel_registerName("applicationNameForUserAgent");
+        NSString *appName = [config respondsToSelector:appSel] ? ((NSString *(*)(id, SEL))objc_msgSend)(config, appSel) : nil;
+        SEL uaSel = sel_registerName("customUserAgent");
+        NSString *existing = [self respondsToSelector:uaSel] ? ((NSString *(*)(id, SEL))objc_msgSend)(self, uaSel) : nil;
+        ((void (*)(id, SEL, NSString *))origWebSetUA)(self, sel_registerName("setCustomUserAgent:"), rewriteWebUA(existing, appName));
+    }
+    return self;
+}
+
+static void encoreWebSetUA(id self, SEL _cmd, NSString *ua) {
+    ((void (*)(id, SEL, NSString *))origWebSetUA)(self, _cmd, rewriteWebUA(ua, nil));
+}
+
+static void installWebViewUserAgent(NSOperatingSystemVersion target) {
+    dlopen("/System/Library/Frameworks/WebKit.framework/WebKit", RTLD_LAZY);
+    Class wk = objc_getClass("WKWebView");
+    if (!wk) return;
+    webUAUnderscore = target.patchVersion
+        ? [NSString stringWithFormat:@"%ld_%ld_%ld", (long)target.majorVersion, (long)target.minorVersion, (long)target.patchVersion]
+        : [NSString stringWithFormat:@"%ld_%ld", (long)target.majorVersion, (long)target.minorVersion];
+    webUADot = target.patchVersion
+        ? [NSString stringWithFormat:@"%ld.%ld.%ld", (long)target.majorVersion, (long)target.minorVersion, (long)target.patchVersion]
+        : [NSString stringWithFormat:@"%ld.%ld", (long)target.majorVersion, (long)target.minorVersion];
+    BOOL isPad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
+    webUADefault = isPad
+        ? [NSString stringWithFormat:@"Mozilla/5.0 (iPad; CPU OS %@ like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/%@ Mobile/15E148 Safari/604.1", webUAUnderscore, webUADot]
+        : [NSString stringWithFormat:@"Mozilla/5.0 (iPhone; CPU iPhone OS %@ like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/%@ Mobile/15E148 Safari/604.1", webUAUnderscore, webUADot];
+    origWebSetUA = replace(wk, sel_registerName("setCustomUserAgent:"), (IMP)encoreWebSetUA);
+    origWebInit = replace(wk, sel_registerName("initWithFrame:configuration:"), (IMP)encoreWebInit);
+}
+
 __attribute__((constructor))
 static void installReportedVersion(void) {
     NSString *minimum = encoreRequiredVersion(NSBundle.mainBundle.infoDictionary);
-    if (!minimum) return;
-    NSOperatingSystemVersion target = {[minimum componentsSeparatedByString:@"."][0].integerValue, 9, 9};
     NSString *overridePath = [@"/private/var/tmp/encore-osversion-" stringByAppendingString:NSBundle.mainBundle.bundleIdentifier ?: @""];
     NSString *override = [[NSString stringWithContentsOfFile:overridePath encoding:NSUTF8StringEncoding error:NULL]
                           stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!minimum && !override.length) return;
+    NSOperatingSystemVersion target = minimum ? (NSOperatingSystemVersion){[minimum componentsSeparatedByString:@"."][0].integerValue, 9, 9}
+                                              : (NSOperatingSystemVersion){0, 0, 0};
     if (override.length) {
         NSArray<NSString *> *parts = [override componentsSeparatedByString:@"."];
         target = (NSOperatingSystemVersion){parts[0].integerValue,
@@ -86,4 +141,5 @@ static void installReportedVersion(void) {
     originalVersionString = replace(processClass, @selector(operatingSystemVersionString), (IMP)appVersionString);
     originalAtLeast = replace(processClass, @selector(isOperatingSystemAtLeastVersion:), (IMP)appAtLeast);
     originalSystemVersion = replace(UIDevice.class, @selector(systemVersion), (IMP)appSystemVersion);
+    if (override.length) installWebViewUserAgent(target);
 }
