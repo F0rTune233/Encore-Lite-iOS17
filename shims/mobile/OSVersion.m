@@ -63,7 +63,149 @@ static IMP replace(Class cls, SEL sel, IMP imp) {
 }
 
 static NSString *webUAUnderscore, *webUADot, *webUADefault;
-static IMP origWebInit, origWebInitCoder, origWebSetUA;
+static BOOL webClaudeHelpers;
+static IMP origWebInit, origWebInitCoder, origWebSetUA, origWebLoadRequest, origWebLoadHTML;
+static char kEncoreUCCKey;
+
+@protocol EncoreWKCompat <NSObject>
+- (NSString *)applicationNameForUserAgent;
+- (id)userContentController;
+- (id)configuration;
+- (NSString *)customUserAgent;
+- (void)addUserScript:(id)userScript;
+- (void)addScriptMessageHandler:(id)handler name:(NSString *)name;
+- (instancetype)initWithSource:(NSString *)source injectionTime:(NSInteger)time forMainFrameOnly:(BOOL)mainOnly;
+- (id)body;
+@end
+
+static void claudeWebLog(NSString *line) {
+    if (!webClaudeHelpers || !line.length) return;
+    static NSObject *lock;
+    static NSString *logPath;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        lock = [NSObject new];
+        logPath = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/encore-claude-web.log"];
+    });
+    @synchronized (lock) {
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSDictionary *attrs = [fm attributesOfItemAtPath:logPath error:nil];
+        if (attrs && [attrs fileSize] > 65536) {
+            [fm removeItemAtPath:logPath error:nil];
+        }
+        if (![fm fileExistsAtPath:logPath]) {
+            [fm createFileAtPath:logPath contents:[NSData data] attributes:nil];
+        }
+        NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:logPath];
+        if (!fh) return;
+        [fh seekToEndOfFile];
+        NSString *entry = [NSString stringWithFormat:@"[%.3f] %@\n", NSDate.date.timeIntervalSince1970, line];
+        [fh writeData:[entry dataUsingEncoding:NSUTF8StringEncoding]];
+        [fh closeFile];
+    }
+}
+
+@interface EncoreWebLogHandler : NSObject
+@end
+@implementation EncoreWebLogHandler
+- (void)userContentController:(id)ucc didReceiveScriptMessage:(id)message {
+    id body = [message respondsToSelector:@selector(body)] ? [message body] : nil;
+    if (body) claudeWebLog([NSString stringWithFormat:@"JS: %@", body]);
+}
+@end
+
+static NSString *claudePolyfillScript(void) {
+    NSString *uaEscaped = [webUADefault stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+    uaEscaped = [uaEscaped stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
+    return [NSString stringWithFormat:
+        @"(function(){"
+        @"var L=function(m){try{window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.__encoreLog&&window.webkit.messageHandlers.__encoreLog.postMessage(String(m));}catch(e){}};"
+        @"try{"
+        @"var targetUA=\"%@\";"
+        @"var curUA=navigator.userAgent||'';"
+        @"if(curUA.indexOf('26.2')===-1&&curUA.indexOf('26_2')===-1){"
+        @"  var fakeUA=targetUA;"
+        @"  try{Object.defineProperty(Navigator.prototype,'userAgent',{get:function(){return fakeUA;},configurable:true});}catch(e){}"
+        @"  try{Object.defineProperty(Navigator.prototype,'appVersion',{get:function(){return fakeUA.replace(/^Mozilla\\//,'');},configurable:true});}catch(e){}"
+        @"}"
+        @"if(typeof Promise!=='undefined'&&!Promise.withResolvers){"
+        @"  Promise.withResolvers=function(){var resolve,reject;var promise=new this(function(res,rej){resolve=res;reject=rej;});return{promise:promise,resolve:resolve,reject:reject};};"
+        @"}"
+        @"if(typeof Promise!=='undefined'&&!Promise.try){"
+        @"  Promise.try=function(fn){var args=Array.prototype.slice.call(arguments,1);return new this(function(res){res(fn.apply(undefined,args));});};"
+        @"}"
+        @"if(typeof URL!=='undefined'&&!URL.parse){"
+        @"  URL.parse=function(u,b){try{return b!==undefined?new URL(u,b):new URL(u);}catch(e){return null;}};"
+        @"}"
+        @"if(typeof URL!=='undefined'&&!URL.canParse){"
+        @"  URL.canParse=function(u,b){try{if(b!==undefined)new URL(u,b);else new URL(u);return true;}catch(e){return false;}};"
+        @"}"
+        @"if(!Object.groupBy){"
+        @"  Object.groupBy=function(items,cb){var o=Object.create(null),i=0;for(var item of items){var k=cb(item,i++);(o[k]||(o[k]=[])).push(item);}return o;};"
+        @"}"
+        @"if(typeof Map!=='undefined'&&!Map.groupBy){"
+        @"  Map.groupBy=function(items,cb){var m=new Map(),i=0;for(var item of items){var k=cb(item,i++);var a=m.get(k);if(!a){a=[];m.set(k,a);}a.push(item);}return m;};"
+        @"}"
+        @"if(typeof AbortSignal!=='undefined'&&!AbortSignal.any){"
+        @"  AbortSignal.any=function(signals){var ac=new AbortController();for(var s of signals){if(s&&s.aborted){ac.abort(s.reason);return ac.signal;}}for(var s of signals){if(s)s.addEventListener('abort',function(){ac.abort(s.reason);},{once:true});}return ac.signal;};"
+        @"}"
+        @"if(typeof RegExp!=='undefined'&&!RegExp.escape){"
+        @"  RegExp.escape=function(s){return String(s).replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&');};"
+        @"}"
+        @"if(typeof Error!=='undefined'&&!Error.isError){"
+        @"  Error.isError=function(e){return e instanceof Error||Object.prototype.toString.call(e)==='[object Error]';};"
+        @"}"
+        @"if(typeof Math!=='undefined'&&!Math.sumPrecise){"
+        @"  Math.sumPrecise=function(iter){var s=0;for(var x of iter)s+=x;return s;};"
+        @"}"
+        @"if(typeof Uint8Array!=='undefined'&&!Uint8Array.fromBase64){"
+        @"  Uint8Array.fromBase64=function(s){var b=atob(String(s).replace(/\\s+/g,''));var u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;};"
+        @"}"
+        @"if(typeof Uint8Array!=='undefined'&&!Uint8Array.prototype.toBase64){"
+        @"  Uint8Array.prototype.toBase64=function(){var s='';for(var i=0;i<this.length;i++)s+=String.fromCharCode(this[i]);return btoa(s);};"
+        @"}"
+        @"if(typeof Uint8Array!=='undefined'&&!Uint8Array.fromHex){"
+        @"  Uint8Array.fromHex=function(s){var h=String(s);var u=new Uint8Array(h.length/2);for(var i=0;i<u.length;i++)u[i]=parseInt(h.substr(i*2,2),16);return u;};"
+        @"}"
+        @"if(typeof Uint8Array!=='undefined'&&!Uint8Array.prototype.toHex){"
+        @"  Uint8Array.prototype.toHex=function(){var s='';for(var i=0;i<this.length;i++)s+=this[i].toString(16).padStart(2,'0');return s;};"
+        @"}"
+        @"if(typeof CSS!=='undefined'&&CSS.supports){"
+        @"  var _sup=CSS.supports.bind(CSS);"
+        @"  CSS.supports=function(){var r=_sup.apply(CSS,arguments);if(!r)L('[CSS.supports=false] '+Array.prototype.join.call(arguments,', '));return r;};"
+        @"}"
+        @"if(typeof console!=='undefined'&&console.error){"
+        @"  var _ce=console.error.bind(console);"
+        @"  console.error=function(){try{L('[console.error] '+Array.prototype.map.call(arguments,function(x){try{return typeof x==='object'?JSON.stringify(x):String(x);}catch(e){return String(x);}}).join(' '));}catch(e){}return _ce.apply(console,arguments);};"
+        @"}"
+        @"window.addEventListener('error',function(e){L('[onerror] '+(e.message||e)+' @ '+(e.filename||'')+':'+(e.lineno||0));});"
+        @"window.addEventListener('unhandledrejection',function(e){L('[unhandledrejection] '+(e.reason&&(e.reason.stack||e.reason.message)||e.reason));});"
+        @"L('[init] top='+(window===window.top)+' href='+location.href+' ua='+navigator.userAgent);"
+        @"}catch(e){L('[polyfill-err] '+e);}"
+        @"})();", uaEscaped];
+}
+
+static void attachClaudeWebHelpers(id self) {
+    if (!webClaudeHelpers || !self) return;
+    id config = [self respondsToSelector:@selector(configuration)] ? [self configuration] : nil;
+    id ucc = [config respondsToSelector:@selector(userContentController)] ? [config userContentController] : nil;
+    if (!ucc) return;
+    if (objc_getAssociatedObject(ucc, &kEncoreUCCKey)) return;
+    objc_setAssociatedObject(ucc, &kEncoreUCCKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    static EncoreWebLogHandler *handler;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ handler = [EncoreWebLogHandler new]; });
+    @try {
+        if ([ucc respondsToSelector:@selector(addScriptMessageHandler:name:)]) {
+            [ucc addScriptMessageHandler:handler name:@"__encoreLog"];
+        }
+    } @catch (id e) {}
+    Class scriptCls = objc_getClass("WKUserScript");
+    if (scriptCls && [ucc respondsToSelector:@selector(addUserScript:)]) {
+        id script = [(id)[scriptCls alloc] initWithSource:claudePolyfillScript() injectionTime:0 forMainFrameOnly:NO];
+        if (script) [ucc addUserScript:script];
+    }
+}
 
 static NSString *rewriteWebUA(NSString *ua, NSString *appName) {
     if (!ua.length) {
@@ -76,18 +218,26 @@ static NSString *rewriteWebUA(NSString *ua, NSString *appName) {
         verRe = [NSRegularExpression regularExpressionWithPattern:@"Version/[0-9]+(?:\\.[0-9]+)+" options:0 error:nil];
     });
     NSMutableString *out = [ua mutableCopy];
-    if (osRe) [osRe replaceMatchesInString:out options:0 range:NSMakeRange(0, out.length) withTemplate:[@"OS " stringByAppendingString:webUAUnderscore]];
-    if (verRe) [verRe replaceMatchesInString:out options:0 range:NSMakeRange(0, out.length) withTemplate:[@"Version/" stringByAppendingString:webUADot]];
+    NSUInteger osHits = osRe ? [osRe replaceMatchesInString:out options:0 range:NSMakeRange(0, out.length) withTemplate:[@"OS " stringByAppendingString:webUAUnderscore]] : 0;
+    NSUInteger verHits = verRe ? [verRe replaceMatchesInString:out options:0 range:NSMakeRange(0, out.length) withTemplate:[@"Version/" stringByAppendingString:webUADot]] : 0;
+    if (!osHits && !verHits) {
+        return [NSString stringWithFormat:@"%@ %@", webUADefault, ua];
+    }
+    if (!verHits && [out rangeOfString:@"Mobile/"].location != NSNotFound) {
+        NSRange m = [out rangeOfString:@"Mobile/"];
+        [out insertString:[NSString stringWithFormat:@"Version/%@ ", webUADot] atIndex:m.location];
+    }
     return out;
 }
 
 static void applyWebUA(id self, id config) {
     if (!self || !origWebSetUA) return;
-    SEL appSel = sel_registerName("applicationNameForUserAgent");
-    NSString *appName = [config respondsToSelector:appSel] ? ((NSString *(*)(id, SEL))objc_msgSend)(config, appSel) : nil;
-    SEL uaSel = sel_registerName("customUserAgent");
-    NSString *existing = [self respondsToSelector:uaSel] ? ((NSString *(*)(id, SEL))objc_msgSend)(self, uaSel) : nil;
-    ((void (*)(id, SEL, NSString *))origWebSetUA)(self, sel_registerName("setCustomUserAgent:"), rewriteWebUA(existing, appName));
+    if (!config && [self respondsToSelector:@selector(configuration)]) config = [self configuration];
+    NSString *appName = [config respondsToSelector:@selector(applicationNameForUserAgent)] ? [config applicationNameForUserAgent] : nil;
+    NSString *existing = [self respondsToSelector:@selector(customUserAgent)] ? [self customUserAgent] : nil;
+    NSString *rewritten = rewriteWebUA(existing, appName);
+    ((void (*)(id, SEL, NSString *))origWebSetUA)(self, sel_registerName("setCustomUserAgent:"), rewritten);
+    attachClaudeWebHelpers(self);
 }
 
 static id encoreWebInit(id self, SEL _cmd, CGRect frame, id config) {
@@ -98,20 +248,33 @@ static id encoreWebInit(id self, SEL _cmd, CGRect frame, id config) {
 
 static id encoreWebInitCoder(id self, SEL _cmd, NSCoder *coder) {
     self = ((id (*)(id, SEL, NSCoder *))origWebInitCoder)(self, _cmd, coder);
-    SEL cfgSel = sel_registerName("configuration");
-    id config = [self respondsToSelector:cfgSel] ? ((id (*)(id, SEL))objc_msgSend)(self, cfgSel) : nil;
-    applyWebUA(self, config);
+    applyWebUA(self, nil);
     return self;
 }
 
 static void encoreWebSetUA(id self, SEL _cmd, NSString *ua) {
-    ((void (*)(id, SEL, NSString *))origWebSetUA)(self, _cmd, rewriteWebUA(ua, nil));
+    NSString *rewritten = rewriteWebUA(ua, nil);
+    claudeWebLog([NSString stringWithFormat:@"setCustomUserAgent: %@ -> %@", ua, rewritten]);
+    ((void (*)(id, SEL, NSString *))origWebSetUA)(self, _cmd, rewritten);
 }
 
-static void installWebViewUserAgent(NSOperatingSystemVersion target) {
+static id encoreWebLoadRequest(id self, SEL _cmd, NSURLRequest *req) {
+    applyWebUA(self, nil);
+    claudeWebLog([NSString stringWithFormat:@"loadRequest: %@ ua=%@", req.URL.absoluteString, [self respondsToSelector:@selector(customUserAgent)] ? [self customUserAgent] : @"(nil)"]);
+    return ((id (*)(id, SEL, NSURLRequest *))origWebLoadRequest)(self, _cmd, req);
+}
+
+static id encoreWebLoadHTML(id self, SEL _cmd, NSString *html, NSURL *baseURL) {
+    applyWebUA(self, nil);
+    claudeWebLog([NSString stringWithFormat:@"loadHTML: base=%@ len=%lu ua=%@", baseURL.absoluteString, (unsigned long)html.length, [self respondsToSelector:@selector(customUserAgent)] ? [self customUserAgent] : @"(nil)"]);
+    return ((id (*)(id, SEL, NSString *, NSURL *))origWebLoadHTML)(self, _cmd, html, baseURL);
+}
+
+static void installWebViewUserAgent(NSOperatingSystemVersion target, BOOL enableClaudeHelpers) {
     dlopen("/System/Library/Frameworks/WebKit.framework/WebKit", RTLD_LAZY);
     Class wk = objc_getClass("WKWebView");
     if (!wk) return;
+    webClaudeHelpers = enableClaudeHelpers;
     webUAUnderscore = target.patchVersion
         ? [NSString stringWithFormat:@"%ld_%ld_%ld", (long)target.majorVersion, (long)target.minorVersion, (long)target.patchVersion]
         : [NSString stringWithFormat:@"%ld_%ld", (long)target.majorVersion, (long)target.minorVersion];
@@ -125,6 +288,9 @@ static void installWebViewUserAgent(NSOperatingSystemVersion target) {
     origWebSetUA = replace(wk, sel_registerName("setCustomUserAgent:"), (IMP)encoreWebSetUA);
     origWebInit = replace(wk, sel_registerName("initWithFrame:configuration:"), (IMP)encoreWebInit);
     origWebInitCoder = replace(wk, sel_registerName("initWithCoder:"), (IMP)encoreWebInitCoder);
+    origWebLoadRequest = replace(wk, sel_registerName("loadRequest:"), (IMP)encoreWebLoadRequest);
+    origWebLoadHTML = replace(wk, sel_registerName("loadHTMLString:baseURL:"), (IMP)encoreWebLoadHTML);
+    claudeWebLog([NSString stringWithFormat:@"installed WKWebView hooks target=%@ defaultUA=%@", webUADot, webUADefault]);
 }
 
 static NSString *readOverrideVersion(NSString *bundleID) {
@@ -169,9 +335,9 @@ static void installReportedVersion(void) {
         originalSystemVersion = replace(UIDevice.class, @selector(systemVersion), (IMP)appSystemVersion);
     }
     if (override.length) {
-        installWebViewUserAgent(target);
+        installWebViewUserAgent(target, autoClaudeWebUA);
     } else if (autoClaudeWebUA) {
         // Claude Artifacts check WKWebView's Safari User-Agent for >= 26.2 while native UI stays on 18.9.9.
-        installWebViewUserAgent((NSOperatingSystemVersion){26, 2, 0});
+        installWebViewUserAgent((NSOperatingSystemVersion){26, 2, 0}, YES);
     }
 }
