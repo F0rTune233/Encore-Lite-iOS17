@@ -230,6 +230,7 @@ IOS26_EXTRA_WANTED = [
 
 if IOS26:
     SALVAGED.append(('EncoreGlass26', ['../tweak/ios17/compat/LiquidGlass26.swift'], 'SwiftUI', []))
+    SALVAGED.append(('EncoreUIKit26', ['../tweak/ios17/compat/UIKit26.swift'], 'UIKit', []))
     for mod in IOS26_STANDALONE_MODULES:
         files = folder('modern/swift/' + mod)
         if files:

@@ -144,4 +144,63 @@ extension View {
     ) -> some View {
         self.safeAreaInset(edge: edge, alignment: alignment, spacing: spacing, content: content)
     }
+    nonisolated public func navigationSubtitle(_ subtitle: Text) -> some View {
+        self
+    }
+    nonisolated public func navigationSubtitle(_ subtitleKey: LocalizedStringKey) -> some View {
+        self
+    }
+    nonisolated public func navigationSubtitle<S: StringProtocol>(_ subtitle: S) -> some View {
+        self
+    }
+}
+
+public struct SpacerSizing: Equatable, Hashable, Sendable {
+    private var kind: UInt8
+    private init(_ kind: UInt8) { self.kind = kind }
+
+    public static var fixed: SpacerSizing { SpacerSizing(0) }
+    public static var flexible: SpacerSizing { SpacerSizing(1) }
+}
+
+public struct ToolbarSpacer: ToolbarContent {
+    private var sizing: SpacerSizing
+    private var placement: ToolbarItemPlacement
+
+    nonisolated public init(_ sizing: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) {
+        self.sizing = sizing
+        self.placement = placement
+    }
+
+    public var body: some ToolbarContent {
+        ToolbarItem(placement: placement) {
+            EmptyView()
+        }
+    }
+}
+
+extension ToolbarContent {
+    nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent {
+        self
+    }
+}
+
+extension ButtonRole {
+    public static var close: ButtonRole { .cancel }
+    public static var confirm: ButtonRole { .cancel }
+}
+
+public struct DefaultButtonLabel: View {
+    private var role: ButtonRole
+    fileprivate init(role: ButtonRole) { self.role = role }
+
+    public var body: some View {
+        Image(systemName: role == .destructive ? "trash" : "xmark")
+    }
+}
+
+extension Button where Label == DefaultButtonLabel {
+    public init(role: ButtonRole, action: @escaping () -> Void) {
+        self.init(role: role, action: action, label: { DefaultButtonLabel(role: role) })
+    }
 }

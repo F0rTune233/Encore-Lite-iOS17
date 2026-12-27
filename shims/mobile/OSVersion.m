@@ -134,11 +134,15 @@ static void claudeWebLog(NSString *line) {
     if (!webClaudeHelpers || !line.length) return;
     static NSObject *lock;
     static NSString *logPath;
+    static BOOL debugEnabled;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         lock = [NSObject new];
-        logPath = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/encore-claude-web.log"];
+        NSString *docs = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+        debugEnabled = [NSFileManager.defaultManager fileExistsAtPath:[docs stringByAppendingPathComponent:@"encore-web-debug.on"]];
+        logPath = [docs stringByAppendingPathComponent:@"encore-claude-web.log"];
     });
+    if (!debugEnabled) return;
     @synchronized (lock) {
         NSFileManager *fm = NSFileManager.defaultManager;
         NSDictionary *attrs = [fm attributesOfItemAtPath:logPath error:nil];
