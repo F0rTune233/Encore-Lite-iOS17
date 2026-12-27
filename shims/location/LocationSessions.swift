@@ -12,7 +12,7 @@ public final class CLBackgroundActivitySession: @unchecked Sendable {
 
 public final class CLServiceSession: @unchecked Sendable {
     public enum AuthorizationRequirement { case none, whenInUse, always }
-    private var manager: CLLocationManager?
+    private var session: LocationAuthorization?
 
     public init(authorization: AuthorizationRequirement) {
         request(authorization, purpose: nil)
@@ -21,22 +21,61 @@ public final class CLServiceSession: @unchecked Sendable {
         request(authorization, purpose: fullAccuracyPurposeKey)
     }
     public func invalidate() {
-        DispatchQueue.main.async { self.manager = nil }
+        DispatchQueue.main.async { self.session = nil }
     }
 
     private func request(_ authorization: AuthorizationRequirement, purpose: String?) {
         guard authorization != .none || purpose != nil else { return }
         DispatchQueue.main.async {
-            let manager = CLLocationManager()
-            self.manager = manager
-            switch authorization {
-            case .whenInUse: manager.requestWhenInUseAuthorization()
-            case .always: manager.requestAlwaysAuthorization()
-            case .none: break
+            self.session = LocationAuthorization(authorization, purpose: purpose)
+        }
+    }
+}
+
+private func hasPurpose(_ value: Any?) -> Bool {
+    guard let text = value as? String else { return false }
+    return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+}
+
+private var hasWhenInUsePurpose: Bool {
+    hasPurpose(Bundle.main.object(forInfoDictionaryKey: "NSLocationWhenInUseUsageDescription"))
+}
+
+private func authorized(_ manager: CLLocationManager) -> Bool {
+    manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways
+}
+
+// Core Location ignores requests without the corresponding purpose strings.
+// Wait for basic authorization before asking for temporary precision, once per session.
+private final class LocationAuthorization: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var pendingPurpose: String?
+
+    init(_ requirement: CLServiceSession.AuthorizationRequirement, purpose: String?) {
+        super.init()
+        if let purpose, hasPurpose(purpose),
+           let descriptions = Bundle.main.object(forInfoDictionaryKey: "NSLocationTemporaryUsageDescriptionDictionary") as? [String: Any],
+           hasPurpose(descriptions[purpose]) {
+            pendingPurpose = purpose
+        }
+        manager.delegate = self
+        switch requirement {
+        case .whenInUse where manager.authorizationStatus == .notDetermined && hasWhenInUsePurpose:
+            manager.requestWhenInUseAuthorization()
+        case .always where manager.authorizationStatus == .notDetermined || manager.authorizationStatus == .authorizedWhenInUse:
+            if hasWhenInUsePurpose && hasPurpose(Bundle.main.object(forInfoDictionaryKey: "NSLocationAlwaysAndWhenInUseUsageDescription")) {
+                manager.requestAlwaysAuthorization()
             }
-            if let purpose, manager.accuracyAuthorization == .reducedAccuracy {
-                manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: purpose)
-            }
+        default: break
+        }
+        locationManagerDidChangeAuthorization(manager)
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard let purpose = pendingPurpose, authorized(manager) else { return }
+        pendingPurpose = nil
+        if manager.accuracyAuthorization == .reducedAccuracy {
+            manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: purpose)
         }
     }
 }
@@ -87,6 +126,7 @@ private final class LocationSource: NSObject, CLLocationManagerDelegate, @unchec
     private let continuation: AsyncStream<CLLocationUpdate>.Continuation
     private var manager: CLLocationManager?
     private var stopped = false
+    private var updating = false
 
     init(_ configuration: CLLocationUpdate.LiveConfiguration, _ continuation: AsyncStream<CLLocationUpdate>.Continuation) {
         self.configuration = configuration
@@ -105,33 +145,47 @@ private final class LocationSource: NSObject, CLLocationManagerDelegate, @unchec
             case .airborne: manager.activityType = .airborne
             case .default: break
             }
+            if manager.authorizationStatus == .notDetermined && !hasWhenInUsePurpose {
+                self.send(manager, nil, missingPurpose: true)
+                self.continuation.finish()
+                return
+            }
             manager.delegate = self
             if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
-            manager.startUpdatingLocation()
-            self.send(manager, nil)
+            self.locationManagerDidChangeAuthorization(manager)
         }
     }
 
     func stop() {
         DispatchQueue.main.async {
             self.stopped = true
-            self.manager?.stopUpdatingLocation()
             self.manager?.delegate = nil
+            if self.updating { self.manager?.stopUpdatingLocation() }
             self.manager = nil
         }
     }
 
-    private func send(_ manager: CLLocationManager, _ location: CLLocation?) {
+    private func send(_ manager: CLLocationManager, _ location: CLLocation?, missingPurpose: Bool = false) {
+        guard manager === self.manager, !stopped else { return }
         let status = manager.authorizationStatus
         continuation.yield(CLLocationUpdate(location: location, accuracyLimited: manager.accuracyAuthorization == .reducedAccuracy,
-                                            authorizationDenied: status == .denied, authorizationDeniedGlobally: false,
+                                            authorizationDenied: missingPurpose || status == .denied, authorizationDeniedGlobally: false,
                                             authorizationRestricted: status == .restricted,
-                                            authorizationRequestInProgress: status == .notDetermined))
+                                            authorizationRequestInProgress: !missingPurpose && status == .notDetermined))
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard updating && authorized(manager) else { return }
         send(manager, locations.last)
     }
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { send(manager, nil) }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager === self.manager, !stopped else { return }
+        let allowed = authorized(manager)
+        if updating != allowed {
+            updating = allowed
+            if allowed { manager.startUpdatingLocation() } else { manager.stopUpdatingLocation() }
+        }
+        send(manager, nil)
+    }
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) { send(manager, nil) }
 }

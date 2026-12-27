@@ -497,6 +497,14 @@ uintptr_t encoreMissingCalled(unsigned index) {
     if (logging < 0) logging = access("/private/var/tmp/encore-log-missing", F_OK) == 0;
     if (!logging) return result;
     int fd = open("/private/var/tmp/encore-missing-calls.txt", O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) {
+        const char *home = getenv("HOME");
+        if (home && *home) {
+            char fallback[1024];
+            snprintf(fallback, sizeof fallback, "%s/Documents/encore-missing-calls.txt", home);
+            fd = open(fallback, O_WRONLY | O_CREAT | O_APPEND, 0644);
+        }
+    }
     if (fd < 0) return result;
     dprintf(fd, "%d %s %s\n", getpid(), gImages[index], gNames[index]);
     close(fd);

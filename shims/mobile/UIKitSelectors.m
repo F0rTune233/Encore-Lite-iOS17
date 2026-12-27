@@ -9,6 +9,7 @@
 // nothing. Methods with real iOS 16 equivalents are listed first and win.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 enum {
     kVoid, kObject, kInteger, kDouble, kPoint, kSize, kRect, kInsets,
@@ -84,6 +85,42 @@ static id encoreNoTraitObject(id self, SEL _cmd, id trait) { return nil; }
 static NSInteger encoreNoTraitInteger(id self, SEL _cmd, id trait) { return 0; }
 static CGFloat encoreNoTraitFloat(id self, SEL _cmd, id trait) { return 0; }
 
+// Objective-C callers expect a non-nil completion context even when iOS 16
+// cannot animate the effect. The Swift overlay has its own implementation.
+@interface EncoreSymbolCompletion : NSObject
+@property (nonatomic, weak) id sender;
+@property (nonatomic, strong) id effect, contentTransition;
+@end
+@implementation EncoreSymbolCompletion
+- (BOOL)isFinished { return NO; }
+@end
+
+static void completeSymbol(id sender, id effect, id transition, void (^done)(id)) {
+    if (!done) return;
+    EncoreSymbolCompletion *context = [EncoreSymbolCompletion new];
+    context.sender = sender;
+    context.effect = effect;
+    context.contentTransition = transition;
+    dispatch_async(dispatch_get_main_queue(), ^{ done(context); });
+}
+static void symbolEffect(id self, SEL cmd, id effect, id options, BOOL animated, void (^done)(id)) {
+    completeSymbol(self, effect, nil, done);
+}
+static void symbolImage(id self, SEL cmd, id image, id transition) {
+    ((void (*)(id, SEL, id))objc_msgSend)(self, @selector(setImage:), image);
+}
+static void symbolImageOptions(id self, SEL cmd, id image, id transition, id options) {
+    symbolImage(self, cmd, image, transition);
+}
+static void symbolImageCompletion(id self, SEL cmd, id image, id transition, id options, void (^done)(id)) {
+    symbolImage(self, cmd, image, transition);
+    completeSymbol(self, nil, transition, done);
+}
+
+static void checkGrammar(id self, SEL cmd, NSString *text, NSRange range, BOOL wait, void (^done)(NSArray *)) {
+    if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(@[]); });
+}
+
 __attribute__((constructor))
 static void installMissingUIKitSelectors(void) {
     Class traits = objc_getClass("UITraitCollection");
@@ -95,18 +132,29 @@ static void installMissingUIKitSelectors(void) {
         if (!class_getInstanceMethod(traits, @selector(valueForCGFloatTrait:)))
             class_addMethod(traits, @selector(valueForCGFloatTrait:), (IMP)encoreNoTraitFloat, "d@:@");
     }
-    struct { const char *className, *selector; IMP imp; } explicitOnes[] = {
-        {"UIView", "updateTraitsIfNeeded", (IMP)encoreNothing},
-        {"UIViewController", "updateTraitsIfNeeded", (IMP)encoreNothing},
+    struct { const char *className, *selector; IMP imp; const char *types; } explicitOnes[] = {
+        {"UIView", "updateTraitsIfNeeded", (IMP)encoreNothing, "v@:"},
+        {"UIViewController", "updateTraitsIfNeeded", (IMP)encoreNothing, "v@:"},
+        {"UIImageView", "addSymbolEffect:options:animated:completion:", (IMP)symbolEffect, "v@:@@B@?"},
+        {"UIImageView", "removeSymbolEffectOfType:options:animated:completion:", (IMP)symbolEffect, "v@:@@B@?"},
+        {"UIImageView", "setSymbolImage:withContentTransition:", (IMP)symbolImage, "v@:@@"},
+        {"UIImageView", "setSymbolImage:withContentTransition:options:", (IMP)symbolImageOptions, "v@:@@@"},
+        {"UIImageView", "setSymbolImage:withContentTransition:options:completion:", (IMP)symbolImageCompletion, "v@:@@@@?"},
+        {"UIBarButtonItem", "setSymbolImage:withContentTransition:", (IMP)symbolImage, "v@:@@"},
+        {"UIBarButtonItem", "setSymbolImage:withContentTransition:options:", (IMP)symbolImageOptions, "v@:@@@"},
+        {"UITextChecker", "requestGrammarCheckingOfString:range:waitForAllResults:completionHandler:", (IMP)checkGrammar, "v@:@{_NSRange=QQ}B@?"},
     };
     for (size_t i = 0; i < sizeof explicitOnes / sizeof *explicitOnes; i++) {
         Class cls = objc_getClass(explicitOnes[i].className);
         SEL selector = sel_registerName(explicitOnes[i].selector);
         if (cls && !class_getInstanceMethod(cls, selector))
-            class_addMethod(cls, selector, explicitOnes[i].imp, "v@:");
+            class_addMethod(cls, selector, explicitOnes[i].imp, explicitOnes[i].types);
     }
     for (size_t i = 0; i < sizeof kGenerated / sizeof *kGenerated; i++) {
         const StandIn *entry = &kGenerated[i];
+        // AppSelectorGaps reports the scene activation failure. A no-op installed
+        // first would suppress its error handler depending on constructor order.
+        if (!strcmp(entry->selector, "activateSceneSessionForRequest:errorHandler:")) continue;
         Class cls = objc_getClass(entry->className);
         SEL selector = sel_registerName(entry->selector);
         if (!cls || class_getInstanceMethod(cls, selector)) continue;

@@ -173,8 +173,7 @@ static void hookStore(Class store) {
         SEL s = @selector(requestAuthorizationToShareTypes:readTypes:completion:);
         __block void (*old)(id, SEL, id, id, id) = (void (*)(id, SEL, id, id, id))swap(store, s, ^(id self, NSSet *share, NSSet *read, void (^completion)(BOOL, NSError *)) {
             NSSet *sharing = without(share), *reading = without(read);
-            const BOOL had = share.count + read.count > sharing.count + reading.count;
-            if (had && !sharing.count && !reading.count) answer(completion);        // HealthKit ends an app that asks for nothing
+            if (!sharing.count && !reading.count) answer(completion);        // HealthKit ends an app that asks for nothing
             else old(self, s, sharing, reading, completion);
         });
     }
@@ -182,8 +181,7 @@ static void hookStore(Class store) {
         SEL s = @selector(getRequestStatusForAuthorizationToShareTypes:readTypes:completion:);
         __block void (*old)(id, SEL, id, id, id) = (void (*)(id, SEL, id, id, id))swap(store, s, ^(id self, NSSet *share, NSSet *read, void (^completion)(NSInteger, NSError *)) {
             NSSet *sharing = without(share), *reading = without(read);
-            const BOOL had = share.count + read.count > sharing.count + reading.count;
-            if (!had || sharing.count || reading.count) { old(self, s, sharing, reading, completion); return; }
+            if (sharing.count || reading.count) { old(self, s, sharing, reading, completion); return; }
             if (completion) dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ completion(2 /* unnecessary */, nil); });
         });
     }

@@ -46,6 +46,7 @@ MOBILE_SWIFT = (
     'ActivityKitBackport.swift',
     'ActorChecks.swift',
     'AsyncIteratorNext.swift',
+    'AttributedSubstring.swift',
     'Continuations.swift',
     'CoreGraphicsOverlay.swift',
     'Regex.swift',

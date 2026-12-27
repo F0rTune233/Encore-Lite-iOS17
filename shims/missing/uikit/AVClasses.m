@@ -4,6 +4,7 @@
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import "AudioPermissions.h"
 
 #define RUNTIME(name) __attribute__((objc_runtime_name(#name), visibility("default")))
 
@@ -31,12 +32,7 @@ RUNTIME(AVAudioApplication)
     return session ? ((NSInteger (*)(id, SEL))objc_msgSend)(session, sel_registerName("recordPermission")) : 'deny';
 }
 + (void)requestRecordPermissionWithCompletionHandler:(void (^)(BOOL))done {
-    id session = audioSession();
-    if (session) {
-        ((void (*)(id, SEL, id))objc_msgSend)(session, sel_registerName("requestRecordPermission:"), done);
-    } else if (done) {
-        dispatch_async(dispatch_get_main_queue(), ^{ done(NO); });
-    }
+    requestRecording(audioSession(), [NSBundle.mainBundle objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"], done);
 }
 - (BOOL)isInputMuted {
     @synchronized (self) { return _inputMuted; }

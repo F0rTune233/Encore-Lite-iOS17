@@ -67,32 +67,15 @@ static void add(const char *className, const char *selector, id block, const cha
     Class cls = objc_getClass(className);
     if (!cls) return;
     if (onClass) cls = object_getClass(cls);
-    class_addMethod(cls, sel_registerName(selector), imp_implementationWithBlock(block), types);
+    SEL sel = sel_registerName(selector);
+    if (class_getInstanceMethod(cls, sel)) return;
+    IMP imp = imp_implementationWithBlock(block);
+    if (!class_addMethod(cls, sel, imp, types)) imp_removeBlock(imp);
 }
 
-static void installWebKit(void) {
-    add("WKWebsiteDataStore", "dataStoreForIdentifier:", ^id(id cls, id identifier) {
-        return ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("defaultDataStore"));
-    }, "@@:@", YES);
-    add("WKWebsiteDataStore", "fetchAllDataStoreIdentifiers:", ^(id cls, void (^done)(NSArray *)) {
-        dispatch_async(dispatch_get_main_queue(), ^{ done(@[]); });
-    }, "v@:@?", YES);
-    add("WKWebsiteDataStore", "removeDataStoreForIdentifier:completionHandler:", ^(id cls, id identifier, void (^done)(NSError *)) {
-        dispatch_async(dispatch_get_main_queue(), ^{ done(nil); });
-    }, "v@:@@?", YES);
-}
+#include "NamedStores.h"
 
-static void installEventKit(void) {
-    const char *names[] = {"requestFullAccessToEventsWithCompletion:", "requestWriteOnlyAccessToEventsWithCompletion:",
-                           "requestFullAccessToRemindersWithCompletion:"};
-    for (int i = 0; i < 3; i++) {
-        NSUInteger type = i == 2 ? 1 : 0;       // EKEntityTypeEvent, EKEntityTypeReminder
-        add("EKEventStore", names[i], ^(id store, void (^done)(BOOL, NSError *)) {
-            ((void (*)(id, SEL, NSUInteger, id))objc_msgSend)(store, sel_registerName("requestAccessToEntityType:completion:"),
-                                                              type, done);
-        }, "v@:@?", NO);
-    }
-}
+#include "EventKitAccess.h"
 
 // duration and bounce, as iOS 17 defines them, in the mass/stiffness/damping iOS 16 takes.
 static void spring(double duration, double bounce, double *stiffness, double *damping) {
@@ -174,7 +157,23 @@ static void installAccessibility(void) {
     }
 }
 
+static void installAudioPermissions(void) {
+    // Neither service exists on iOS 16. A zero reply would leave the caller
+    // waiting for a prompt and never resume an async permission request.
+    const NSInteger disabled = 'srds';  // AVAudioApplicationMicrophoneInjectionPermissionServiceDisabled
+    const NSUInteger unsupported = 2;   // AVSpeechSynthesisPersonalVoiceAuthorizationStatusUnsupported
+    add("AVAudioApplication", "microphoneInjectionPermission", ^NSInteger(id self) { return disabled; }, "q@:", NO);
+    add("AVAudioApplication", "requestMicrophoneInjectionPermissionWithCompletionHandler:", ^(id cls, void (^done)(NSInteger)) {
+        if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(disabled); });
+    }, "v@:@?", YES);
+    add("AVSpeechSynthesizer", "personalVoiceAuthorizationStatus", ^NSUInteger(id cls) { return unsupported; }, "Q@:", YES);
+    add("AVSpeechSynthesizer", "requestPersonalVoiceAuthorizationWithCompletionHandler:", ^(id cls, void (^done)(NSUInteger)) {
+        if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(unsupported); });
+    }, "v@:@?", YES);
+}
+
 static void installMisc(void) {
+    installAudioPermissions();
     add("PKToolPicker", "initWithToolItems:", ^id(id self, NSArray *items) {
         return ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("init"));
     }, "@@:@", NO);
@@ -224,7 +223,11 @@ static void installAppSelectorGaps(void) {
     Method classMethod = class_getClassMethod(object, forwarding);
     if (classMethod) gOriginalClass = (id (*)(id, SEL, SEL))method_setImplementation(classMethod, (IMP)forwardMissingClass);
     // The frameworks of the classes below are loaded by the app's own links, after this library.
-    dispatch_block_t install = ^{ installWebKit(); installEventKit(); installAnimation(); installLocale(); installMisc(); installAccessibility(); };
+    dispatch_block_t install = ^{
+        installWebKit();
+        installEventKit(^id(NSString *key) { return [NSBundle.mainBundle objectForInfoDictionaryKey:key]; });
+        installAnimation(); installLocale(); installMisc(); installAccessibility();
+    };
     install();
     dispatch_async(dispatch_get_main_queue(), install);
 }

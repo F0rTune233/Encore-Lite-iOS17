@@ -17,6 +17,7 @@
 #include <objc/runtime.h>
 #include <string.h>
 #include "CompatLibrary.h"
+#include "../common/RequiredVersion.h"
 
 static NSOperatingSystemVersion reported;
 static NSString *reportedString;
@@ -62,8 +63,8 @@ static IMP replace(Class cls, SEL sel, IMP imp) {
 
 __attribute__((constructor))
 static void installReportedVersion(void) {
-    NSString *minimum = NSBundle.mainBundle.infoDictionary[@"MinimumOSVersion"];
-    if (![minimum isKindOfClass:NSString.class]) return;
+    NSString *minimum = encoreRequiredVersion(NSBundle.mainBundle.infoDictionary);
+    if (!minimum) return;
     NSOperatingSystemVersion target = {[minimum componentsSeparatedByString:@"."][0].integerValue, 9, 9};
     NSString *overridePath = [@"/private/var/tmp/encore-osversion-" stringByAppendingString:NSBundle.mainBundle.bundleIdentifier ?: @""];
     NSString *override = [[NSString stringWithContentsOfFile:overridePath encoding:NSUTF8StringEncoding error:NULL]

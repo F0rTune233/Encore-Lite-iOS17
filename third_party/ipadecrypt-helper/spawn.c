@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <mach/arm/thread_status.h>
 #include <signal.h>
+#include <spawn.h>         // the system's
 #include <stddef.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -150,6 +151,40 @@ static void emit_csflags(pid_t pid) {
 // CS_DEBUGGED persists for the rest of the decrypt. No-op effect on
 // Dopamine (iOS 16), which bypasses AMFI wholesale; failure here is
 // non-fatal (we just keep the prior behavior).
+static int is_debugged(pid_t pid, uint32_t *flags) {
+    return csops(pid, 0 /*CS_OPS_STATUS*/, flags, sizeof(*flags)) == 0 && (*flags & CS_DEBUGGED) != 0;
+}
+
+// Dopamine's own way, for when the kernel does not take the debugger's: on RootHide with iOS 16.7 the attach succeeds, but the process is not
+// marked, and the kernel ends it at the first changed page of dyld. Its frameworks then stayed "still encrypted" (issues 9, 57 and 76).
+static int jailbreak_mark_debugged(pid_t pid) {
+    static const char below[] = "/usr/libexec/encore-lite/decrypt";
+    char own[4096] = {0}, tool[4200], number[16];
+    int length = proc_pidpath(getpid(), own, sizeof(own));
+    size_t tail = sizeof(below) - 1;
+    if (length <= (int)tail || strcmp(own + length - tail, below) != 0) return 0;
+    snprintf(tool, sizeof(tool), "%.*s/basebin/jbctl", (int)(length - tail), own);
+    if (access(tool, X_OK) != 0) { strcpy(tool, "/var/jb/basebin/jbctl"); if (access(tool, X_OK) != 0) return 0; }
+    snprintf(number, sizeof(number), "%d", pid);
+    char *argv[] = { tool, "proc_set_debugged", number, NULL };
+    posix_spawn_file_actions_t quiet;               // stdout may be the caller's stream
+    posix_spawn_file_actions_init(&quiet);
+    posix_spawn_file_actions_addopen(&quiet, 1, "/dev/null", O_WRONLY, 0);
+    pid_t child = 0;
+    int error = posix_spawn(&child, tool, &quiet, NULL, argv, environ), status = 0;
+    posix_spawn_file_actions_destroy(&quiet);
+    if (error != 0) return 0;
+    for (int i = 0; i < 500; i++) {                 // five seconds: it asks launchd, which may not answer
+        pid_t w = waitpid(child, &status, WNOHANG);
+        if (w == child) return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        if (w < 0 && errno != EINTR) return 0;
+        usleep(10 * 1000);
+    }
+    kill(child, SIGKILL);
+    waitpid(child, NULL, 0);
+    return 0;
+}
+
 static void cs_mark_debugged(task_t task, pid_t pid) {
     // Only strict-CS jailbreaks need this. When CS_HARD/CS_KILL are set
     // (checkm8 / palera1n iOS 15.x) executing a COW-modified dyld page is a
@@ -173,9 +208,8 @@ static void cs_mark_debugged(task_t task, pid_t pid) {
     }
 
     if (ptrace(PT_ATTACHEXC, pid, 0, 0) != 0) {
-        dbg("PT_ATTACHEXC(%d): %s (CS_DEBUGGED unset; dyld patches may "
-            "SIGKILL on strict-CS jailbreaks)", pid, strerror(errno));
-        return;
+        dbg("PT_ATTACHEXC(%d): %s", pid, strerror(errno));
+        goto marked;
     }
     // Reap the attach-stop. PT_ATTACHEXC's *initial* stop is signal-
     // delivered (only later exceptions go Mach), so waitpid sees it - but
@@ -194,17 +228,21 @@ static void cs_mark_debugged(task_t task, pid_t pid) {
     task_suspend(task);
     ptrace(PT_DETACH, pid, 0, 0);
 
+marked:;
+    uint32_t csflags = 0;
+    const char *by = "debugger";
+    if (!is_debugged(pid, &csflags)) by = jailbreak_mark_debugged(pid) ? "jailbreak" : "nobody";
+
     // Confirm the flag actually flipped (CS_DEBUGGED = 0x10000000). This is
     // the per-jailbreak ground truth: "set" => dyld patching is safe here;
     // "NOT set" + a strict-CS jb => expect SIGKILL CODESIGNING (Dopamine
     // bypasses AMFI so it works regardless).
-    uint32_t csflags = 0;
-    int debugged = csops(pid, 0 /*CS_OPS_STATUS*/, &csflags, sizeof(csflags)) == 0 &&
-                   (csflags & CS_DEBUGGED);
+    int debugged = is_debugged(pid, &csflags);
     attrs_t a; attrs_init(&a);
     attrs_int(&a, "pid", pid);
     attrs_hex(&a, "csflags", csflags);
     attrs_int(&a, "debugged", debugged);
+    attrs_str(&a, "by", by);
     emit(LOG_DEBUG, "target.cs_debugged", &a,
          "CS_DEBUGGED %s (pid=%d csflags=0x%x)",
          debugged ? "set" : "NOT-set", pid, csflags);
