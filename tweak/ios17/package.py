@@ -176,7 +176,7 @@ def main():
             f'[ -f "{SYSTEM}/private/var/tmp/encore-decryptday.on" ] || printf "newest" > "{SYSTEM}/private/var/tmp/encore-decryptday.on"\n'
             'killall -9 AppStore 2>/dev/null || true\n'
         )
-        post = meta['postinst'][0].decode().replace('exit 0', extra_post + 'exit 0')
+        post = meta['postinst'][0].decode().replace('\nexit 0', '\n' + extra_post + 'exit 0')
         meta['postinst'] = (post.encode(), 0o755)
     if CHOSEN and not RELEASE: control_ = re.sub(r'(?m)^(Version: .*)$', r'\1~test%d' % (time.time() // 60), control_)
     meta['control'] = (control_.encode(), 0o644)
