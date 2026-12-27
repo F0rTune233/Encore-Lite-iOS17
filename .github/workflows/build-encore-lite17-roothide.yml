@@ -1,0 +1,104 @@
+name: Build Encore Lite 17 (PR #82 0.4.15, Dopamine-RootHide)
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "GitHub macOS runner label"
+        required: false
+        default: "macos-26-intel"
+  push:
+    branches: [ ios17-0.4.15 ]
+
+jobs:
+  build-encore-lite17-roothide:
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools (ldid, numpy) & select newest Xcode
+        run: |
+          set -euo pipefail
+          ARCH=$(uname -m)
+          mkdir -p "$HOME/.local/bin"
+          if [ "$ARCH" = "arm64" ]; then
+            LDID_ASSET="ldid_macosx_arm64"
+          else
+            LDID_ASSET="ldid_macosx_x86_64"
+          fi
+          curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/${LDID_ASSET}" -o "$HOME/.local/bin/ldid"
+          chmod +x "$HOME/.local/bin/ldid"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          python3 -m pip install --break-system-packages --only-binary=:all: numpy
+          ls -d /Applications/Xcode*.app || true
+          NEWEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$NEWEST_XCODE" ]; then
+            sudo xcode-select -s "$NEWEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun swiftc --version
+
+      - name: Restore iOS 17.0 TBDs cache
+        id: cache-tbds
+        uses: actions/cache/restore@v4
+        with:
+          path: build/ios17_tbds
+          key: ios17-0-arm64e-tbds-v1
+
+      - name: Prepare build/ios17/ref/17.0 and sdk.txt from cached TBDs
+        run: |
+          set -euo pipefail
+          test -d build/ios17_tbds
+          python3 - <<'PY'
+          import shutil, subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('tweak/ios17').resolve()))
+          import reference
+
+          tbds = Path('build/ios17_tbds')
+          ref = Path('build/ios17/ref/17.0')
+          (ref / 'tbds').mkdir(parents=True, exist_ok=True)
+          shutil.copy(tbds / 'libswiftDarwin.dylib.tbd', ref / 'tbds/libswiftDarwin.dylib.tbd')
+
+          have = reference.every(tbds.glob('*.tbd'))
+          assert len(have) > 500_000, f'too few iOS 17.0 symbols: {len(have)}'
+          assert '_OBJC_CLASS_$_UIView' in have
+          (ref / 'have.txt').write_text('\n'.join(sorted(have)))
+          print('17.0 have.txt:', len(have), 'symbols')
+
+          base = Path(subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip())
+          folders = ('System/Library/Frameworks', 'System/Library/SubFrameworks', 'usr/lib')
+          sdk = reference.every(p for d in folders for p in (base / d).rglob('*.tbd'))
+          Path('build/ios17/sdk.txt').write_text('\n'.join(sorted(sdk)))
+          print('SDK:', base.name, len(sdk), 'symbols')
+          PY
+
+      - name: Fetch open-source Swift 6.4.2 runtime sources
+        run: bash scripts/modern/swiftrt/fetch_sources.sh
+
+      - name: Build EncoreApps17.dylib (17.0)
+        run: python3 tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt
+
+      - name: Package Dopamine-RootHide .deb (iphoneos-arm64e)
+        run: python3 tweak/ios17/package.py --roothide --release 17.0
+
+      - name: Inspect built .deb package
+        run: |
+          set -euo pipefail
+          DEB=$(ls build/ios17/*.deb | head -n 1)
+          ls -lh "$DEB"
+          shasum -a 256 "$DEB"
+          ar t "$DEB"
+
+      - name: Upload RootHide .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: encore-lite17-roothide-deb
+          path: build/ios17/*.deb
+          if-no-files-found: error

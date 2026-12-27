@@ -26,7 +26,8 @@ WORK = OUT / 'package'
 SDK = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
 IOS = ['-target', 'arm64-apple-ios16.0', '-isysroot', SDK, '-O2', '-DENCORE_SYSTEM=17']
 ROOTHIDE = '--roothide' in sys.argv
-CHOSEN = tuple(a for a in sys.argv[1:] if a != '--roothide')
+RELEASE = '--release' in sys.argv
+CHOSEN = tuple(a for a in sys.argv[1:] if a not in ('--roothide', '--release'))
 SYSTEMS = CHOSEN or ('17.0', '17.1', '17.2', '17.3')            # encore-patch takes the folder of the phone's version (forSystem in main.mm)
 JB = '' if ROOTHIDE else 'var/jb/'
 PREFIX = '' if ROOTHIDE else '/var/jb'
@@ -151,7 +152,7 @@ def main():
     meta = {'control': (control_.encode(), 0o644),
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
             **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
-    if CHOSEN: control_ = re.sub(r'(?m)^(Version: .*)$', r'\1~test%d' % (time.time() // 60), control_)
+    if CHOSEN and not RELEASE: control_ = re.sub(r'(?m)^(Version: .*)$', r'\1~test%d' % (time.time() // 60), control_)
     meta['control'] = (control_.encode(), 0o644)
     version = next(line[9:] for line in control_.splitlines() if line.startswith('Version: '))
     deb = b'!<arch>\n'
