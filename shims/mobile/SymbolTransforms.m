@@ -45,7 +45,7 @@ static void EncoreBakePath(NSString *d, const double m[6], NSMutableString *out)
 static NSData *EncoreBakedSymbol(NSData *data) {
     if (data.length < 64 || data.length > (1 << 20)) return nil;
     NSString *svg = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-    if (![svg containsString:@"-sfsymbols-"]) return nil;
+    if (![svg containsString:@"-sfsymbols-"] && ![svg containsString:@"<g id=\"s\""]) return nil;
     NSRegularExpression *group = [NSRegularExpression regularExpressionWithPattern:
         @"(<g id=\"s\")\\s+transform=\"matrix\\(([^)\"]+)\\)\"" options:0 error:NULL];
     NSTextCheckingResult *match = [group firstMatchInString:svg options:0 range:NSMakeRange(0, svg.length)];

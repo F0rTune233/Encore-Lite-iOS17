@@ -91,3 +91,15 @@ private final class Listeners: @unchecked Sendable {
     func remove(_ number: Int) { lock.withLock { all[number] = nil } }
     func tell() { for listener in lock.withLock({ Array(all.values) }) { DispatchQueue.main.async(execute: listener) } }
 }
+
+extension View {
+    nonisolated public func popoverTip(
+        _ tip: (any Tip)?,
+        isPresented: Binding<Bool>? = nil,
+        attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds),
+        arrowEdge: Edge? = nil,
+        action: @escaping (Tips.Action) -> Void = { _ in }
+    ) -> some View {
+        self
+    }
+}

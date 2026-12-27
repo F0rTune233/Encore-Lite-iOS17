@@ -154,7 +154,7 @@ SALVAGED = [
       ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'), ('WebKitProxies', 'WebKit'), ('PassKitLater', 'PassKit'), ('FileTypes', 'UniformTypeIdentifiers'),
       ('ShazamKit', 'ShazamKit'), ('Contacts', 'Contacts'))),
 ]
-CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c',
+CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNames.m', 'mobile/SymbolTransforms.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c',
             'mobile/TaskLocalValues.c', 'mobile/BNNSGraph.c', 'mobile/MetalVersions.m', 'mobile/RetargetMetallib.cpp', 'mobile/HostHitTest.m', 'mobile/SystemGesture.c', 'missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
             'missing/small/ToolPicker.m', 'mobile/AsyncIteratorThunk.s', 'mobile/AsyncIteratorThunkSize.c', 'mobile/AssociatedWitness.c', 'mobile/NewerConstants.m', 'mobile/NewerFunctions.m',
             'mobile/MissingFunctions.c', 'mobile/MissingFunctionThunks.s', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'missing/frameworks/Smaller.c',
@@ -164,7 +164,7 @@ CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNa
 ALWAYS = ['../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', 'mobile/AssociatedWitness.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/HostHitTest.m', 'mobile/ControlTaps.m', 'mobile/SystemGesture.c',
-          'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
+          'mobile/SymbolNames.m', 'mobile/SymbolTransforms.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
           '../tweak/ios17/compat/Period17.c',
           '../tweak/ios17/compat/Encore17.c']
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
@@ -226,6 +226,9 @@ IOS26_EXTRA_WANTED = [
     '_$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ',
     '_$sSo8UIButtonC5UIKitE13ConfigurationV10clearGlassAEyFZ',
     '_$sSo8UIButtonC5UIKitE13ConfigurationV19prominentClearGlassAEyFZ',
+    '_$s7SwiftUI23_GeometryActionModifierVMn',
+    '_$s7SwiftUI23_GeometryActionModifierVMa',
+    '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc',
 ]
 
 if IOS26:
@@ -313,6 +316,78 @@ def ios26_runtime(run, objects):
     return 'swiftrt26', 0, ''
 
 
+def ios26_geometry_action(run, objects):
+    """Extract exact @frozen _GeometryActionModifier layout from Xcode's SwiftUI.swiftinterface and emit an iOS 17 ViewModifier shim."""
+    mod_dir = Path(SDK) / 'System/Library/Frameworks/SwiftUI.framework/Modules/SwiftUI.swiftmodule'
+    ifaces = sorted(mod_dir.glob('arm64-apple-ios*.swiftinterface')) or sorted(mod_dir.glob('*.swiftinterface'))
+    decl = ''
+    for p in ifaces:
+        txt = p.read_text(errors='ignore')
+        m = re.search(r'(?:@frozen\s+)?(?:public\s+)?struct\s+_GeometryActionModifier\b[^{]*\{', txt)
+        if not m:
+            continue
+        start = m.start()
+        depth, i = 0, m.end() - 1
+        while i < len(txt):
+            if txt[i] == '{':
+                depth += 1
+            elif txt[i] == '}':
+                depth -= 1
+                if depth == 0:
+                    decl = txt[start:i + 1]
+                    break
+            i += 1
+        if decl:
+            break
+    print('=== _GeometryActionModifier in SwiftUI SDK ===\n' + (decl or '(NOT FOUND)'))
+    stored = []
+    header = '@frozen public struct _GeometryActionModifier<T>: SwiftUI.ViewModifier where T: Swift.Equatable'
+    if decl:
+        hdr_m = re.search(r'struct\s+_GeometryActionModifier\s*(<[^>]+>)[^{]*(where\s+[^{]+)?\{', decl)
+        if hdr_m:
+            gparams = hdr_m.group(1)
+            where_cl = (' ' + hdr_m.group(2).strip()) if hdr_m.group(2) else ''
+            # Keep conformance to SwiftUI.ViewModifier
+            header = f'@frozen public struct _GeometryActionModifier{gparams}: SwiftUI.ViewModifier{where_cl}'
+        body = decl[decl.index('{') + 1:decl.rindex('}')]
+        for raw_line in body.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith(('//', 'public init', 'init', 'public func', 'func', 'public static', 'static', 'public typealias', 'typealias', '@available', '@_')):
+                continue
+            # Strip inline availability/spi attributes on stored properties
+            clean = re.sub(r'@\w+(?:\([^)]*\))?\s*', '', line).strip()
+            if re.match(r'^(?:public\s+|internal\s+)?(?:var|let)\s+\w+\s*:', clean) and '{' not in clean:
+                # Ensure public visibility for @frozen
+                clean = re.sub(r'^(?:internal\s+)?(var|let)\b', r'public \1', clean)
+                stored.append('    ' + clean)
+    if not stored:
+        stored = [
+            '    public var transform: (SwiftUI.GeometryProxy) -> T',
+            '    public var action: (T, T) -> Swift.Void',
+        ]
+    swift_src = (
+        'import SwiftUI\n\n'
+        + header + ' {\n'
+        + '\n'.join(stored) + '\n'
+        + '    public func body(content: Content) -> some SwiftUI.View {\n'
+        + '        content\n'
+        + '    }\n'
+        + '}\n'
+    )
+    print('=== Generated GeometryAction26.swift ===\n' + swift_src)
+    gen = OUT / 'GeometryAction26.swift'
+    gen.write_text(swift_src)
+    obj = OUT / 'EncoreGeomAction26.o'
+    name, code, err = run('EncoreGeomAction26', [
+        *SWIFT, '-module-name', 'EncoreGeomAction26', '-Xfrontend', '-module-abi-name', '-Xfrontend', 'SwiftUI',
+        '-emit-object', gen, '-o', obj,
+    ])
+    if code:
+        return name, code, err
+    objects['EncoreGeomAction26'] = obj
+    return 'EncoreGeomAction26', 0, ''
+
+
 def defined_names(path):        # also those that only are another name of something the system has ("I")
     lines = [l.split() for l in subprocess.check_output(['nm', '-g', path], text=True).splitlines()]
     return [w[2] if len(w[0]) == 16 else w[1] for w in lines if len(w) > 1 and w[0] != 'U' and (len(w[0]) == 16 or w[0] == 'I')]
@@ -385,6 +460,7 @@ def main():
         jobs.append(pool.submit(pack_names, run, objects))
         if IOS26:
             jobs.append(pool.submit(ios26_runtime, run, objects))
+            jobs.append(pool.submit(ios26_geometry_action, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
