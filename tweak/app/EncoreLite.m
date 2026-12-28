@@ -366,6 +366,10 @@ static NSURL *exportLogs(void) {
     Zip *zip = [Zip new]; NSArray *apps = appList(); struct utsname machine; uname(&machine);
     NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\ndecrypt.day downloads: %@\nAutomatic updates: %@\nJailbreak: %@\nNetwork: %@\n",
         packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", decryptDayName(), updatesByItself() ? @"on" : @"off", jailbreakName(), networkState()];
+    NSDictionary *space = [NSFileManager.defaultManager attributesOfFileSystemForPath:NSHomeDirectory() error:nil];
+    if (space[NSFileSystemFreeSize]) [summary appendFormat:@"Storage: %@ free of %@\n",
+        [NSByteCountFormatter stringFromByteCount:[space[NSFileSystemFreeSize] longLongValue] countStyle:NSByteCountFormatterCountStyleFile],
+        [NSByteCountFormatter stringFromByteCount:[space[NSFileSystemSize] longLongValue] countStyle:NSByteCountFormatterCountStyleFile]];
     NSDictionary *active = workingNow();
     NSDate *started = active[@"stepStarted"];
     if (active && [started isKindOfClass:NSDate.class])

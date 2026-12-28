@@ -29,6 +29,10 @@ Synced from upstream 0.5.0 to 0.5.5:
 - The control app allows itself Wi-Fi and mobile data again after each registration (0.5.4), so an update of the package no
   longer leaves it without network; Export Logs reports the current state. App Store requests also replace the iOS version
   and build in their User-Agent each time the compatibility switch changes (0.5.1).
+- The isolated-deinit backport (`shims/missing/runtime/DeinitOnExecutor.c`) runs the isolated deinit of a default actor in
+  place when the last reference is released off its executor, as Apple's runtime does after its internal `tryLock`.
+  Enqueuing that deinit as a job on the actor itself retained it while being deallocated, so iOS 17's runtime aborted in
+  `swift_deallocClassInstance` (Google Antigravity on launch, `DefaultActorImpl::unlock`).
 - The upstream UI fixes checked against the platform and library export lists:
 
 - The Objective-C and Swift forms of UITraitListEnvironment allow registration for changes and return the unspecified default.

@@ -78,6 +78,15 @@ void swift_task_deinitOnExecutor(void *object, DeinitWork work, ExecutorRef exec
         work(object);
         return;
     }
+    // A default actor released to zero references while not on its own executor is idle: any job running on it holds a
+    // reference, so the current thread cannot be draining it. Run the isolated deinit here, as Apple's runtime does after
+    // its internal tryLock(). Enqueuing a job on the actor itself would retain it while it is being deallocated; the
+    // system runtime then aborts in swift_deallocClassInstance ("deallocated with non-zero retain count"). This is what
+    // Antigravity hit on iOS 17.0 immediately after launch.
+    if (executor.identity && executor.implementation == 0 && object == executor.identity) {
+        work(object);
+        return;
+    }
     void *task = swift_task_getCurrent();
     size_t priority = task ? swift_task_currentPriority(task) : swift_task_getCurrentThreadPriority();
     DeinitJob *job = calloc(1, sizeof(*job));          // 16-byte aligned, as Job requires
