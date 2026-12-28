@@ -236,7 +236,14 @@ TIP_POPOVER = ('_$s7SwiftUI4ViewP6TipKitE07popoverD0_11isPresented16attachmentAn
 SUBTITLE = '_$s7SwiftUI4ViewPAAE18navigationSubtitleyQrAA4TextVF'
 REQUIRED_UI = {SUBTITLE, SUBTITLE + 'QOMQ', TIP_POPOVER, TIP_POPOVER + 'QOMQ', '_$s7SwiftUI23_GeometryActionModifierVMn',
                    '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc'}
+TIP_CONTROLLER_17 = '_$s6TipKit0A23UIPopoverViewControllerC_10sourceItem13actionHandlerACx_So0c12Presentatione6SourceG0_pyAA4TipsO6ActionVctcAA0A0RzlufC'
 REQUIRED_UI.update({
+    '_$s6TipKit0A0PAAE16resetEligibilityyyYaF',
+    '_$s6TipKit0A0PAAE16resetEligibilityyyYaFTu',
+    '_$s6TipKit0A23UIPopoverViewControllerC_10sourceItem13actionHandlerAcA0A0_p_So0c12Presentatione6SourceG0_pyAA4TipsO6ActionVctcfC',
+    '_OBJC_CLASS_$_UISymbolContentTransition', '_OBJC_METACLASS_$_UISymbolContentTransition',
+    '_$sSo25UISymbolContentTransitionC5UIKitE_7optionsAB7Symbols0bC12SymbolEffect_AE0gH0p_AE0gH7OptionsVtcfC',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV23symbolContentTransitionSo08UISymboleF0CSgvs',
     '_OBJC_CLASS_$_UITraitListEnvironment', '_OBJC_CLASS_$_UISearchTab',
     '_$s5UIKit22UITraitListEnvironmentVMn',
     '_$s7SwiftUI28ContainerBackgroundPlacementV19navigationSplitViewACvgZ',
@@ -264,6 +271,14 @@ IOS26_EXTRA_WANTED = [
 ]
 
 if IOS26:
+    # Compile these as complete modules. Dropping an initializer during
+    # salvage could leave only its class in the final package.
+    MODULES.extend([
+        ('EncoreTipPopover26', ['../tweak/ios17/compat/TipPopover26.swift'], 'TipKit', []),
+        ('EncoreSymbolTransition26', ['../tweak/ios17/compat/SymbolTransition26.swift'], 'UIKit',
+         ['-import-objc-header', str(HERE / 'compat/SymbolTransition26.h')]),
+    ])
+    CSOURCES.append('../tweak/ios17/compat/SymbolTransition26.m')
     SALVAGED.append(('EncoreGlass26', ['../tweak/ios17/compat/LiquidGlass26.swift'], 'SwiftUI', []))
     SALVAGED.append(('EncoreUIKit26', ['../tweak/ios17/compat/UIKit26.swift', 'modern/swift/UIKit/Gaps_Layout.swift'], 'UIKit', []))
     for mod in IOS26_STANDALONE_MODULES:
@@ -422,6 +437,8 @@ def main():
             jobs.append(pool.submit(ios26_runtime, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
+        if name in ('EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m'):
+            sys.exit(name + ' compilation failed\n' + error[-4000:])
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
         objects.pop(name, None)
     if IOS26:
@@ -601,6 +618,8 @@ def main():
             print('Native TipKit fallback:', sorted(native_tips))
             if not native_tips or native_tips - have17:
                 sys.exit('Missing iOS 17 TipKit fallback')
+            if TIP_CONTROLLER_17 not in imports or TIP_CONTROLLER_17 not in have17:
+                sys.exit('The TipKit controller must use the native generic iOS 17 initializer')
             missing = REQUIRED_UI - have17 - real
             print('UI symbols supplied by the OS:', sorted(REQUIRED_UI & have17))
             if missing:

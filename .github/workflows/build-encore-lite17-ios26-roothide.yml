@@ -52,6 +52,15 @@ jobs:
             "$RUNNER_TEMP/check-symbols"
           done
 
+      - name: Test symbol transition storage, copy and secure coding
+        run: |
+          set -euo pipefail
+          src=tweak/ios17/compat/SymbolTransition26
+          xcrun clang -fobjc-arc -c "$src.m" -o "$RUNNER_TEMP/transition.o"
+          xcrun swiftc -parse-as-library -import-objc-header "$src.h" "$src.swift" \
+            tests/mobile/CheckSymbolTransition.swift "$RUNNER_TEMP/transition.o" -o "$RUNNER_TEMP/test-transition"
+          "$RUNNER_TEMP/test-transition"
+
       - name: Restore iOS 17.0 TBDs cache
         id: cache-tbds
         uses: actions/cache/restore@v4

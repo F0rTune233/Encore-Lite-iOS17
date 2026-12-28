@@ -22,6 +22,12 @@ The extended build checks these upstream UI fixes against the platform and libra
 
 The iOS 26 text selection adapter uses the first range, clamped to the current text. The TipKit fallback uses the
 generic iOS 17 presentation API. It does not update a presentation binding or honor a custom attachment anchor.
+The UIKit TipKit controller uses the generic iOS 17 initializer, forwarding the source item and action.
+A per-tip eligibility reset leaves existing records intact on iOS 17.0. It cannot make dismissed tips eligible again.
+Symbol transitions keep their effect and options in memory. Archived transitions reopen with defaults.
+Buttons update their image immediately and report no pending transition. Continued background processing
+still requires OS support and is not emulated by these changes.
+
 The upstream combined installer, runtime hook changes and iOS 16 composer sizing are outside this UI backport.
 
 ## Tested

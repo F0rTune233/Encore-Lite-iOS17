@@ -139,3 +139,13 @@ extension UITextView {
         }
     }
 }
+
+// UIButton.Configuration is a value type without storage for this field
+// on iOS 17. Keep its image, title and actions intact. UIKit changes the
+// image immediately, so there is no pending animation to report.
+extension UIButton.Configuration {
+    public var symbolContentTransition: UISymbolContentTransition? {
+        get { nil }
+        set {}
+    }
+}
