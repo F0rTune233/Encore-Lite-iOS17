@@ -144,8 +144,10 @@ extension UITextView {
 // on iOS 17. Keep its image, title and actions intact. UIKit changes the
 // image immediately, so there is no pending animation to report.
 extension UIButton.Configuration {
-    public var symbolContentTransition: UISymbolContentTransition? {
-        get { nil }
-        set {}
+    // An extension in a separate module gets an extra module qualifier
+    // for this nested UIKit type. Pin both accessors to the SDK spelling.
+    public var encoreSymbolContentTransition: UISymbolContentTransition? {
+        @_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV23symbolContentTransitionSo08UISymboleF0CSgvg") get { nil }
+        @_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV23symbolContentTransitionSo08UISymboleF0CSgvs") set {}
     }
 }

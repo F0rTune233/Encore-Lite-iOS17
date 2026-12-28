@@ -243,6 +243,7 @@ REQUIRED_UI.update({
     '_$s6TipKit0A23UIPopoverViewControllerC_10sourceItem13actionHandlerAcA0A0_p_So0c12Presentatione6SourceG0_pyAA4TipsO6ActionVctcfC',
     '_OBJC_CLASS_$_UISymbolContentTransition', '_OBJC_METACLASS_$_UISymbolContentTransition',
     '_$sSo25UISymbolContentTransitionC5UIKitE_7optionsAB7Symbols0bC12SymbolEffect_AE0gH0p_AE0gH7OptionsVtcfC',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV23symbolContentTransitionSo08UISymboleF0CSgvg',
     '_$sSo8UIButtonC5UIKitE13ConfigurationV23symbolContentTransitionSo08UISymboleF0CSgvs',
     '_OBJC_CLASS_$_UITraitListEnvironment', '_OBJC_CLASS_$_UISearchTab',
     '_$s5UIKit22UITraitListEnvironmentVMn',
