@@ -23,11 +23,9 @@ static void octets(sqlite3_context *ctx, int count, sqlite3_value **args) {
     }
 }
 
-static int addOctets(sqlite3 *db, char **error, const sqlite3_api_routines *api) {
-    (void)error;
-    (void)api;
-    // Do not prepare a statement on this connection while SQLite is opening it.
-    // Even a handled prepare error can cause sqlite3_open to fail.
+static void addOctets(sqlite3 *db) {
+    // Register on this connection only. Never run a query against app data
+    // or change sqlite3_open_v2's result if registration fails.
     static int utf16;
     const int flags = SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS;
     const int encodings[] = {SQLITE_UTF8, SQLITE_UTF16LE, SQLITE_UTF16BE};
@@ -35,7 +33,6 @@ static int addOctets(sqlite3 *db, char **error, const sqlite3_api_routines *api)
         sqlite3_create_function_v2(db, "octet_length", 1, flags | encodings[i],
                                    i ? &utf16 : NULL, octets, NULL, NULL, NULL);
     }
-    return SQLITE_OK;
 }
 
 // Don't initialize SQLite early in processes with no use of this API.
@@ -63,21 +60,58 @@ static int octetsMissing(sqlite3 *db) {
     return missing;
 }
 
-#ifndef ENCORE_TEST_OCTETS
+#include <pthread.h>
+#include <dlfcn.h>
+
+typedef int (*OpenV2)(const char *, sqlite3 **, int, const char *);
+static OpenV2 systemOpen;
+static pthread_once_t resolveOnce = PTHREAD_ONCE_INIT;
+static pthread_once_t checkOnce = PTHREAD_ONCE_INIT;
+static int enableOctets;
+
+#if defined(__APPLE__) && !defined(ENCORE_TEST_OCTETS)
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
-
-__attribute__((constructor)) static void installOctets(void) {
-    if (sqlite3_libversion_number() >= 3043000) return;
-    const struct mach_header_64 *mainImage = (const struct mach_header_64 *)_dyld_get_image_header(0);
-    if (!mainImage || mainImage->magic != MH_MAGIC_64) return;
-    unsigned long size = 0;
-    const char *strings = (const char *)getsectiondata(mainImage, "__TEXT", "__cstring", &size);
-    if (!strings || !needsOctets(strings, size)) return;
-    sqlite3 *probe = NULL;
-    int rc = sqlite3_open(":memory:", &probe);
-    int missing = rc == SQLITE_OK && octetsMissing(probe);
-    sqlite3_close(probe);
-    if (missing) sqlite3_auto_extension((void (*)(void))addOctets);
+#define EXPORT_OPEN __asm__("_sqlite3_open_v2") __attribute__((visibility("default"), used))
+static void resolveOpen(void) {
+    // Use the two-level system library handle, not our own exported name.
+    void *library = dlopen("/usr/lib/libsqlite3.dylib", RTLD_LAZY | RTLD_LOCAL);
+    if (library) systemOpen = (OpenV2)dlsym(library, "sqlite3_open_v2");
 }
+static int appUsesOctets(void) {
+    const struct mach_header_64 *image = (const struct mach_header_64 *)_dyld_get_image_header(0);
+    if (!image || image->magic != MH_MAGIC_64) return 0;
+    unsigned long size = 0;
+    const char *strings = (const char *)getsectiondata(image, "__TEXT", "__cstring", &size);
+    return strings && needsOctets(strings, size);
+}
+#else
+#define EXPORT_OPEN
+static void resolveOpen(void) { systemOpen = sqlite3_open_v2; }
+static int appUsesOctets(void) { return 1; }
 #endif
+
+static void checkOctets(void) {
+    if (sqlite3_libversion_number() >= 3043000 || !appUsesOctets()) return;
+    sqlite3 *probe = NULL;
+    int rc = systemOpen(":memory:", &probe, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL);
+    enableOctets = rc == SQLITE_OK && octetsMissing(probe);
+    sqlite3_close(probe);
+}
+
+// Apple does not support process-global sqlite3_auto_extension. Use the
+// existing per-app import table to adapt only open_v2 connections.
+int encoreOpenV2(const char *, sqlite3 **, int, const char *) EXPORT_OPEN;
+int encoreOpenV2(const char *path, sqlite3 **db, int flags, const char *vfs) {
+    pthread_once(&resolveOnce, resolveOpen);
+    if (!systemOpen || systemOpen == encoreOpenV2) {
+        if (db) *db = NULL;
+        return SQLITE_CANTOPEN;
+    }
+    int rc = systemOpen(path, db, flags, vfs);
+    if (rc == SQLITE_OK && db && *db) {
+        pthread_once(&checkOnce, checkOctets);
+        if (enableOctets) addOctets(*db);
+    }
+    return rc;
+}

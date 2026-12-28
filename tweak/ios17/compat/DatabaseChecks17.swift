@@ -40,7 +40,7 @@ enum EncoreDatabaseChecks {
     static func byteLengthStatus() -> String {
         var db: OpaquePointer?
         defer { if let db { sqlite3_close(db) } }
-        guard sqlite3_open(":memory:", &db) == SQLITE_OK else { return "无法测试" }
+        guard sqlite3_open_v2(":memory:", &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK else { return "无法测试" }
         var query: OpaquePointer?
         defer { sqlite3_finalize(query) }
         guard sqlite3_prepare_v2(db, "SELECT octet_length('文🙂')", -1, &query, nil) == SQLITE_OK,

@@ -38,10 +38,15 @@ int main(void) {
     assert(!octetsMissing(db));
     assert(number(db, "SELECT octet_length('x')") == 91);
     sqlite3_close(db);
-    // Exercise our implementation on modern build hosts as well.
-    assert(sqlite3_auto_extension((void (*)(void))addOctets) == SQLITE_OK);
+    int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
+    assert(encoreOpenV2(":memory:", &db, flags, NULL) == SQLITE_OK);
+    assert(number(db,"SELECT octet_length('文')") == 3);
+    sqlite3_close(db);
+    assert(encoreOpenV2(":memory:", &db, flags, "encore-no-such-vfs") != SQLITE_OK);
+    sqlite3_close(db);
     for (int utf16 = 0; utf16 <= 1; ++utf16) {
-        assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+        assert(encoreOpenV2(":memory:", &db, flags, NULL) == SQLITE_OK);
+        if (!enableOctets) addOctets(db); // exercise the fallback on modern CI too
         if (utf16) assert(sqlite3_exec(db,"PRAGMA encoding='UTF-16le'",NULL,NULL,NULL) == SQLITE_OK);
         assert(sqlite3_exec(db,"CREATE TABLE Article(content TEXT); BEGIN; INSERT INTO Article VALUES('文🙂'); COMMIT;", NULL,NULL,NULL) == SQLITE_OK);
         assert(number(db,"SELECT octet_length(content) AS contentByteCount FROM Article") == (utf16 ? 6 : 7));
@@ -53,6 +58,5 @@ int main(void) {
         if (!utf16) assert(number(db, "SELECT octet_length(-123)") == 4);
         sqlite3_close(db);
     }
-    sqlite3_cancel_auto_extension((void (*)(void))addOctets);
     puts("SQLite byte length compatibility passed");
 }

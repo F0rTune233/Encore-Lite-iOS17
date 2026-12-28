@@ -159,14 +159,16 @@ jobs:
           cp build/ios17/ref/17.0/compat/EncoreApps17.dylib "$lib"
           codesign --remove-signature "$lib" || true
           ldid -S "$lib"
-          shasum -a 256 "$lib"
+          cp build/ios17/ref/17.0/compat/data/forced.txt standalone/forced.txt
+          grep -Fx '_sqlite3_open_v2' standalone/forced.txt
+          shasum -a 256 "$lib" standalone/forced.txt
 
       - name: Upload standalone compatibility library
         if: contains(github.event.head_commit.message, '[compat-only]') || contains(github.event.head_commit.message, '[runtime-only]')
         uses: actions/upload-artifact@v4
         with:
           name: encore-ios17-compat
-          path: standalone/EncoreApps16.dylib
+          path: standalone/
           if-no-files-found: error
 
       - name: Package Dopamine-RootHide .deb (iphoneos-arm64e, iOS 26 Extended)

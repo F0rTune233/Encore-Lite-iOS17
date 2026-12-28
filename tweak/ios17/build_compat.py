@@ -302,6 +302,9 @@ IOS26_EXTRA_WANTED = [
 ]
 
 if IOS26:
+    # Older SQLite lacks octet_length. Route open_v2 to a per-connection
+    # adapter rather than a process-global SQLite auto-extension.
+    FORCED.append('_sqlite3_open_v2')
     # Compile these as complete modules. Dropping an initializer during
     # salvage could leave only its class in the final package.
     MODULES.extend([
@@ -671,7 +674,7 @@ def main():
                 sys.exit('The TipKit controller must use the native generic iOS 17 initializer')
             if '_swift_task_isCancelledWithFlags' not in real | have17:
                 sys.exit('Missing task cancellation fallback')
-            if '_sqlite3_auto_extension' not in imports:
+            if '_sqlite3_open_v2' not in real or '_sqlite3_create_function_v2' not in imports:
                 sys.exit('SQLite connection fallback not linked')
             missing = REQUIRED_UI - have17 - real
             print('UI symbols supplied by the OS:', sorted(REQUIRED_UI & have17))
