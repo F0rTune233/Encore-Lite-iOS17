@@ -410,7 +410,7 @@ static bool read_link_target(int fd, uint64_t dataOff, uint64_t compSz, uint64_t
 }
 
 // Streaming ZIP extractor using zlib for local IPA decryption (zero external unzip dependency).
-static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *__autoreleasing *outError) {
+static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *__strong *outError) {
     int fd = open(ipaPath.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         if (outError) *outError = @"无法打开 IPA 文件";
@@ -790,7 +790,7 @@ bool encore_fairplay_decrypt_bundle(
     NSData *credential,
     int *outBinaries,
     int *outPages,
-    NSString *__autoreleasing *outError) {
+    NSString *__strong *outError) {
 
     if (outBinaries) *outBinaries = 0;
     if (outPages) *outPages = 0;
@@ -901,7 +901,7 @@ bool encore_fairplay_decrypt_ipa(
     NSData *credential,
     int *outBinaries,
     int *outPages,
-    NSString *__autoreleasing *outError) {
+    NSString *__strong *outError) {
 
     if (!outIpaPath.length || !access(outIpaPath.fileSystemRepresentation, F_OK)) {
         if (outError) *outError = @"the output IPA already exists";

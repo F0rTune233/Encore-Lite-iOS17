@@ -184,7 +184,23 @@ static void hookInstaller(void) {
 // ----------------------------------------------------------------------------------------------- downloading
 
 // The request that asks for an app names the system version in its body.
+static NSString *sRealVersion, *sRealBuild;      // before the hook
+// A request also names the system in its User-Agent ("... iOS/16.4 ... build/20E247 ..."). appstored composes that text once and keeps it, so after
+// the switch was changed it went on asking as before. (px86 0.5.1.)
+static NSURLRequest *withStoreAgent(NSURLRequest *request) {
+    NSString *agent = [request valueForHTTPHeaderField:@"User-Agent"], *version = storeVersion() ?: sRealVersion, *build = storeBuild() ?: sRealBuild;
+    if (!agent.length || !version.length || !build.length) return request;
+    NSString *now = [agent stringByReplacingOccurrencesOfString:@"(?<![A-Za-z])iOS/[0-9.]+" withString:[@"iOS/" stringByAppendingString:version]
+                                                        options:NSRegularExpressionSearch range:NSMakeRange(0, agent.length)];
+    now = [now stringByReplacingOccurrencesOfString:@"(?<![A-Za-z])build/[0-9A-Za-z]+" withString:[@"build/" stringByAppendingString:build]
+                                            options:NSRegularExpressionSearch range:NSMakeRange(0, now.length)];
+    if ([now isEqual:agent]) return request;
+    NSMutableURLRequest *copy = [request mutableCopy];
+    [copy setValue:now forHTTPHeaderField:@"User-Agent"];
+    return copy;
+}
 static NSURLRequest *withStoreVersion(NSURLRequest *request) {
+    request = withStoreAgent(request);
     NSString *url = request.URL.absoluteString, *version = storeVersion(), *build = storeBuild();
     if (!version || ![url containsString:@"buyProduct"] || ![url containsString:@"buy.itunes.apple.com"] || !request.HTTPBody) return request;
     NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
@@ -206,6 +222,8 @@ static void hookStore(void) {
     Class device = object_getClass(objc_getClass("AMSDevice")), session = objc_getClass("AMSURLSession");
     for (NSString *name in @[@"productVersion", @"buildVersion"]) {
         SEL s = NSSelectorFromString(name); const BOOL build = [name isEqual:@"buildVersion"];
+        NSString *real = [objc_getClass("AMSDevice") respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(objc_getClass("AMSDevice"), s) : nil;
+        if (build) sRealBuild = [real copy]; else sRealVersion = [real copy];
         __block IMP old = NULL;
         old = hook(device, sel_getName(s), ^id(id self) {
             NSString *newer = build ? storeBuild() : storeVersion();

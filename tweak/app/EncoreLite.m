@@ -128,6 +128,46 @@ static NSString *settle(NSMutableDictionary<NSString *, NSDate *> *asked) {
     return ELReason(said);
 }
 
+// ---- permission for the network ---------------------------------------------
+// (px86 Encore-Lite 0.5.4.) iOS keeps for each app whether it may use Wi-Fi and mobile data. Some iPhones, such as those
+// made for mainland China, start with "no" and ask when an app is opened, but never for one that a jailbreak installed:
+// this app could not reach the App Store. And iOS forgets the answer each time the app is registered, which every update
+// of the package does, and Sileo once more after it. So this app allows itself both when it is opened for the first time
+// after that. What is chosen in Settings later stays.
+static NSString *const kMayUse = @"kCTCellularDataUsagePolicyAlwaysAllow";
+static CFTypeRef telephony(void) {
+    CFTypeRef (*connect)(CFAllocatorRef, void *, void *) = dlsym(dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony", RTLD_LAZY), "_CTServerConnectionCreate");
+    return connect ? connect(NULL, NULL, NULL) : NULL;
+}
+static NSDictionary *networkPolicy(void) {
+    CFTypeRef server = telephony(); CFDictionaryRef policy = NULL;         // first: it loads the library
+    int64_t (*copy)(CFTypeRef, CFStringRef, CFDictionaryRef *) = dlsym(RTLD_DEFAULT, "_CTServerConnectionCopyCellularUsagePolicy");
+    if (server && copy) copy(server, (__bridge CFStringRef)NSBundle.mainBundle.bundleIdentifier, &policy);
+    if (server) CFRelease(server);
+    return CFBridgingRelease(policy);
+}
+static NSString *networkState(void) {                   // for the logs
+    NSDictionary *policy = networkPolicy();
+    if (!policy) return @"unknown";
+    NSString *(^say)(NSString *) = ^(NSString *key) { return [policy[key] isEqual:kMayUse] ? @"allowed" : [NSString stringWithFormat:@"blocked (%@)", policy[key]]; };
+    return [NSString stringWithFormat:@"Wi-Fi %@, mobile data %@", say(@"kCTWiFiDataUsagePolicy"), say(@"kCTCellularDataUsagePolicy")];
+}
+// Says whether it gave the permission just now.
+static BOOL allowNetwork(void) {
+    NSString *const key = @"networkAllowed", *identifier = NSBundle.mainBundle.bundleIdentifier;
+    id proxy = ((id (*)(id, SEL, id))objc_msgSend)(NSClassFromString(@"LSApplicationProxy"), NSSelectorFromString(@"applicationProxyForIdentifier:"), identifier);
+    NSDate *registered = [proxy respondsToSelector:NSSelectorFromString(@"registeredDate")] ? [proxy valueForKey:@"registeredDate"] : nil;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (registered && [[defaults objectForKey:key] isEqual:registered]) return NO;
+    CFTypeRef server = telephony();
+    int64_t (*set)(CFTypeRef, CFStringRef, CFDictionaryRef) = dlsym(RTLD_DEFAULT, "_CTServerConnectionSetCellularUsagePolicy");
+    const BOOL done = server && set && !set(server, (__bridge CFStringRef)identifier,
+                                            (__bridge CFDictionaryRef)@{@"kCTCellularDataUsagePolicy": kMayUse, @"kCTWiFiDataUsagePolicy": kMayUse});
+    if (server) CFRelease(server);
+    if (done && registered) [defaults setObject:registered forKey:key];         // otherwise again next time
+    return done;
+}
+
 // ---- App Store compatibility ------------------------------------------------
 
 static BOOL there(NSString *file) { return !access(file.fileSystemRepresentation, F_OK); }
@@ -324,8 +364,8 @@ static void removeZips(void) {
 }
 static NSURL *exportLogs(void) {
     Zip *zip = [Zip new]; NSArray *apps = appList(); struct utsname machine; uname(&machine);
-    NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\ndecrypt.day downloads: %@\nAutomatic updates: %@\nJailbreak: %@\n",
-        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", decryptDayName(), updatesByItself() ? @"on" : @"off", jailbreakName()];
+    NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\ndecrypt.day downloads: %@\nAutomatic updates: %@\nJailbreak: %@\nNetwork: %@\n",
+        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", decryptDayName(), updatesByItself() ? @"on" : @"off", jailbreakName(), networkState()];
     NSDictionary *active = workingNow();
     NSDate *started = active[@"stepStarted"];
     if (active && [started isKindOfClass:NSDate.class])
@@ -881,7 +921,7 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
     });
 }
 - (void)load:(BOOL)again {
-    if (_loading || (!again && _when && _when.timeIntervalSinceNow > -1800)) return;
+    if (!again && (_loading || (_when && _when.timeIntervalSinceNow > -1800))) return;
     dlopen("/System/Library/PrivateFrameworks/AppStoreDaemon.framework/AppStoreDaemon", RTLD_LAZY);
     id store = [NSClassFromString(@"ASDSoftwareUpdatesStore") new]; NSObject *run = _run = [NSObject new];
     SEL reload = NSSelectorFromString(@"reloadFromServerWithCompletionBlock:"), get = NSSelectorFromString(@"getUpdatesWithCompletionBlock:");
@@ -1140,6 +1180,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (void)switched {
     NSString *error = setSwitch(kOffFile, _switch.on);
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
+    [NewerVersions.shared load:YES];        // also when off: the App Store must not go on offering what it was given before
     [self.tableView reloadData];
 }
 - (void)showDecryptDay {
@@ -1927,6 +1968,10 @@ enum { FPSectionCredential, FPSectionApps, FPSectionIpa, FPSectionResult, FPSect
     self.window.rootViewController = tabs;
     [self.window makeKeyAndVisible];
     removeZips();                           // of an export that was cut off
+    // Not here: the answer comes from another process. What was asked for before it did not get through, so ask again.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (allowNetwork() && reportsNewer()) dispatch_async(dispatch_get_main_queue(), ^{ [NewerVersions.shared load:YES]; });
+    });
     // encore-patch sends them in this app's name.
     [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError *error) {}];
     return YES;                             // UIKit calls application:openURL:options: after this for a launch by URL too

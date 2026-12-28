@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "ElleKitRepair.h"
 
 typedef void (*EncoreHookFunction)(void *target, void *replacement, void **original);
 
@@ -54,6 +55,9 @@ static inline EncoreHookFunction encoreHookFunction(void) {
     }
     // Loaded already, whatever its name is.
     void *function = kit ? dlsym(kit, "MSHookFunction") : dlsym(RTLD_DEFAULT, "MSHookFunction");
-    if (function && encoreIsCode(function)) found = (EncoreHookFunction)function;
+    if (function && encoreIsCode(function)) {
+        encoreRepairElleKit(function);
+        found = (EncoreHookFunction)function;
+    }
     return found;
 }

@@ -6,15 +6,30 @@ It shares the installer hook, the patcher and the control app with the package f
 with `ENCORE_SYSTEM=17` or is in [tweak/ios17](../tweak/ios17). Without that definition the iOS 16 package keeps its behaviour, except that
 the control app's menu for a patched app also offers to open it.
 
-It needs ElleKit, AppSync Unified, ldid and launchctl. SpringBoard has to be restarted once after AppSync Unified is installed.
+It needs ElleKit (1.2 or later recommended), AppSync Unified, ldid and launchctl. SpringBoard has to be restarted once after AppSync Unified is installed.
 
-## Extended branch and upstream 0.5.5
+## Extended branch and upstream 0.5.x
 
 This branch retains the separate `dev.px86.encore-lite17` package. The extended workflow builds its library for 17.0.
 The [upstream 0.5.5 package](https://github.com/px86-dev/Encore-Lite/blob/45d16b318bd9a456edacd2f6c94522c17086477b/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
-The extended build checks these upstream UI fixes against the platform and library export lists.
+Synced from upstream 0.5.0 to 0.5.5:
+
+- The iOS 17 library additions of 0.5.0: SwiftData `ModelContainer.init(for:configurations:)`
+  ([ModelContainer17.s](../tweak/ios17/compat/ModelContainer17.s)), `CameraCaptureIntent.AppContext` found in an app's own
+  conformance ([AssociatedWitness17.c](../tweak/ios17/compat/AssociatedWitness17.c)), `LockedCameraCaptureManager`
+  ([LockedCamera17.swift](../tweak/ios17/compat/LockedCamera17.swift)), `PurchaseIntent.offer`
+  ([StoreKit17.swift](../tweak/ios17/compat/StoreKit17.swift)) and the variadic AppIntents resolver
+  ([Resolvers17.s](../tweak/ios17/compat/Resolvers17.s)).
+- ElleKit 1.2 repair ([shims/common/ElleKitRepair.h](../shims/common/ElleKitRepair.h), 0.5.5): two mistakes in ElleKit 1.2 can
+  end an app as it opens. Libraries for apps replace, for ElleKit alone, `memcpy` and `thread_suspend` with bounded versions.
+- Microsoft Teams on 17.2 and 17.3: a refused exception request now reports success with no handlers instead of returning
+  an error ([ExceptionPorts17.c](../tweak/ios17/compat/ExceptionPorts17.c), 0.5.5).
+- The control app allows itself Wi-Fi and mobile data again after each registration (0.5.4), so an update of the package no
+  longer leaves it without network; Export Logs reports the current state. App Store requests also replace the iOS version
+  and build in their User-Agent each time the compatibility switch changes (0.5.1).
+- The upstream UI fixes checked against the platform and library export lists:
 
 - The Objective-C and Swift forms of UITraitListEnvironment allow registration for changes and return the unspecified default.
 - UISearchTab uses the existing UITab implementation, a localized title and a magnifying glass.
@@ -28,7 +43,10 @@ Symbol transitions keep their effect and options in memory. Archived transitions
 Buttons update their image immediately and report no pending transition. Continued background processing
 still requires OS support and is not emulated by these changes.
 
-The upstream combined installer, runtime hook changes and iOS 16 composer sizing are outside this UI backport.
+Not synced: the upstream combined installer/package layout and build without Xcode, iOS 16 composer sizing
+(`RepresentableTracking`, which is not part of the library for iOS 17), the `swift_getWitnessTable` authentication hook
+(`packs.cpp`, used only by the iOS 16 modern runtime build), the 0.5.3 state-folder/no-op run handling, and the 0.5.5
+library-driven patch classification and "Patch Anyway" (they depend on the unified package and launcher changes).
 
 ## Tested
 
@@ -54,7 +72,8 @@ Apps that require iOS 26 cannot run.
   An app without its program file is the App Store's stand-in for a download, not an app that works, and is not kept.
   To make that list, the control app asks Apple's public lookup service (`itunes.apple.com/lookup`) what the apps with an update need.
 - **Crash reporters are refused from 17.2 on.** Since iOS 17.2 the kernel can end an app whose crash reporter asks for its exceptions the usual
-  way; Claude was gone at launch. `compat/ExceptionPorts17.c` answers such a request with an error, only in the libraries for 17.2 and 17.3.
+  way; Claude was gone at launch. `compat/ExceptionPorts17.c` answers such a request with no handlers and a success, only in the libraries
+  for 17.2 and 17.3; an error made Microsoft Teams give back ports it never had and end too.
 - **Previous versions are noted.** `versions.plist`, in the state folder, has the version of each app and the ones before, with the
   App Store's identifier of the version.
 - **A library for each system.** 17.0, 17.1, 17.2 and 17.3 each have their own `EncoreApps16.dylib` (the name the shims look for). iOS 17
@@ -120,8 +139,11 @@ Without a credential path both read the stored credential (or the older location
 
 When a credential is stored, patching an encrypted installed app (the home tab's Patch, or `encore-patch patch`) decrypts a
 copy of it with FairPlay first, so apps for iOS 26 can be adapted on iOS 17 without decrypting them elsewhere. If FairPlay
-cannot open the app (for example a credential from another Apple ID), the original `ipadecrypt` helper is tried as before.
-Without a credential nothing changes: only the helper is used.
+cannot open the app (for example a credential from another Apple ID, or a library whose SUPF/SINF layout it does not
+recognise), the reason is written to `encore-patch.log` and the original `ipadecrypt` helper is tried as before.
+Without a credential nothing changes: only the helper is used. Error strings returned by the native engine are strong
+references: an earlier build stored them in a per-binary autorelease pool, which crashed `encore-patch` while it was
+reporting a failed FairPlay decryption (Gmail on 6.0.261207).
 
 ## Building it
 

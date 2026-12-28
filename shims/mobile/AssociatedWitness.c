@@ -62,6 +62,13 @@ MetadataResponse swift_getAssociatedTypeWitness(size_t request, void *table,
         if (error)
             return (MetadataResponse){error, 0};
     }
+#ifdef ENCORE_TYPE_IN_CONFORMANCE       // tweak/ios17/compat/AssociatedWitness17.c
+    else if (!requirement) {
+        const void *found = ENCORE_TYPE_IN_CONFORMANCE(table, type);
+        if (found)
+            return (MetadataResponse){found, 0};
+    }
+#endif
     static TypeWitnessFn original;
     if (!original)
         original = (TypeWitnessFn)dlsym(swiftCore(), "swift_getAssociatedTypeWitness");

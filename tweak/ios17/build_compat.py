@@ -54,6 +54,7 @@ MODULES = [
     ('EncoreIntents', ['mobile/StoreKitTransactions.swift'], None, []),
     ('EncoreTraits17', ['../tweak/ios17/compat/Traits17.swift'], 'UIKit', []),
     ('EncoreStoreAdditions', ['missing/uikit/StoreKitAdditions.swift'], None, []),
+    ('EncoreLockedCamera', ['../tweak/ios17/compat/LockedCamera17.swift'], 'LockedCameraCapture', []),
     ('EncoreParameterDefaults', ['intents/ParameterDefaults.swift'], None, []),
     ('EncoreParameters', ['intents/Parameters.swift'], None, []),
     ('EncoreIntentFiles', ['intents/Files.swift'], None, []),
@@ -145,7 +146,7 @@ SALVAGED = [
     ('EncoreMore17', ['../tweak/ios17/compat/More17.swift'], 'SwiftUI', []),
     ('EncoreWidgets17', ['../tweak/ios17/compat/MoreWidgets17.swift'], 'WidgetKit', []),
     ('EncoreStdlib17', ['missing/runtime/StdlibInternals.swift'], 'Swift', []),
-    *(('Encore' + n, ['../tweak/ios17/compat/%s.swift' % n], abi, []) for n, abi in (('Symbols17', 'Symbols'), ('Intents17', 'AppIntents'), ('CoreML17', 'CoreML'), ('Vision17', 'Vision'),
+    *(('Encore' + n, ['../tweak/ios17/compat/%s.swift' % n], abi, []) for n, abi in (('Symbols17', 'Symbols'), ('StoreKit17', 'StoreKit'), ('Intents17', 'AppIntents'), ('CoreML17', 'CoreML'), ('Vision17', 'Vision'),
       ('Extensions17', 'ExtensionFoundation'), ('Health17', 'HealthKit'), ('Authentication17', 'LocalAuthentication'), ('Location17', 'CoreLocation'))),
     ('EncoreFinance17', ['../tweak/ios17/compat/Finance17.swift'], 'FinanceKit', []),
     ('EncoreSmall17', ['../tweak/ios17/compat/Small17.swift'], None, []),
@@ -169,15 +170,15 @@ SALVAGED = [
 ]
 CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c',
             'mobile/TaskLocalValues.c', 'mobile/BNNSGraph.c', 'mobile/MetalVersions.m', 'mobile/RetargetMetallib.cpp', 'mobile/HostHitTest.m', 'mobile/SystemGesture.c', 'missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
-            'missing/small/ToolPicker.m', 'mobile/AsyncIteratorThunk.s', 'mobile/AsyncIteratorThunkSize.c', 'mobile/AssociatedWitness.c', 'mobile/NewerConstants.m', 'mobile/NewerFunctions.m',
+            'missing/small/ToolPicker.m', 'mobile/AsyncIteratorThunk.s', 'mobile/AsyncIteratorThunkSize.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/NewerConstants.m', 'mobile/NewerFunctions.m',
             'mobile/MissingFunctions.c', 'mobile/MissingFunctionThunks.s', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'missing/frameworks/Smaller.c',
             'missing/runtime/Descriptors.s', 'runtime/compat.c', 'missing/uikit/UIKitClasses.m', 'missing/uikit/ServiceClasses.m', 'missing/uikit/AVClasses.m',
-            'mobile/HealthTypes.m', 'missing/frameworks/VisionBridge.m', 'missing/runtime/ExecutorWitness.c', 'mobile/OSVersion.m', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', '../tweak/ios17/compat/WebCallback.m', '../tweak/ios17/compat/StaticArrays17.c', '../tweak/ios17/compat/Descriptors17.s', '../tweak/ios17/compat/Finance17.c', '../tweak/ios17/compat/Encore17.c']
+            'mobile/HealthTypes.m', 'missing/frameworks/VisionBridge.m', 'missing/runtime/ExecutorWitness.c', 'mobile/OSVersion.m', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', '../tweak/ios17/compat/WebCallback.m', '../tweak/ios17/compat/Resolvers17.s', '../tweak/ios17/compat/StaticArrays17.c', '../tweak/ios17/compat/Descriptors17.s', '../tweak/ios17/compat/ModelContainer17.s', '../tweak/ios17/compat/Finance17.c', '../tweak/ios17/compat/Encore17.c']
 # Standalone UI fixes from px86-dev/Encore-Lite 0.5.5. Both languages
 # expose the list trait, so applications can register for either form.
 CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m'])
 # Linked whatever is wanted: they work by themselves.
-ALWAYS = ['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', 'mobile/AssociatedWitness.c', 'mobile/AsyncIteratorThunk.s',
+ALWAYS = ['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/HostHitTest.m', 'mobile/ControlTaps.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
@@ -512,6 +513,9 @@ def main():
     views = OUT / 'EncoreViews_own.o'; views.write_bytes(objects['EncoreViews'].read_bytes()); objects['EncoreViews'] = views      # the other is kept for next time
     compat_symbols.keep_system_names(views)
     aliases = dict(reversed(l.split()) for l in (SHIMS / 'mobile/aliases.txt').read_text().splitlines() if l.strip())      # source -> name
+    # Our type for a variadic one of iOS 18, under its names (compat/Resolvers17.s has the function that goes with it).
+    ours, theirs = '_$s10AppIntents27EncoreResolverSpecificationV', '_$s10AppIntents28ResolverSpecificationBuilderO0D0V'
+    aliases.update({ours + 'Ma': theirs + 'Ma', ours + 'Mn': theirs + 'Mn', ours + 'AA0dE0AAMc': theirs + 'yx_qd__qd_0_qd_0_Qp_QPGAA0cD0AAMc'})
     # A function that returns `some` has a descriptor, which @_silgen_name does not rename: it is told by the function's own name.
     opaque, mapped = {}, {}         # the second: functions named in a comment, as the compiler takes them for the SDK's
     for s in (s for _, ss, _, _ in MODULES + SALVAGED for s in ss):
@@ -564,7 +568,9 @@ def main():
     spelled = 0
     for s, text in readable(lacking).items():
         text = same(text)
-        if s in provided or text not in plain or plain[text] in alias: continue
+        # Of a class there are two: fC, which makes the object, and fc, which gets it. An extension's fC reads like the class's fc.
+        if text not in plain: text = text.replace('.__allocating_init(', '.init(', 1)
+        if s in provided or text not in plain or plain[text] in alias or s[-2:] == 'fc' != plain[text][-2:]: continue
         alias[plain[text]] = s; provided[s] = provided[plain[text]]; spelled += 1
     print('told by their text', spelled)
     # Apps call the methods of a class through dispatch thunks. A method added to a class the system has is an extension's, which has none, but

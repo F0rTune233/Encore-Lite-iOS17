@@ -22,12 +22,14 @@ bool encore_fairplay_decrypt_binary(
 // Decrypts all encrypted arm64 binaries inside an extracted/staged .app bundle
 // using its SC_Info/*.v5.supf / *.supf and *.sinf files.
 // Always writes atomically via temp file + rename so cloned/hardlinked originals are untouched.
+// outError is __strong, not __autoreleasing: errors are written inside the per-binary @autoreleasepool, and an
+// autoreleased string would be freed before the caller could retain it (this crashed encore-patch on Gmail).
 bool encore_fairplay_decrypt_bundle(
     NSString *bundlePath,
     NSData *credential,
     int *outBinaries,
     int *outPages,
-    NSString *__autoreleasing *outError);
+    NSString *__strong *outError);
 
 // Extracts an .ipa into a temporary directory, decrypts Payload/*.app offline,
 // and writes the decrypted IPA to outIpaPath via encore_write_ipa.
@@ -38,4 +40,4 @@ bool encore_fairplay_decrypt_ipa(
     NSData *credential,
     int *outBinaries,
     int *outPages,
-    NSString *__autoreleasing *outError);
+    NSString *__strong *outError);

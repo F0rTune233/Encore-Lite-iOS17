@@ -52,6 +52,11 @@
     <string>com.apple.mobile.installd</string>
     <string>com.apple.lsd.modifydb</string>
   </array>
+  <!-- Letting this app use Wi-Fi and mobile data (allowNetwork in EncoreLite.m, px86 0.5.4). -->
+  <key>com.apple.CommCenter.fine-grained</key>
+  <array>
+    <string>data-allowed-write</string>
+  </array>
   <!-- Installing what was downloaded (Install.m). -->
   <key>com.apple.private.mobileinstall.allowedSPI</key>
   <array>
