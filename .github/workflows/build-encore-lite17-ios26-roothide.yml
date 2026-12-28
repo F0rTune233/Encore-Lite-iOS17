@@ -44,6 +44,14 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           xcrun swiftc --version
 
+      - name: Test SVG transforms and iOS 16 baseline
+        run: |
+          set -euo pipefail
+          for system in 16 17; do
+            xcrun clang -fobjc-arc -framework Foundation -DENCORE_SYSTEM=$system tests/mobile/WriterSymbols.m -o "$RUNNER_TEMP/check-symbols"
+            "$RUNNER_TEMP/check-symbols"
+          done
+
       - name: Restore iOS 17.0 TBDs cache
         id: cache-tbds
         uses: actions/cache/restore@v4

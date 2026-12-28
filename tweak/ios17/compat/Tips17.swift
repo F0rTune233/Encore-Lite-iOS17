@@ -95,11 +95,14 @@ private final class Listeners: @unchecked Sendable {
 extension View {
     nonisolated public func popoverTip(
         _ tip: (any Tip)?,
-        isPresented: Binding<Bool>? = nil,
+        isPresented: Binding<Bool>?,
         attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds),
         arrowEdge: Edge? = nil,
         action: @escaping (Tips.Action) -> Void = { _ in }
     ) -> some View {
-        self
+        // Keep the binding argument mandatory on this overload so this call
+        // resolves to the original iOS 17 API. TipKit manages eligibility and
+        // dismissal on that system, without a custom anchor or binding updates.
+        self.popoverTip(tip, arrowEdge: arrowEdge ?? .top, action: action)
     }
 }

@@ -46,8 +46,11 @@ Apps that require iOS 26 cannot run.
   launchd only tells of new folders, not of what lands in one later. An app whose Info.plist asks for a newer iOS than its program does is
   listed too, as one that needs no patch.
 - **UIKit gives up earlier on icon names it does not list**, before it asks the catalog, so `SymbolNames.m` also answers in `_UIAssetManager`.
-- **Not every fix for iOS 16 belongs here.** `SymbolTransforms.m` must stay out: iOS 17 applies the transform itself, and icons come out moved
-  or blank with it. `OpusAudio.m`, `SceneIdentifier.m`, `DataSourceInvalidation.m`, `WeakReferences.c` and `missing/runtime/ClassNames.cpp`
+- **iOS 17 normally applies SVG transforms itself.** The extended build enables the transform hook only in Pure Writer,
+  for single-group Markdown and plain-text glyphs, without the iOS 16 vertical offset. Other apps use the system renderer.
+  The newer TipKit popover falls back to the iOS 17 presentation API, which manages its own visibility and anchor.
+  Native version overrides leave WebKit's user agent, page scripts and cookie settings alone.
+- **Other iOS 16 fixes are omitted.** `OpusAudio.m`, `SceneIdentifier.m`, `DataSourceInvalidation.m`, `WeakReferences.c` and `missing/runtime/ClassNames.cpp`
   repair what iOS 17.0 does right by itself.
 - **The control app gets permission for the network.** iPhones made for mainland China ask for each app, but may not ask for one that a
   jailbreak installed. `encore-patch network` allows it once, on those iPhones only; `encore-patch network always` does it on any.

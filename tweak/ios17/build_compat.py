@@ -154,7 +154,7 @@ SALVAGED = [
       ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'), ('WebKitProxies', 'WebKit'), ('PassKitLater', 'PassKit'), ('FileTypes', 'UniformTypeIdentifiers'),
       ('ShazamKit', 'ShazamKit'), ('Contacts', 'Contacts'))),
 ]
-CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNames.m', 'mobile/SymbolTransforms.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c',
+CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c',
             'mobile/TaskLocalValues.c', 'mobile/BNNSGraph.c', 'mobile/MetalVersions.m', 'mobile/RetargetMetallib.cpp', 'mobile/HostHitTest.m', 'mobile/SystemGesture.c', 'missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
             'missing/small/ToolPicker.m', 'mobile/AsyncIteratorThunk.s', 'mobile/AsyncIteratorThunkSize.c', 'mobile/AssociatedWitness.c', 'mobile/NewerConstants.m', 'mobile/NewerFunctions.m',
             'mobile/MissingFunctions.c', 'mobile/MissingFunctionThunks.s', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'missing/frameworks/Smaller.c',
@@ -164,7 +164,7 @@ CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNa
 ALWAYS = ['../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', 'mobile/AssociatedWitness.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/HostHitTest.m', 'mobile/ControlTaps.m', 'mobile/SystemGesture.c',
-          'mobile/SymbolNames.m', 'mobile/SymbolTransforms.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
+          'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
           '../tweak/ios17/compat/Period17.c',
           '../tweak/ios17/compat/Encore17.c']
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
@@ -213,7 +213,14 @@ UTF8SPAN_INTERNAL = (
     '18_unsafeBaseAddress', '14_countAndFlags', '9_asciiBit',
     '7_nfcBit', '10_countMask', '10_flagsMask',
 )
+# The theme screen uses the function and its opaque result descriptor. The
+# salvage pass can drop them silently if a newer SDK changes the overloads.
+TIP_POPOVER = ('_$s7SwiftUI4ViewP6TipKitE07popoverD0_11isPresented16attachmentAnchor9arrowEdge6action'
+               'QrAD0D0_pSg_AA7BindingVySbGSgAA017PopoverAttachmentJ0OAA0L0OSgyAD4TipsO6ActionVctF')
+WRITER_REQUIRED = {TIP_POPOVER, TIP_POPOVER + 'QOMQ', '_$s7SwiftUI23_GeometryActionModifierVMn',
+                   '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc'}
 IOS26_EXTRA_WANTED = [
+    *sorted(WRITER_REQUIRED),
     *IOS26_FORCE_LOAD_MARKERS,
     '_swift_getFixedArrayTypeMetadata',
     '_OBJC_CLASS_$_UIGlassEffect', '_OBJC_METACLASS_$_UIGlassEffect',
@@ -239,7 +246,7 @@ if IOS26:
         files = folder('modern/swift/' + mod)
         if files:
             SALVAGED.append(('Encore' + mod + 'Seam26', files, abi, []))
-    for csrc in ('../tweak/ios17/compat/LiquidGlassUIKit26.m', 'modern/uikit/Controls_Glass.m', 'modern/uikit/Controls_Selectors.m'):
+    for csrc in ('mobile/SymbolTransforms.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m', 'modern/uikit/Controls_Glass.m', 'modern/uikit/Controls_Selectors.m'):
         CSOURCES.append(csrc)
         ALWAYS.append(csrc)
 
@@ -556,6 +563,20 @@ def main():
         hidden = [n for n in [*have, *FORCED, *REPLACED.values(), *OWN, *STANDINS] if n not in real]
         for n in hidden: print('HIDDEN', n)
         code = bool(hidden)
+        if IOS26:
+            # Verify the fallback actually calls an overload present on the
+            # target system. An SDK-only overload would fail at presentation.
+            imports = subprocess.check_output(['nm', '-uj', OUT / 'EncoreApps17.dylib'], text=True).splitlines()
+            native_tips = {s for s in imports if 'P6TipKitE07popover' in s}
+            print('Native TipKit fallback:', sorted(native_tips))
+            if not native_tips or native_tips - have17:
+                sys.exit('Missing iOS 17 TipKit fallback')
+            missing = WRITER_REQUIRED - have17 - real
+            print('Pure Writer symbols supplied by the OS:', sorted(WRITER_REQUIRED & have17))
+            if missing:
+                sys.exit('Missing Pure Writer symbols: ' + ', '.join(sorted(missing)))
+            if 'mobile/SymbolTransforms.m' not in use or 'mobile/OSVersion.m' not in use:
+                sys.exit('Missing SVG or native version compatibility code')
     # iOS 18 split these off libswiftDarwin, which iOS 17.0 has whole.
     darwin = REF / 'tbds/libswiftDarwin.dylib.tbd'
     split = set()

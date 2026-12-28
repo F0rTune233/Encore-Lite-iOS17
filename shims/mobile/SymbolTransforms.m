@@ -8,7 +8,10 @@
 #include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
+#ifndef ENCORE_SYMBOL_TEST
 #include "../common/ElleKit.h"
+#endif
+
 static void EncoreBakePath(NSString *d, const double m[6], NSMutableString *out) {
     const char *p = d.UTF8String;
     char command = 0;
@@ -36,7 +39,11 @@ static void EncoreBakePath(NSString *d, const double m[6], NSMutableString *out)
             else if (slot == 5) v = a * v + e;
             else if (slot == 6) v = scaleY * v + f;
         } else v = (index % 2 == 0) ? a * v + e : scaleY * v + f;
+#if ENCORE_SYSTEM >= 17
+        [out appendFormat:@" %.9g", v];
+#else
         [out appendFormat:@" %.5g", v];
+#endif
         index++;
     }
 }
@@ -45,7 +52,17 @@ static void EncoreBakePath(NSString *d, const double m[6], NSMutableString *out)
 static NSData *EncoreBakedSymbol(NSData *data) {
     if (data.length < 64 || data.length > (1 << 20)) return nil;
     NSString *svg = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-    if (![svg containsString:@"-sfsymbols-"] && ![svg containsString:@"<g id=\"s\""]) return nil;
+#if ENCORE_SYSTEM >= 17
+    // Only the compact, single-group glyphs in Pure Writer. Leave general
+    // SVGs (including siblings, nested groups and relative paths) to CoreSVG.
+    if (![svg containsString:@"<g id=\"s\""]) return nil;
+    NSString *shape = @"\\A\\s*(?:<\\?xml[^>]*>\\s*)?<svg version=\"1\\.1\" viewBox=\"0 0 [0-9.]+ [0-9.]+\">"
+                      @"<g id=\"s\" transform=\"matrix\\([0-9. -]+\\)\">"
+                      @"(?:<path d=\"M[MLCZ0-9., -]+\"/>)+</g></svg>\\s*\\z";
+    if ([svg rangeOfString:shape options:NSRegularExpressionSearch].location == NSNotFound) return nil;
+#else
+    if (![svg containsString:@"-sfsymbols-"]) return nil;
+#endif
     NSRegularExpression *group = [NSRegularExpression regularExpressionWithPattern:
         @"(<g id=\"s\")\\s+transform=\"matrix\\(([^)\"]+)\\)\"" options:0 error:NULL];
     NSTextCheckingResult *match = [group firstMatchInString:svg options:0 range:NSMakeRange(0, svg.length)];
@@ -55,6 +72,12 @@ static NSData *EncoreBakedSymbol(NSData *data) {
     scanner.charactersToBeSkipped = [NSCharacterSet characterSetWithCharactersInString:@" ,"];
     for (int i = 0; i < 6; i++) if (![scanner scanDouble:&m[i]]) return nil;
     if (m[1] != 0 || m[2] != 0) return nil;       // only scale and translation
+#if ENCORE_SYSTEM >= 17
+    // The matrix already maps the paths onto the entire viewBox. Adding
+    // the iOS 16 baseline adjustment here clips the bottom of these glyphs.
+    if (!scanner.isAtEnd || m[0] <= 0 || m[3] <= 0) return nil;
+    for (int i = 0; i < 6; ++i) if (!isfinite(m[i])) return nil;
+#else
     // CoreUI then places the paths higher than their own canvas would; 0.09 of its height brings them level with a
     // system symbol (measured at 30 pt, regular and bold; below about 20 pt iOS 16 uses the stored bitmaps).
     NSRange box = [svg rangeOfString:@"viewBox=\"0 0 "];
@@ -63,6 +86,7 @@ static NSData *EncoreBakedSymbol(NSData *data) {
     double width = 0, height = 0;
     if (![sizes scanDouble:&width] || ![sizes scanDouble:&height]) return nil;
     m[5] += 0.09 * height;
+#endif
     NSMutableString *result = [svg mutableCopy];
     NSRegularExpression *paths = [NSRegularExpression regularExpressionWithPattern:@"\\sd=\"([^\"]*)\"" options:0 error:NULL];
     for (NSTextCheckingResult *path in [[paths matchesInString:svg options:0 range:NSMakeRange(0, svg.length)] reverseObjectEnumerator]) {
@@ -75,6 +99,7 @@ static NSData *EncoreBakedSymbol(NSData *data) {
     return [result dataUsingEncoding:NSUTF8StringEncoding];
 }
 
+#ifndef ENCORE_SYMBOL_TEST
 static CFTypeRef (*EncoreSVGDocument)(CFDataRef, CFDictionaryRef);
 
 static CFTypeRef EncoreSymbolDocument(CFDataRef data, CFDictionaryRef options) {
@@ -85,8 +110,12 @@ static CFTypeRef EncoreSymbolDocument(CFDataRef data, CFDictionaryRef options) {
 }
 
 __attribute__((constructor)) static void EncoreInstallSymbolTransforms(void) {
+#if ENCORE_SYSTEM >= 17
+    if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.drakeet.writer"]) return;
+#endif
     void *svg = dlopen("/System/Library/PrivateFrameworks/CoreSVG.framework/CoreSVG", RTLD_LAZY);
     void *target = svg ? dlsym(svg, "CGSVGDocumentCreateFromData") : NULL;
     EncoreHookFunction hook = encoreHookFunction();
     if (target && hook) hook(target, (void *)EncoreSymbolDocument, (void **)&EncoreSVGDocument);
 }
+#endif
