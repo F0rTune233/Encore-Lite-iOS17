@@ -61,6 +61,20 @@ jobs:
             tests/mobile/CheckSymbolTransition.swift "$RUNNER_TEMP/transition.o" -o "$RUNNER_TEMP/test-transition"
           "$RUNNER_TEMP/test-transition"
 
+      - name: Test local storage checks and toolbar surfaces
+        run: |
+          set -euo pipefail
+          src=tweak/ios17/compat
+          xcrun swiftc -parse-as-library "$src/LocalChecks17.swift" "$src/GlassSurface17.swift" \
+            tests/mobile/CheckLocal17.swift -o "$RUNNER_TEMP/check-local"
+          "$RUNNER_TEMP/check-local"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolbar-samples
+          path: glass-*.png
+          if-no-files-found: error
+
       - name: Restore iOS 17.0 TBDs cache
         id: cache-tbds
         uses: actions/cache/restore@v4
@@ -121,10 +135,20 @@ jobs:
         timeout-minutes: 20
         run: python3 -u tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
 
+      - name: Upload standalone compatibility library
+        if: contains(github.event.head_commit.message, '[compat-only]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: encore-ios17-compat
+          path: build/ios17/ref/17.0/compat/EncoreApps17.dylib
+          if-no-files-found: error
+
       - name: Package Dopamine-RootHide .deb (iphoneos-arm64e, iOS 26 Extended)
+        if: "!contains(github.event.head_commit.message, '[compat-only]')"
         run: python3 tweak/ios17/package.py --roothide --release --ios26 17.0
 
       - name: Inspect built .deb package
+        if: "!contains(github.event.head_commit.message, '[compat-only]')"
         run: |
           set -euo pipefail
           DEB=$(ls build/ios17/*.deb | head -n 1)
@@ -133,6 +157,7 @@ jobs:
           ar t "$DEB"
 
       - name: Upload RootHide .deb artifact
+        if: "!contains(github.event.head_commit.message, '[compat-only]')"
         uses: actions/upload-artifact@v4
         with:
           name: encore-lite17-ios26-roothide-deb

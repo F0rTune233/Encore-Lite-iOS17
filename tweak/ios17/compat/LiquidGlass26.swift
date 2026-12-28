@@ -1,11 +1,10 @@
-// Graceful iOS 26 Liquid Glass fallbacks for iOS 17.0 (module-abi-name: SwiftUI).
-// Real glass refraction requires iOS 26 backboardd (CASDFLayer), so these types and
-// modifiers satisfy iOS 26 SwiftUI linkage and degrade cleanly to standard iOS 17 views
-// and bordered button styles without crashing or breaking layout.
+// iOS 26 SwiftUI compatibility on iOS 17. The surface is drawn behind
+// its content, preserving the specified shape, intrinsic size and hit area.
 import SwiftUI
 
 public struct Glass: Equatable, Sendable {
-    private var kind: UInt8
+    fileprivate var kind: UInt8
+    fileprivate var color: Color? = nil
     private var interactiveFlag: Bool
 
     private init(_ kind: UInt8, interactive: Bool = false) {
@@ -17,7 +16,11 @@ public struct Glass: Equatable, Sendable {
     public static var clear: Glass { Glass(1) }
     public static var identity: Glass { Glass(2) }
 
-    public func tint(_ color: Color?) -> Glass { self }
+    public func tint(_ color: Color?) -> Glass {
+        var copy = self
+        copy.color = color
+        return copy
+    }
     public func interactive(_ isEnabled: Bool = true) -> Glass {
         var copy = self
         copy.interactiveFlag = isEnabled
@@ -57,6 +60,8 @@ public struct GlassButtonStyle: PrimitiveButtonStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> some View {
         Button(configuration).buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .background { EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil) }
     }
 }
 
@@ -64,6 +69,8 @@ public struct GlassProminentButtonStyle: PrimitiveButtonStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> some View {
         Button(configuration).buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .overlay { Capsule().strokeBorder(.white.opacity(0.32), lineWidth: 1).allowsHitTesting(false) }
     }
 }
 
@@ -96,10 +103,18 @@ public struct ScrollEdgeEffectStyle: Hashable, Sendable {
 
 extension View {
     nonisolated public func glassEffect(_ glass: Glass = .regular, in shape: some Shape = Capsule()) -> some View {
-        self
+        self.background {
+            if glass.kind != 2 {
+                EncoreGlassSurface(shape: shape, clear: glass.kind == 1, tint: glass.color)
+            }
+        }
     }
     nonisolated public func glassEffect(_ glass: Glass = .regular, in shape: some Shape = Capsule(), isEnabled: Bool) -> some View {
-        self
+        self.background {
+            if isEnabled && glass.kind != 2 {
+                EncoreGlassSurface(shape: shape, clear: glass.kind == 1, tint: glass.color)
+            }
+        }
     }
     nonisolated public func glassEffectID(_ id: (some Hashable & Sendable)?, in namespace: Namespace.ID) -> some View {
         self
@@ -182,7 +197,7 @@ public struct ToolbarSpacer: ToolbarContent {
 
     public var body: some ToolbarContent {
         ToolbarItem(placement: placement) {
-            EmptyView()
+            EncoreToolbarGap(fixed: sizing == .fixed)
         }
     }
 }

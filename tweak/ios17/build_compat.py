@@ -238,7 +238,13 @@ SUBTITLE = '_$s7SwiftUI4ViewPAAE18navigationSubtitleyQrAA4TextVF'
 REQUIRED_UI = {SUBTITLE, SUBTITLE + 'QOMQ', TIP_POPOVER, TIP_POPOVER + 'QOMQ', '_$s7SwiftUI23_GeometryActionModifierVMn',
                    '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc'}
 TIP_CONTROLLER_17 = '_$s6TipKit0A23UIPopoverViewControllerC_10sourceItem13actionHandlerACx_So0c12Presentatione6SourceG0_pyAA4TipsO6ActionVctcAA0A0RzlufC'
+GLASS_EFFECT = '_$s7SwiftUI4ViewPAAE11glassEffect_2inQrAA5GlassV_qd__tAA5ShapeRd__lF'
 REQUIRED_UI.update({
+    GLASS_EFFECT, GLASS_EFFECT + 'QOMQ',
+    '_$s7SwiftUI13ToolbarSpacerV_9placementAcA0D6SizingV_AA0C13ItemPlacementVtcfC',
+    '_$s7SwiftUI12SpacerSizingV5fixedACvgZ', '_$s7SwiftUI5GlassV7regularACvgZ',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV5glassAEyFZ',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ',
     '_$s6TipKit0A0PAAE16resetEligibilityyyYaF',
     '_$s6TipKit0A0PAAE16resetEligibilityyyYaFTu',
     '_$s6TipKit0A23UIPopoverViewControllerC_10sourceItem13actionHandlerAcA0A0_p_So0c12Presentatione6SourceG0_pyAA4TipsO6ActionVctcfC',
@@ -281,7 +287,10 @@ if IOS26:
          ['-import-objc-header', str(HERE / 'compat/SymbolTransition26.h')]),
     ])
     CSOURCES.append('../tweak/ios17/compat/SymbolTransition26.m')
-    SALVAGED.append(('EncoreGlass26', ['../tweak/ios17/compat/LiquidGlass26.swift'], 'SwiftUI', []))
+    MODULES.append(('EncoreLocalChecks17', ['../tweak/ios17/compat/LocalChecks17.swift',
+                                             '../tweak/ios17/compat/CheckPanel17.swift'], None, []))
+    SALVAGED.append(('EncoreGlass26', ['../tweak/ios17/compat/LiquidGlass26.swift',
+                                      '../tweak/ios17/compat/GlassSurface17.swift'], 'SwiftUI', []))
     SALVAGED.append(('EncoreUIKit26', ['../tweak/ios17/compat/UIKit26.swift', 'modern/swift/UIKit/Gaps_Layout.swift'], 'UIKit', []))
     for mod in IOS26_STANDALONE_MODULES:
         files = folder('modern/swift/' + mod)
@@ -291,7 +300,8 @@ if IOS26:
         files = folder('modern/swift/' + mod)
         if files:
             SALVAGED.append(('Encore' + mod + 'Seam26', files, abi, []))
-    for csrc in ('mobile/SymbolTransforms.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m', 'modern/uikit/Controls_Glass.m', 'modern/uikit/Controls_Selectors.m'):
+    for csrc in ('../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/CheckWindow17.m',
+                 'mobile/SymbolTransforms.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m', 'modern/uikit/Controls_Glass.m', 'modern/uikit/Controls_Selectors.m'):
         CSOURCES.append(csrc)
         ALWAYS.append(csrc)
 
@@ -439,7 +449,9 @@ def main():
             jobs.append(pool.submit(ios26_runtime, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m'):
+        if name in ('EncoreLocalChecks17', '../tweak/ios17/compat/CheckWindow17.m',
+                    '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
+                    'modern/uikit/Controls_Glass.m', 'EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m'):
             sys.exit(name + ' compilation failed\n' + error[-4000:])
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
         objects.pop(name, None)
@@ -491,8 +503,8 @@ def main():
             try: _, log = salvage(texts, name, abi, system | defined, system_types | type_names(defined), compile_)
             except SystemExit as e: print('NOT SALVAGED', name, str(e)[-1500:]); return name, None, set(), 0, 0
             (work / 'log').write_text('\n'.join(log) + '\n'); (work / 'key').write_text(key)
-        if name == 'EncoreUIKit26':
-            print('UIKit overlay omissions:', (work / 'log').read_text()[:2500])
+        if name in ('EncoreUIKit26', 'EncoreGlass26'):
+            print(name, 'overlay omissions:', (work / 'log').read_text()[:2500])
         new = set(defined_names(out))
         return name, out, new, len((new & sdk) - have17 - defined), len((work / 'log').read_text().splitlines())
 
@@ -610,6 +622,8 @@ def main():
     link = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-emit-library', '-o', OUT / 'EncoreApps17.dylib', *[objects[n] for n in sorted(use)],
             '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
             '-Xlinker', '-dead_strip', '-Xlinker', '-dead_strip_dylibs', '-lc++', '-licucore', *(f for n in frameworks for f in ('-Xlinker', '-weak_framework', '-Xlinker', n))]
+    if IOS26:
+        link.extend(['-lsqlite3', '-framework', 'OSLog'])
     _, code, error = run('link', link)
     print('linked' if not code else 'LINK FAILED\n' + error[-6000:], len(have), 'names from', len(use), 'sources')
     if not code:            # a hidden one is not exported although it is asked for, and an app would get NULL

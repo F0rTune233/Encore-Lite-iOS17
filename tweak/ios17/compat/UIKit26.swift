@@ -130,12 +130,15 @@ extension UITextView {
         }
         set {
             guard let first = newValue.first, first.location != NSNotFound else {
-                selectedTextRange = nil
+                if selectedTextRange != nil { selectedTextRange = nil }
                 return
             }
             let count = textStorage.length
             let start = min(max(0, first.location), count)
-            selectedRange = NSRange(location: start, length: min(max(0, first.length), count - start))
+            let next = NSRange(location: start, length: min(max(0, first.length), count - start))
+            // A redundant assignment can re-enter the editor's selection delegate
+            // while it is handing off to a different document.
+            if selectedRange != next { selectedRange = next }
         }
     }
 }

@@ -99,17 +99,12 @@ __attribute__((visibility("default")))
 
 // ---- UIVisualEffectView graceful fallback for UIGlassEffect / UIGlassContainerEffect ------------
 
+extern id encoreGlassBlur(BOOL clear);
+extern void encoreUpdateGlassRim(id host, BOOL enabled, id color);
+
 static id encoreSanitizeEffect(id effect) {
-    if (!effect) return nil;
-    if ([effect isKindOfClass:[UIGlassEffect class]]) {
-        UIGlassEffect *glass = (UIGlassEffect *)effect;
-        Class blurClass = objc_getClass("UIBlurEffect");
-        // UIBlurEffectStyleSystemUltraThinMaterial = 6, UIBlurEffectStyleSystemMaterial = 8
-        NSInteger blurStyle = glass.style == 1 ? 6 : 8;
-        if (blurClass) {
-            return ((id (*)(Class, SEL, NSInteger))objc_msgSend)(blurClass, sel_registerName("effectWithStyle:"), blurStyle);
-        }
-        return nil;
+    if ([effect isKindOfClass:UIGlassEffect.class]) {
+        return encoreGlassBlur(((UIGlassEffect *)effect).style == 1);
     }
     if ([effect isKindOfClass:[UIGlassContainerEffect class]]) {
         return nil;
@@ -119,12 +114,17 @@ static id encoreSanitizeEffect(id effect) {
 
 static id (*origVisualInit)(id, SEL, id);
 static id encoreVisualInit(id self, SEL _cmd, id effect) {
-    return origVisualInit(self, _cmd, encoreSanitizeEffect(effect));
+    id host = origVisualInit(self, _cmd, encoreSanitizeEffect(effect));
+    if ([effect isKindOfClass:UIGlassEffect.class])
+        encoreUpdateGlassRim(host, YES, ((UIGlassEffect *)effect).tintColor);
+    return host;
 }
 
 static void (*origVisualSetEffect)(id, SEL, id);
 static void encoreVisualSetEffect(id self, SEL _cmd, id effect) {
     origVisualSetEffect(self, _cmd, encoreSanitizeEffect(effect));
+    BOOL enabled = [effect isKindOfClass:UIGlassEffect.class];
+    encoreUpdateGlassRim(self, enabled, enabled ? ((UIGlassEffect *)effect).tintColor : nil);
 }
 
 static void addBoolProp(Class cls, const char *getterName, const char *setterName) {

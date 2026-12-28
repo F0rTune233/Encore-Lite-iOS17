@@ -31,8 +31,20 @@ static void encoreCapsuleConfiguration(void *result, const char *overlaySymbol) 
     void *wrapper = *(void **)result;
     if (!wrapper) return;
     id impl = (__bridge id)*(void **)((char *)wrapper + 16);
-    if ([impl isKindOfClass:[UIButtonConfiguration class]])
-        ((UIButtonConfiguration *)impl).cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    if (![impl isKindOfClass:[UIButtonConfiguration class]]) return;
+    UIButtonConfiguration *config = impl;
+    config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+#if ENCORE_SYSTEM >= 17 && defined(ENCORE_IOS26)
+    UIBackgroundConfiguration *background = config.background;
+    background.strokeWidth = 1;
+    background.strokeColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+        BOOL high = traits.accessibilityContrast == UIAccessibilityContrastHigh;
+        return [(dark ? UIColor.whiteColor : UIColor.blackColor)
+                colorWithAlphaComponent:high ? 0.55 : (dark ? 0.32 : 0.16)];
+    }];
+    config.background = background;
+#endif
 }
 
 #define ENCORE_GLASS_FACTORY(function, mangledName, overlaySymbol)                                              \
