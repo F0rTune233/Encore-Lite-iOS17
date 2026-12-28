@@ -50,6 +50,46 @@ public struct Span<Element: ~Copyable>: ~Escapable, Copyable, BitwiseCopyable {
 extension Span: @unchecked Sendable where Element: Sendable & ~Copyable {}
 
 extension Span where Element: ~Copyable {
+  /// The number of elements in the span.
+  @_alwaysEmitIntoClient
+  public var count: Int { _count }
+
+  /// A Boolean value indicating whether the span is empty.
+  @_alwaysEmitIntoClient
+  @_transparent
+  public var isEmpty: Bool { _count == 0 }
+
+  /// The representation for an index in `Span`.
+  public typealias Index = Int
+
+  /// The indices that are valid for subscripting the span, in ascending order.
+  @_alwaysEmitIntoClient
+  public var indices: Range<Index> { 0..<count }
+
+  /// Constructs a new span over the items within the supplied range of indices.
+  @_alwaysEmitIntoClient
+  @lifetime(copy self)
+  public func extracting(_ bounds: Range<Index>) -> Self {
+    _precondition(
+      UInt(bitPattern: bounds.lowerBound) <= UInt(bitPattern: _count) &&
+      UInt(bitPattern: bounds.upperBound) <= UInt(bitPattern: _count),
+      "Index range out of bounds"
+    )
+    return unsafe extracting(unchecked: bounds)
+  }
+
+  /// Constructs a new span over the supplied range without validating it.
+  @unsafe
+  @_alwaysEmitIntoClient
+  @lifetime(copy self)
+  public func extracting(unchecked bounds: Range<Index>) -> Self {
+    let delta = bounds.lowerBound &* MemoryLayout<Element>.stride
+    let newStart = unsafe _pointer?.advanced(by: delta)
+    let newSpan = unsafe Span(_unchecked: newStart, count: bounds.count)
+    // As a trivial value, 'newStart' does not formally depend on the lifetime of 'self'.
+    return unsafe _overrideLifetime(newSpan, copying: self)
+  }
+
   /// Unsafely create a `Span` over initialized memory.
   @_alwaysEmitIntoClient
   @lifetime(borrow buffer)
