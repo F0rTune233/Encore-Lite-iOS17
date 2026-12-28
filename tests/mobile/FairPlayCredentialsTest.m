@@ -18,7 +18,8 @@ static void check(BOOL ok, NSString *what) {
 
 static NSData *bytes(const char *sixteen) { return [NSData dataWithBytes:sixteen length:16]; }
 
-int main(void) @autoreleasepool {
+int main(void) {
+    @autoreleasepool {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *folder = ELFairPlayFolderPath();
     [fm removeItemAtPath:folder error:nil];
@@ -99,7 +100,8 @@ int main(void) @autoreleasepool {
     check(ELFaiPlayReadCredentialList().count == 0, @"damaged list reads as zero");
     check(ELFaiPlayCredentials().count == 0, @"damaged list hides the legacy credential");
 
-    [fm removeItemAtPath:folder error:nil];
-    printf("%d failure%s\n", failures, failures == 1 ? "" : "s");
-    return failures ? 1 : 0;
+        [fm removeItemAtPath:folder error:nil];
+        printf("%d failure%s\n", failures, failures == 1 ? "" : "s");
+        return failures ? 1 : 0;
+    }
 }
