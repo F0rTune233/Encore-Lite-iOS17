@@ -99,6 +99,13 @@ DEDUPED = {
 }
 # iOS 17.0 makes a picture of a resource itself, whose name and bundle are its own business. Pattern -> replacement; each has to be found.
 EDITS = {
+    # Share layout geometry with the modern UIKit overlay. The SDK also
+    # declares this nested type, so disambiguate ours in extensions.
+    'modern/swift/UIKit/Gaps_Layout.swift': [
+        (r'import Foundation', 'import Foundation\nimport UIKit'),
+        (r'UIView\.LayoutRegion', 'UIView.EncoreUIKit26::LayoutRegion'),
+        (r'controlsKey\(\)', 'UnsafeRawPointer(UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1))'),
+    ],
     'missing/uikit/UIKitSwift.swift': [(r'(?s)// MARK: - UIPresentationController\.traitOverrides.*?(?=\n// MARK:)', '')],
     # `tag` and `task` of the SDK are inlined and make these very types. Only a branch for a newer iOS shows one: others need the name.
     'subviews/MobileModifiers.swift': [(r'content\.tag\(tag\)', 'content'), (r'content\.task\([^\n]*, action\)', 'content')],
@@ -222,6 +229,12 @@ REQUIRED_UI = {SUBTITLE, SUBTITLE + 'QOMQ', TIP_POPOVER, TIP_POPOVER + 'QOMQ', '
                    '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc'}
 IOS26_EXTRA_WANTED = [
     *sorted(REQUIRED_UI),
+    '_$s7Symbols19SymbolEffectOptionsV6repeatyA2C14RepeatBehaviorVFZ',
+    '_$sSo10UITextViewC5UIKitE14selectedRangesSaySo8_NSRangeVGvg',
+    '_$sSo10UITextViewC5UIKitE14selectedRangesSaySo8_NSRangeVGvs',
+    '_$sSo6UIViewC5UIKitE10edgeInsets3forSo06UIEdgeD0VAbCE12LayoutRegionV_tF',
+    '_$sSo6UIViewC5UIKitE12LayoutRegionVMa',
+    '_$sSo6UIViewC5UIKitE12LayoutRegionV3bar6onEdge6extentAESo06UIRectG0V_12CoreGraphics7CGFloatVtFZ',
     *IOS26_FORCE_LOAD_MARKERS,
     '_swift_getFixedArrayTypeMetadata',
     '_OBJC_CLASS_$_UIGlassEffect', '_OBJC_METACLASS_$_UIGlassEffect',
@@ -238,7 +251,7 @@ IOS26_EXTRA_WANTED = [
 
 if IOS26:
     SALVAGED.append(('EncoreGlass26', ['../tweak/ios17/compat/LiquidGlass26.swift'], 'SwiftUI', []))
-    SALVAGED.append(('EncoreUIKit26', ['../tweak/ios17/compat/UIKit26.swift'], 'UIKit', []))
+    SALVAGED.append(('EncoreUIKit26', ['../tweak/ios17/compat/UIKit26.swift', 'modern/swift/UIKit/Gaps_Layout.swift'], 'UIKit', []))
     for mod in IOS26_STANDALONE_MODULES:
         files = folder('modern/swift/' + mod)
         if files:

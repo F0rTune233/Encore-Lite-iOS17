@@ -119,3 +119,23 @@ extension UIView {
         }
     }
 }
+
+// Older text views expose a single UTF-16 selection. Avoid applying stale
+// ranges past the end of the document after an edit.
+extension UITextView {
+    public var selectedRanges: [NSRange] {
+        get {
+            let current = selectedRange
+            return current.location == NSNotFound ? [] : [current]
+        }
+        set {
+            guard let first = newValue.first, first.location != NSNotFound else {
+                selectedTextRange = nil
+                return
+            }
+            let count = textStorage.length
+            let start = min(max(0, first.location), count)
+            selectedRange = NSRange(location: start, length: min(max(0, first.length), count - start))
+        }
+    }
+}

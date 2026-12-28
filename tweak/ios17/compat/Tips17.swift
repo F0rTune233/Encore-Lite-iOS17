@@ -92,6 +92,13 @@ private final class Listeners: @unchecked Sendable {
     func tell() { for listener in lock.withLock({ Array(all.values) }) { DispatchQueue.main.async(execute: listener) } }
 }
 
+// Only the generic popoverTip<T: Tip> exists on 17.0. Open the existential
+// before calling it, then erase the result so T cannot escape the helper.
+private func nativePopover<V: View, T: Tip>(_ view: V, _ tip: T, edge: Edge,
+                                           action: @escaping (Tips.Action) -> Void) -> AnyView {
+    AnyView(view.popoverTip(tip, arrowEdge: edge, action: action))
+}
+
 extension View {
     nonisolated public func popoverTip(
         _ tip: (any Tip)?,
@@ -100,9 +107,12 @@ extension View {
         arrowEdge: Edge? = nil,
         action: @escaping (Tips.Action) -> Void = { _ in }
     ) -> some View {
-        // Keep the binding argument mandatory on this overload so this call
-        // resolves to the original iOS 17 API. TipKit manages eligibility and
-        // dismissal on that system, without a custom anchor or binding updates.
-        self.popoverTip(tip, arrowEdge: arrowEdge ?? .top, action: action)
+        // Keep the underlying view's identity stable when a tip becomes nil.
+        // iOS 17 handles eligibility and dismissal, with a bounds anchor.
+        self.background {
+            if let tip {
+                nativePopover(Color.clear.allowsHitTesting(false), tip, edge: arrowEdge ?? .top, action: action)
+            }
+        }
     }
 }
