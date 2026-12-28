@@ -1,7 +1,9 @@
-// clang -fobjc-arc -Wall -Werror -framework Foundation tweak/tests/StoreVersion.m -o /tmp/version && /tmp/version
+// clang -fobjc-arc -Wall -Werror -DENCORE_SYSTEM=17 -DENCORE_IOS26 -framework Foundation -lsqlite3 tweak/tests/StoreVersion.m -o /tmp/version && /tmp/version
 // What Apple is asked for. On a Mac none of the switches' files exist: compatibility is on and decrypt.day off.
+// CI passes -DENCORE_FAIRPLAY_FOLDER='"/tmp/..."' so the credential list is a temporary one.
 #import "../installer/EncoreInstaller.m"
 #include <assert.h>
+#include <sqlite3.h>
 #import "../../shims/common/SystemVersion.h"
 
 static NSDictionary *asked(NSString *url, NSDictionary *body, NSPropertyListFormat format) {
@@ -12,6 +14,20 @@ static NSDictionary *asked(NSString *url, NSDictionary *body, NSPropertyListForm
     assert(actual == format);
     if (result != request) assert([result valueForHTTPHeaderField:@"Content-Length"].integerValue == (NSInteger)result.HTTPBody.length);
     return parsed;
+}
+
+static int rows(sqlite3 *db, const char *sql) {
+    sqlite3_stmt *statement = NULL;
+    assert(sqlite3_prepare_v2(db, sql, -1, &statement, NULL) == SQLITE_OK);
+    assert(sqlite3_step(statement) == SQLITE_ROW);
+    int count = sqlite3_column_int(statement, 0);
+    sqlite3_finalize(statement);
+    return count;
+}
+static sqlite3 *database(NSString *path, const char *sql) {
+    sqlite3 *db = NULL;
+    assert(sqlite3_open(path.UTF8String, &db) == SQLITE_OK && sqlite3_exec(db, sql, NULL, NULL, NULL) == SQLITE_OK);
+    return db;
 }
 
 int main(void) {
@@ -26,6 +42,57 @@ int main(void) {
         }
         assert(ELAppleIdentifier(@"com.apple.AppStoreConnect") && ELAppleIdentifier(@"COM.Apple.x") && !ELAppleIdentifier(@"com.apples.reader") && !ELAppleIdentifier(@1));
         assert(ELVersionNumber(@"16.4") > ELVersionNumber(@"16.3.1") && ELVersionNumber(@"16.3.2") > ELVersionNumber(@"16.3.1") && !ELVersionNumber(@"16.bad"));
+
+        // The extended build tells the App Store iOS 27.2 only while a FairPlay credential is saved, so it can offer
+        // apps for iOS 26 that encore-patch decrypts and patches itself. Removing the last credential goes back to 18.7.
+        NSData *credential = [@"0123456789abcdef" dataUsingEncoding:NSUTF8StringEncoding];
+        NSArray *entries = @[@{@"id": NSUUID.UUID.UUIDString, @"label": @"Test", @"appleID": @"user@example.com",
+                               @"credential": credential, @"created": NSDate.date}];
+        NSString *error = nil;
+        assert(ELFaiPlayWriteCredentialList(entries, &error));
+        assert([storeVersion() isEqual:@"27.2"] && [storeBuild() isEqual:@"24B156"] && [pageVersion() isEqual:@"27.2"]);
+        for (NSNumber *format in @[@(NSPropertyListXMLFormat_v1_0), @(NSPropertyListBinaryFormat_v1_0)]) {
+            NSDictionary *sent = asked(buy, body, format.unsignedIntegerValue);
+            assert([sent[@"osVersion"] isEqual:@"27.2"] && [sent[@"mtOsVersion"] isEqual:@"27.2"] && [sent[@"osBuildNumber"] isEqual:@"24B156"]);
+        }
+
+        // appstored's saved update list is forgotten when the version it is told changes, so updates for iOS 18 do not
+        // stay on offer after credentials raise the version to 27.2, nor those for 26 after the last credential is gone.
+        NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"encore-update-list-%d", getpid()]];
+        NSString *persistence = [folder stringByAppendingPathComponent:@"Persistence"], *store = [persistence stringByAppendingPathComponent:@"storeSystem.db"];
+        NSFileManager *files = NSFileManager.defaultManager;
+        [files removeItemAtPath:folder error:nil];
+        assert([files createDirectoryAtPath:persistence withIntermediateDirectories:YES attributes:nil error:nil]);
+        sqlite3 *db = database(store, "PRAGMA journal_mode=WAL;"
+            "CREATE TABLE app_updates (bundle_id TEXT, update_state INTEGER);"
+            "CREATE TABLE mapi_app_update (bundle_id TEXT, update_state INTEGER);"
+            "INSERT INTO app_updates VALUES ('waiting', 0), ('also waiting', 0), ('installed', 1), ('installing', 2);"
+            "INSERT INTO mapi_app_update VALUES ('newer kind', 0), ('installed', 1)");
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSString *const key = @"EncoreLiteListVersion";
+        [defaults removeObjectForKey:key];
+        forgetOldUpdates();                              // the version is now 27.2
+        assert(rows(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0 && rows(db, "SELECT count(*) FROM app_updates") == 2);
+        assert(rows(db, "SELECT count(*) FROM mapi_app_update") == 1 && [[defaults stringForKey:key] isEqual:@"27.2"]);
+        // The same version again: a new list is only added to, not forgotten.
+        assert(sqlite3_exec(db, "INSERT INTO app_updates VALUES ('waiting', 0), ('also waiting', 0)", NULL, NULL, NULL) == SQLITE_OK);
+        forgetOldUpdates();
+        assert(rows(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 2);
+        // A list saved while the store was told 18.7 is forgotten the next time the version is asked for.
+        [defaults setObject:@"18.7" forKey:key];
+        forgetOldUpdates();
+        assert(rows(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0 && [[defaults stringForKey:key] isEqual:@"27.2"]);
+        // Removing the last credential brings 18.7 back, and waiting 26 updates go with it.
+        assert(sqlite3_exec(db, "INSERT INTO app_updates VALUES ('waiting', 0), ('also waiting', 0)", NULL, NULL, NULL) == SQLITE_OK);
+        assert(ELFaiPlayWriteCredentialList(@[], &error) && [storeVersion() isEqual:@"18.7"]);
+        forgetOldUpdates();
+        assert(rows(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0 && [[defaults stringForKey:key] isEqual:@"18.7"]);
+        sqlite3_close(db); [files removeItemAtPath:folder error:nil]; [defaults removeObjectForKey:key];
+
+        assert(ELFaiPlayWriteCredentialList(@[], &error));
+        assert([storeVersion() isEqual:@"18.7"] && [storeBuild() isEqual:@"22H20"] && [pageVersion() isEqual:@"18.7"]);
+        assert(ELFaiPlayWriteCredentialList(@[], &error) && !ELFaiPlayHasCredentials());
+        [[NSFileManager defaultManager] removeItemAtPath:ELFaiPlayFolderPath() error:nil];
         puts("Store version passed");
     }
 }

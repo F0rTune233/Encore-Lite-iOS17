@@ -87,6 +87,23 @@ jobs:
       - name: Test iOS 26 framework backports
         run: python3 tests/mobile/FrameworkBackports26.py
 
+      - name: Test FairPlay credential list and Apple ID order
+        run: |
+          set -euo pipefail
+          xcrun clang -fobjc-arc -Wall -Werror -framework Foundation \
+            -DENCORE_FAIRPLAY_FOLDER="\"$RUNNER_TEMP/encore-fairplay-credentials\"" \
+            tests/mobile/FairPlayCredentialsTest.m -o "$RUNNER_TEMP/FairPlayCredentialsTest"
+          "$RUNNER_TEMP/FairPlayCredentialsTest"
+
+      - name: Test App Store version and update list handling
+        run: |
+          set -euo pipefail
+          xcrun clang -fobjc-arc -Wall -Werror -framework Foundation -lsqlite3 \
+            -DENCORE_SYSTEM=17 -DENCORE_IOS26 \
+            -DENCORE_FAIRPLAY_FOLDER="\"$RUNNER_TEMP/encore-fairplay-storeversion\"" \
+            tweak/tests/StoreVersion.m -o "$RUNNER_TEMP/StoreVersion"
+          "$RUNNER_TEMP/StoreVersion"
+
       - uses: actions/upload-artifact@v4
         with:
           name: toolbar-samples
@@ -152,6 +169,18 @@ jobs:
       - name: Build EncoreApps17.dylib (17.0 + iOS 26 & Liquid Glass)
         timeout-minutes: 20
         run: python3 -u tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
+
+      - name: Verify Swift 6.2 conformance exports
+        run: |
+          set -euo pipefail
+          lib=build/ios17/ref/17.0/compat/EncoreApps17.dylib
+          grep -Fx '_$sScs12ContinuationVyxq__GSQsMc' build/ios17/ref/17.0/compat/exports
+          grep -Fx '_$ss18EnumeratedSequenceVyxGSlsSlRzrlMc' build/ios17/ref/17.0/compat/exports
+          grep -Fx '_encore_install_text_attachment' build/ios17/ref/17.0/compat/exports
+          nm -gjU "$lib" > "$RUNNER_TEMP/encore-exports"
+          grep -Fx '_$sScs12ContinuationVyxq__GSQsMc' "$RUNNER_TEMP/encore-exports"
+          grep -Fx '_$ss18EnumeratedSequenceVyxGSlsSlRzrlMc' "$RUNNER_TEMP/encore-exports"
+          grep -Fx '_encore_install_text_attachment' "$RUNNER_TEMP/encore-exports"
 
       - name: Test Observation backport against iOS 17 imports
         run: python3 tests/mobile/Observations17Test.py

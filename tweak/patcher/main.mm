@@ -22,6 +22,7 @@
 #import <Foundation/Foundation.h>
 #import "../Localization.h"
 #import "../AppleApps.h"
+#import "../FairPlayCredentials.h"
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
@@ -143,50 +144,41 @@ static void say(NSString *format, ...) {
 
 // ------------------------------------------------------------------------------------------- FairPlay credential
 
-// The control app's FairPlay tab stores the 16-byte account credential here. A credential that
-// credential-retrieval left in Documents, or in an app group's Documents (the iOS bundle's default), is used when this
-// folder has none, so a phone set up earlier keeps working without importing it again.
+// The control app stores a list of 16-byte account credentials in
+// /private/var/tmp/encore-fairplay/credentials.plist (see FairPlayCredentials.h). An entry may name the Apple ID it
+// belongs to, and the App Store's iTunesMetadata.plist next to an app says which Apple ID bought it: that
+// credential is tried first, then the others. A phone set up before the list keeps working, because the old
+// credential.bin and the Documents copies are read while credentials.plist does not exist.
 static NSString *const kFairPlayDir = @"/private/var/tmp/encore-fairplay";
-static NSData *fairplayCredentialAt(NSString *path) {
-    struct stat st;
-    if (lstat(path.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) || st.st_size != 16) return nil;
-    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0) return nil;
-    uint8_t bytes[16]; ssize_t got = 0;
-    while (got < (ssize_t)sizeof bytes) {
-        ssize_t n = read(fd, bytes + got, sizeof bytes - (size_t)got);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) break;
-        got += n;
-    }
-    close(fd);
-    return got == 16 ? [NSData dataWithBytes:bytes length:16] : nil;
-}
-static NSData *fairplayCredential(void) {
-    NSString *stored = [kFairPlayDir stringByAppendingPathComponent:@"credential.bin"];
-    struct stat st;
-    // A file here is the user's choice, even an empty one (the control app's Remove Credential), so older copies are
-    // only looked for while there is no file here at all.
-    if (!lstat(stored.fileSystemRepresentation, &st)) return fairplayCredentialAt(stored);
-    NSData *credential = nil;
-    for (NSString *path in @[@"/var/mobile/Documents/credential.bin", @"/var/mobile/Documents/fairplay-ios-bundle/credential.bin"])
-        if ((credential = fairplayCredentialAt(path))) return credential;
-    NSString *const groups = @"/var/mobile/Containers/Shared/AppGroup";
-    for (NSString *group in [NSFileManager.defaultManager contentsOfDirectoryAtPath:groups error:nil] ?: @[]) {
-        for (NSString *rel in @[@"Documents/credential.bin", @"Documents/fairplay-ios-bundle/credential.bin"])
-            if ((credential = fairplayCredentialAt([[groups stringByAppendingPathComponent:group] stringByAppendingPathComponent:rel]))) return credential;
+static NSString *text(id v);            // defined with the file helpers below
+
+// The Apple ID in the App Store's metadata of an installed app, if it tells one. Different iTunes versions use
+// different keys for it.
+static NSString *fairplayAppleIDForAppPath(NSString *appPath) {
+    NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:
+        [appPath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
+    for (NSString *key in @[@"appleId", @"apple-id", @"userName", @"downloader-id"]) {
+        NSString *value = text(metadata[key]);
+        if (value.length) return value;
     }
     return nil;
 }
-static NSData *fairplayCredentialForCli(NSString *path) {
-    if (!path.length) {
-        NSData *credential = fairplayCredential();
-        if (!credential.length) fail(@"no FairPlay credential found; pass a 16-byte credential file");
-        return credential;
+
+// Every saved credential, with those that name `appleID` first. Without an Apple ID the order is the user's.
+static NSArray<NSDictionary *> *fairplayOrderedCredentials(NSString *appleID) {
+    return ELFairPlayOrderedCredentials(appleID);
+}
+
+// For decrypt-ipa and decrypt-app: an explicit credential file is the only one; otherwise the saved list.
+static NSArray<NSDictionary *> *fairplayCliCredentials(NSString *path, NSString *appleID) {
+    if (path.length) {
+        NSData *credential = [NSData dataWithContentsOfFile:path];
+        if (credential.length != 16) fail(@"%@ must contain exactly 16 bytes", path);
+        return @[@{@"id": @"cli", @"label": path.lastPathComponent, @"appleID": @"", @"credential": credential, @"created": NSDate.date}];
     }
-    NSData *credential = [NSData dataWithContentsOfFile:path];
-    if (credential.length != 16) fail(@"%@ must contain exactly 16 bytes", path);
-    return credential;
+    NSArray<NSDictionary *> *list = fairplayOrderedCredentials(appleID);
+    if (!list.count) fail(@"no FairPlay credential found; pass a 16-byte credential file");
+    return list;
 }
 
 // ---------------------------------------------------------------------------------------------------- files
@@ -536,6 +528,30 @@ static void keep(Change &c, NSString *folder) {
     writeFile(c.stored, c.data.data(), c.data.size(), nullptr); Bytes().swap(c.data);
 }
 
+// The programs of an app and every library in it that they load by themselves, directly or through another. The others are only loaded when the
+// app asks for them: one of ChatGPT's 400 is, for a feature few have, and an iPhone 8 could not decrypt it (issue 154).
+static std::set<std::string> loadedAtLaunch(NSString *app) {
+    std::map<std::string, std::vector<std::string>> loads, named; std::vector<std::string> next;
+    for (NSString *rel in filesBelow(app)) @autoreleasepool {
+        NSString *path = [app stringByAppendingPathComponent:rel];
+        if (!looksLikeMacho(path)) continue;
+        int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW); Bytes d(32);
+        bool read = fd >= 0 && pread(fd, d.data(), 32, 0) == 32;
+        if (read) { uint32_t size; memcpy(&size, d.data() + 20, 4); read = size < (16 << 20); if (read) { d.resize(32 + size); read = pread(fd, d.data() + 32, size, 32) == (ssize_t)size; } }
+        if (fd >= 0) close(fd);
+        const std::string name = rel.UTF8String; uint32_t kind = 0; if (read) memcpy(&kind, d.data() + 12, 4);
+        if (read) loads[name] = encore_loads(d);
+        named[rel.lastPathComponent.UTF8String].push_back(name);
+        if (!read || kind == 2) next.push_back(name);       // MH_EXECUTE: the app itself and its extensions
+    }
+    std::set<std::string> out(next.begin(), next.end());
+    while (!next.empty()) {
+        const std::string one = next.back(); next.pop_back();
+        for (auto &path : loads[one]) if (path[0] == '@') for (auto &file : named[path.substr(path.rfind('/') + 1)]) if (out.insert(file).second) next.push_back(file);
+    }
+    return out;
+}
+
 // The files of an app that change, by relative path. With `embedded`, the binaries load this package's libraries from the app, and
 // it receives the install names of those that have to be there. `again`: the app was patched before, maybe by an older version.
 // `folder`: where to write the changed files at once, or nil to have them in memory. It can be the app itself, if it is a copy.
@@ -546,7 +562,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
         changes.push_back({rel, std::move(data), signing});
         if (folder) keep(changes.back(), folder);
     };
-    NSArray *widgets = widgetExtensions(app);
+    NSArray *widgets = widgetExtensions(app); std::set<std::string> atLaunch;
     for (NSString *rel in filesBelow(app)) @autoreleasepool {
         if (isEmbedded(rel)) continue;          // ours: embed() puts them there
         NSString *path = [app stringByAppendingPathComponent:rel];
@@ -559,7 +575,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
         if (!looksLikeMacho(path)) continue;
         bool widget = false; for (NSString *w in widgets) widget |= [rel hasPrefix:w];
         RewriteReport report; bool present = false, prepared = false; Signing signing;
-        report.collectStandIns = verbose && [rel containsString:@".appex/"];
+        report.collectStandIns = verbose;
         auto prepare = [&] {
             Bytes image = encore_present_libraries(readFile(path), exports, present);
             if (again) {                        // the rewriter knows the libraries by their usual names
@@ -579,6 +595,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
             if (embedded) out = moveEmbedded(std::move(out), rel, *embedded);
             if (verbose) say(@"  %@: %d redirected, %d weak, %d stand-ins", rel, report.redirected, report.weakened, report.standIns);
             for (const auto &name : report.standInNames) say(@"    stand-in: %s", name.c_str());
+            for (const auto &name : report.missingNames) say(@"    nothing provides: %s", name.c_str());
             changed(rel, std::move(out), signing);
         } catch (const std::runtime_error &e) {
             if (verbose) say(@"  %@: left as it is (%s)", rel, e.what());
@@ -587,8 +604,11 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
             // is fine there: it was not re-signed, so iOS still decrypts it at runtime as the App Store delivered it. Only one
             // we must edit but cannot read (still encrypted) is fatal, and an extension is skipped rather than blocking the whole app.
             if (encore_is_encrypted(original) && [rel rangeOfString:@".appex/"].location == NSNotFound
-                    && (encore_needs_rewrite(original, settings, found, exports) || (embedded && encore_requires(original, embeddedPaths(rel)))))
-                fail(@"%@ is still encrypted", rel);
+                    && (encore_needs_rewrite(original, settings, found, exports) || (embedded && encore_requires(original, embeddedPaths(rel))))) {
+                if (atLaunch.empty()) atLaunch = loadedAtLaunch(app);
+                if (atLaunch.count(rel.UTF8String)) fail(@"%@ is still encrypted", rel);
+                say(@"  %@: the app opens without it, what needs it will not work", rel);
+            }
             // Left as it is, but what it loads from this package is not at the system's path.
             if (embedded && !encore_is_encrypted(original)) {
                 std::set<std::string> moved; signing = signingFor(original); Bytes out = moveEmbedded(std::move(original), rel, moved);
@@ -995,28 +1015,37 @@ static void patchApp(const App &a, bool settle = false) {
             working.setStep(@"Decrypting");
             say(@"  decrypting");
 #if ENCORE_SYSTEM >= 17
-            // A saved FairPlay credential decrypts the copy here, without launching the app or asking fairplayd. Older
-            // apps and a missing credential keep the original helper; if the native way cannot open this app, it is
-            // tried too, so an older app is not lost to a credential from another Apple ID.
-            NSData *credential = fairplayCredential();
-            if (credential.length == 16) {
+            // Saved FairPlay credentials decrypt the copy here, without launching the app or asking fairplayd. The one
+            // whose Apple ID bought the app is tried first, then the others, so several accounts need no choice by
+            // hand. Older apps and a missing credential keep the original helper; if none of the native attempts opens
+            // this app, the helper is tried too.
+            NSArray<NSDictionary *> *credentials = fairplayOrderedCredentials(fairplayAppleIDForAppPath(a.path));
+            bool decrypted = false; NSString *failure = nil;
+            for (NSDictionary *entry in credentials) {
+                NSData *credential = ELFairPlayCredentialData(entry[@"credential"]);
+                if (credential.length != 16) continue;
                 if (copyfile(a.path.fileSystemRepresentation, copy.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE)) fail(@"cannot copy the app: %s", strerror(errno));
                 int binaries = 0, pages = 0; NSString *why = nil;
                 if (encore_fairplay_decrypt_bundle(copy, credential, &binaries, &pages, &why)
                     && !encore_is_encrypted(readFile([copy stringByAppendingPathComponent:a.executable]))) {
-                    say(@"  FairPlay decrypted %d binaries, %d pages", binaries, pages);
-                } else {
-                    say(@"  FairPlay could not decrypt it: %@", why.length ? why : @"its program is still encrypted");
-                    remove(copy);
-                    int status = run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
-                    if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
+                    NSString *label = text(entry[@"label"]), *owner = text(entry[@"appleID"]);
+                    say(@"  FairPlay decrypted %d binaries, %d pages%@", binaries, pages,
+                        label.length || owner.length ? [NSString stringWithFormat:@" (%@%@%@)", label, label.length && owner.length ? @", " : @"", owner] : @"");
+                    decrypted = true;
+                    break;
                 }
-            } else
-#endif
-            {
+                failure = why.length ? why : @"its program is still encrypted";
+                remove(copy);
+            }
+            if (!decrypted) {
+                if (credentials.count) say(@"  FairPlay could not decrypt it: %@", failure ?: @"no usable credential");
+                int status = run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
+                if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
+            }
+#else
             int status = run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
             if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
-            }
+#endif
         }
 
         working.setStep(@"Checking");
@@ -1058,7 +1087,7 @@ static void patchApp(const App &a, bool settle = false) {
         if (kEmbeds && !a.decrypted) for (NSString *rel in storeLibraries(a, changing)) @autoreleasepool {
             Bytes plain = readFile([copy stringByAppendingPathComponent:rel]);
             if (!encore_is_encrypted(plain)) { say(@"  %@: signed again", rel); Signing s = signingFor(plain); changes.push_back({rel, std::move(plain), s}); keep(changes.back(), copy); continue; }
-            if (signsEverything() && !settle) fail(@"%@ is still encrypted", rel);
+            if (signsEverything() && !settle && loadedAtLaunch(copy).count(rel.UTF8String)) fail(@"%@ is still encrypted", rel);
             say(@"  %@: still encrypted", rel); unsettled++;
         }
 
@@ -1336,13 +1365,19 @@ static NSString *decryptAppIntoCopy(const App &a, NSData *credential, NSString *
 }
 // An encrypted app copied, decrypted and packed as a plain IPA for the control app to share. The installed app is not changed.
 static NSString *decryptAppToIPA(const App &a) {
-    NSData *credential = fairplayCredential();
-    if (credential.length != 16) fail(@"no FairPlay credential saved");
+    NSArray<NSDictionary *> *candidates = fairplayOrderedCredentials(fairplayAppleIDForAppPath(a.path));
+    if (!candidates.count) fail(@"no FairPlay credential saved");
     NSString *work = [NSString stringWithFormat:@"%@/encore-patch-%d", kWork, getpid()];
-    remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
     try {
-        int binaries = 0, pages = 0;
-        NSString *copy = decryptAppIntoCopy(a, credential, work, &binaries, &pages);
+        int binaries = 0, pages = 0; NSString *copy = nil, *failure = nil;
+        for (NSDictionary *entry in candidates) {
+            NSData *credential = ELFairPlayCredentialData(entry[@"credential"]);
+            if (credential.length != 16) continue;
+            remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
+            try { copy = decryptAppIntoCopy(a, credential, work, &binaries, &pages); break; }
+            catch (const std::exception &e) { failure = @(e.what()); }
+        }
+        if (!copy) fail(@"decryption failed: %@", failure ?: @"no usable credential");
         NSString *release = text(infoOf(a.path)[@"CFBundleShortVersionString"]), *name = [NSString stringWithFormat:@"%@ %@ (Decrypted).ipa", a.name, release.length ? release : a.version];
         NSString *ipa = [work stringByAppendingPathComponent:@"decrypted.ipa"];
         say(@"  packing");
@@ -1367,16 +1402,32 @@ static NSString *decryptRequestedIpa() {
     if (lstat(input.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) || (st.st_uid != 0 && st.st_uid != 501)) fail(@"the chosen IPA is missing");
     if (!output.length) output = [[input.lastPathComponent stringByDeletingPathExtension] stringByAppendingString:@"-decrypted.ipa"];
     output = fairplayExportName(output);
-    NSData *credential = fairplayCredential();
-    if (credential.length != 16) fail(@"no FairPlay credential saved");
+    // The control app may name the credential it wants; otherwise every saved one is tried, in list order.
+    NSString *wanted = text(job[@"credential"]);
+    NSMutableArray<NSDictionary *> *candidates = [ELFairPlayCredentials() mutableCopy];
+    if (wanted.length) {
+        NSUInteger at = [candidates indexOfObjectPassingTest:^BOOL(NSDictionary *entry, NSUInteger index, BOOL *stop) {
+            return [text(entry[@"id"]) isEqual:wanted];
+        }];
+        if (at != NSNotFound) { NSDictionary *chosen = candidates[at]; [candidates removeObjectAtIndex:at]; [candidates insertObject:chosen atIndex:0]; }
+    }
+    if (!candidates.count) fail(@"no FairPlay credential saved");
     unlink(jobPath.fileSystemRepresentation);
     NSString *work = [NSString stringWithFormat:@"%@/encore-fairplay-%d", kWork, getpid()];
-    remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
     try {
         struct statfs fs; if (!statfs("/private/var", &fs) && (unsigned long long)fs.f_bavail * fs.f_bsize < (unsigned long long)st.st_size * 2 + (200ULL << 20)) fail(@"not enough free space");
-        NSString *ipa = [work stringByAppendingPathComponent:@"decrypted.ipa"]; int binaries = 0, pages = 0; NSString *why = nil;
+        NSString *ipa = [work stringByAppendingPathComponent:@"decrypted.ipa"]; int binaries = 0, pages = 0;
         say(@"FairPlay: decrypting %@", input.lastPathComponent);
-        if (!encore_fairplay_decrypt_ipa(input, ipa, work, credential, &binaries, &pages, &why)) fail(@"decryption failed: %@", why ?: @"unknown error");
+        BOOL ok = NO; NSString *failure = nil;
+        for (NSDictionary *entry in candidates) {
+            NSData *credential = ELFairPlayCredentialData(entry[@"credential"]);
+            if (credential.length != 16) continue;
+            remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
+            unlink(ipa.fileSystemRepresentation); NSString *why = nil;
+            if (encore_fairplay_decrypt_ipa(input, ipa, work, credential, &binaries, &pages, &why)) { ok = YES; break; }
+            failure = why.length ? why : @"unknown error";
+        }
+        if (!ok) fail(@"decryption failed: %@", failure ?: @"no usable credential");
         if (!binaries) say(@"FairPlay: nothing in it was encrypted");
         say(@"  decrypted %d binaries, %d pages", binaries, pages);
         NSString *kept = keepFairPlayExport(ipa, output);
@@ -2038,32 +2089,45 @@ int main(int argc, char **argv) {
 #endif
             if ([command isEqual:@"requests"] && argc == 2) { stayAlive(); int l = lockState(), r = requested(); close(l); return r; }
             if ([command isEqual:@"decrypt-ipa"] && (argc == 4 || argc == 5)) {
-                NSData *credential = fairplayCredentialForCli(argc == 5 ? args[4] : nil);
+                NSArray<NSDictionary *> *candidates = fairplayCliCredentials(argc == 5 ? args[4] : nil, nil);
                 NSString *input = args[2], *output = args[3]; struct stat st;
                 if (stat(input.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode)) fail(@"missing %@", input);
                 if (!access(output.fileSystemRepresentation, F_OK)) fail(@"%@ exists already", output);
                 NSString *work = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"encore-fairplay-%d", getpid()]];
-                remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
-                int binaries = 0, pages = 0; NSString *why = nil;
+                int binaries = 0, pages = 0;
                 say(@"decrypting %@", input);
-                BOOL ok = encore_fairplay_decrypt_ipa(input, output, work, credential, &binaries, &pages, &why);
+                BOOL ok = NO; NSString *failure = nil;
+                for (NSDictionary *entry in candidates) {
+                    NSData *credential = ELFairPlayCredentialData(entry[@"credential"]);
+                    if (credential.length != 16) continue;
+                    remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
+                    unlink(output.fileSystemRepresentation); NSString *why = nil;
+                    if (encore_fairplay_decrypt_ipa(input, output, work, credential, &binaries, &pages, &why)) { ok = YES; break; }
+                    failure = why.length ? why : @"unknown error";
+                }
                 remove(work);
-                if (!ok) fail(@"decryption failed: %@", why ?: @"unknown error");
+                if (!ok) { unlink(output.fileSystemRepresentation); fail(@"decryption failed: %@", failure ?: @"no usable credential"); }
                 if (!geteuid()) chown(output.fileSystemRepresentation, 501, 501);
                 chmod(output.fileSystemRepresentation, 0644);
                 say(@"decrypted %d binaries, %d pages → %@", binaries, pages, output);
                 return 0;
             }
             if ([command isEqual:@"decrypt-app"] && (argc == 4 || argc == 5)) {
-                NSData *credential = fairplayCredentialForCli(argc == 5 ? args[4] : nil);
                 NSString *output = args[3];
                 if (!access(output.fileSystemRepresentation, F_OK)) fail(@"%@ exists already", output);
                 App a = findApp(args[2]);
+                NSArray<NSDictionary *> *candidates = fairplayCliCredentials(argc == 5 ? args[4] : nil, fairplayAppleIDForAppPath(a.path));
                 NSString *work = [NSString stringWithFormat:@"%@/encore-patch-%d", kWork, getpid()];
-                remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
                 try {
-                    int binaries = 0, pages = 0;
-                    NSString *copy = decryptAppIntoCopy(a, credential, work, &binaries, &pages);
+                    int binaries = 0, pages = 0; NSString *copy = nil, *failure = nil;
+                    for (NSDictionary *entry in candidates) {
+                        NSData *credential = ELFairPlayCredentialData(entry[@"credential"]);
+                        if (credential.length != 16) continue;
+                        remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
+                        try { copy = decryptAppIntoCopy(a, credential, work, &binaries, &pages); break; }
+                        catch (const std::exception &e) { failure = @(e.what()); }
+                    }
+                    if (!copy) fail(@"decryption failed: %@", failure ?: @"no usable credential");
                     say(@"packing %@", output);
                     encore_write_ipa(copy.fileSystemRepresentation, output.fileSystemRepresentation);
                     if (!geteuid()) chown(output.fileSystemRepresentation, 501, 501);

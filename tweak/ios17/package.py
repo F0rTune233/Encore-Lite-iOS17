@@ -70,7 +70,7 @@ def decrypter():                # scripts/build_decrypt_helper.sh, which links a
 def installer():
     out = WORK / 'EncoreInstaller.dylib'
     run('clang', *IOS, '-arch', 'arm64', '-arch', 'arm64e', '-fobjc-arc', '-Wall', '-Werror', '-dynamiclib', '-install_name', '/' + JB + TWEAKS + out.name,
-        ROOT / 'tweak/installer/EncoreInstaller.m', '-framework', 'Foundation', '-o', out)
+        ROOT / 'tweak/installer/EncoreInstaller.m', '-framework', 'Foundation', '-lsqlite3', '-o', out)
     run('ldid', '-S', out)
     return out
 
@@ -158,7 +158,7 @@ def main():
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
             **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
     if IOS26:
-        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.26', control_)
+        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.27', control_)
         # decrypt.day is gone. Remove its old switch, which could still make the
         # App Store tweak or installer look for it, and reload the App Store.
         extra_post = (

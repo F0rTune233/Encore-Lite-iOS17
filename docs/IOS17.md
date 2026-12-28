@@ -1,7 +1,8 @@
 # iOS 17
 
 `dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0 to 17.3.1, on rootless (`iphoneos-arm64`) and RootHide
-(`iphoneos-arm64e`) jailbreaks.
+(`iphoneos-arm64e`) jailbreaks. With a saved FairPlay credential the extended package also downloads, decrypts and patches apps that
+require iOS 26 (see [Offline FairPlay decryption](#offline-fairplay-decryption)).
 It shares the installer hook, the patcher and the control app with the package for iOS 16 ([TWEAK.md](TWEAK.md)); what differs is built
 with `ENCORE_SYSTEM=17` or is in [tweak/ios17](../tweak/ios17). Since ios26.25 the control app also drops decrypt.day downloads and the
 App Store button redirect, so the iOS 17 package no longer installs `EncoreStore`; the extended workflow only builds iOS 17.
@@ -65,8 +66,50 @@ library-driven patch classification and "Patch Anyway" (they depend on the unifi
 
 That an app opens does not say that all of it works. Known problems: Airalo ends itself in its payment library, ChatGPT's widget exceeds
 the memory limit, and features that need a whole framework of iOS 18, such as Vision's new requests, are not there.
-Apps that require iOS 26 can be decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
+Apps that require iOS 26 can be downloaded, decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
 which were not backported may still be missing.
+
+## Changes since 0.4.15-ios17.0-ios26.26
+
+- **FairPlay credentials are now a list.** A gear in the top-right of the home tab and the Decrypt tab opens the credential manager.
+  Each entry has an optional label, the Apple ID that bought its apps (optional), the date it was added and a short fingerprint; it can
+  be edited or swiped to delete. Add one by pasting 32 hex characters (Base64 of 16 bytes is also accepted) or choosing a file. The list
+  is `/private/var/tmp/encore-fairplay/credentials.plist` (folder 0700, file 0600, owner `mobile`). A single legacy `credential.bin` is
+  migrated into the list on launch; an existing list, including an empty one, hides every legacy copy. The full credential is never shown,
+  logged or exported.
+- **encore-patch chooses the credential by itself.** It reads the Apple ID from the app's `iTunesMetadata.plist` (`appleId`, `apple-id`,
+  `userName`, `downloader-id`), tries the credentials naming that Apple ID first and then the rest, each on a fresh copy. If none opens
+  the app, the original decrypt helper is tried as before. A requested IPA job may name one credential id to try first; otherwise every
+  saved credential is tried.
+- **The App Store is told iOS 27.2 only while a credential is saved.** With App Store compatibility on and at least one credential,
+  `EncoreInstaller` reports iOS 27.2 (24B156) to appstored, in buy requests and to the App Store's pages, so apps that require iOS 26 are
+  offered, download and install. Without a credential it keeps reporting iOS 18.7 (22H20). It only knows that *a* credential exists; if
+  the downloaded app belongs to another Apple ID, patching stops at decryption and the app stays unpatched.
+- **Waiting updates are forgotten when that version changes** (from upstream 0.5.7): `hookUpdates`/`forgetOldUpdates` remove queued
+  `app_updates`/`mapi_app_update` rows (`update_state = 0`) when the version reported to the App Store changes, so updates cached for
+  iOS 18 do not stay after a credential raises the version to 27.2, and updates cached for iOS 26 do not stay after the last credential
+  is removed. The installer now links sqlite3.
+- **Patching an iOS 26 app decrypts and patches it automatically.** After installing one, use Patch in Encore Lite as before: the
+  daemon decrypts it with the saved credential, rewrites and signs it, and the app then opens. No separate manual decryption step is
+  needed. `Apps You Can Update` also lists updates whose minimum is iOS 26 or later while compatibility is on and a credential is saved.
+- **The two Swift 6.2 conformances Antigravity still imported are supplied** (from upstream 0.5.7): `EnumeratedSequence: Collection`
+  ([Enumerated26.swift](../tweak/ios17/compat/Enumerated26.swift)) and `AsyncThrowingStream.Continuation: Equatable`
+  ([Swift26.swift](../tweak/ios17/compat/Swift26.swift)), built with `-module-abi-name Swift`. To avoid a duplicate conformance,
+  `build_compat.py` compiles against a copy of the SDK's `Swift.swiftinterface` with the SDK's own `EnumeratedSequence` extensions
+  removed. Antigravity's unmatched strong imports go from 2 to 0.
+- **Other upstream 0.5.6/0.5.7 fixes that reach this build:** an empty shader snapshot shows the original view instead of the previous
+  shader image ([ShaderEffects.swift](../shims/missing/swiftui/ShaderEffects.swift)); Metal shaders the patcher converts are retargeted
+  to iOS 16.0 and libraries it converted as 16.7 earlier are converted again ([metallib.cpp](../tweak/patcher/metallib.cpp),
+  [retarget_metallib.py](../scripts/modern/retarget_metallib.py)); the Network proxy configuration classes also cover SOCKS5, failover
+  and username/password ([ServiceClasses.m](../shims/missing/uikit/ServiceClasses.m)); the rewriter logs up to 250 `nothing provides`
+  names, and an encrypted library that is not loaded at launch is left in place instead of failing the whole app
+  ([rewrite.cpp](../tweak/patcher/rewrite.cpp), [main.mm](../tweak/patcher/main.mm)). `Apps You Can Update` compares more than three
+  version components and no longer drops a row when `versions.plist` has no recorded version.
+- **Tests.** [FairPlayCredentialsTest.m](../tests/mobile/FairPlayCredentialsTest.m) checks the list format, permissions, legacy
+  fallback, Apple ID ordering, malformed entries and that an empty or damaged list hides legacy copies.
+  [StoreVersion.m](../tweak/tests/StoreVersion.m) checks the reported version with and without a credential and the sqlite cleanup of
+  waiting updates. CI also checks both conformance symbols in the built library.
+- Neither the credential UI nor the iOS 26 download/patch path has been verified on a device in this release.
 
 ## Changes since 0.4.15-ios17.0-ios26.21
 
@@ -92,10 +135,9 @@ which were not backported may still be missing.
     availability guard in its cloud-sync path; its real gate is registration for the iOS 26 wildcard
     identifier, which is expected to fail on iOS 17. Requests can be built and submitted, but the system
     still cannot deliver a continued-processing task; the app's cast-failure path remains.
-  - After these ports, Antigravity's two remaining unmatched strong imports are Swift 6.2 conformance
-    descriptors (`EnumeratedSequence: Collection`, `AsyncThrowingStream.Continuation: Equatable`).
-    Neither is loaded by any instruction in Antigravity's `__text`, and a valid conformance cannot be
-    redeclared against the newer SDK while it already declares it, so they are left as weak imports.
+   - After these ports, Antigravity's two remaining unmatched strong imports were Swift 6.2 conformance
+    descriptors (`EnumeratedSequence: Collection`, `AsyncThrowingStream.Continuation: Equatable`). They are
+    supplied since ios26.27 (see above); this entry describes the state at ios26.26.
     Pure Writer has no unmatched strong imports. Static analysis only; new device crashes still need logs.
 - Two CI checks compile the extension sources and compare their emitted/imported names:
   [FrameworkBackports26.py](../tests/mobile/FrameworkBackports26.py) and
@@ -128,7 +170,7 @@ which were not backported may still be missing.
 
 - **Nothing is patched by itself.** `encore-patch requests` does what the control app asks for and keeps its list; it runs when an app is
   installed or a request arrives. There is no hook in SpringBoard or CommCenter.
-- **Apps that work are kept.** The App Store offers versions for iOS 18 also for installed apps. The hook refuses one that would replace an
+- **Apps that work are kept.** The App Store offers versions for iOS 18 (and iOS 26 while a credential is saved) also for installed apps. The hook refuses one that would replace an
   app that works on this iOS, unless the update was started in the control app ("Apps You Can Update"). That leaves
   `/private/var/tmp/encore-update.<bundle id>`, which counts for a day and is removed after the update.
   An app without its program file is the App Store's stand-in for a download, not an app that works, and is not kept.
@@ -172,13 +214,20 @@ and a **Decrypt** tab in the control app. Decryption runs on the phone in `encor
 `fairplayd` launch is involved. It supports version 3 and version 5 SUPF records and 448-byte or 440-byte SINF `priv`
 records, for encrypted arm64 Mach-O slices.
 
-The 16-byte credential belongs to the Apple ID that bought the apps. The tab imports it by pasting its 32 hex characters
-(Base64 of 16 bytes is also accepted) or by choosing the `credential.bin` made by `credential-retrieval`. It is stored as
-`/private/var/tmp/encore-fairplay/credential.bin` (0600, owner `mobile`). A copy left in `/var/mobile/Documents/credential.bin`,
+The 16-byte credential belongs to the Apple ID that bought the apps. The **Decrypt** tab's top-right gear (also on the home tab)
+opens the credential manager. Add a credential by pasting its 32 hex characters (Base64 of 16 bytes is also accepted) or by
+choosing the `credential.bin` made by `credential-retrieval`; an optional label and Apple ID can be given to each. The list is
+`/private/var/tmp/encore-fairplay/credentials.plist` (folder 0700, file 0600, owner `mobile`). On launch a single old
+`credential.bin` in that folder, or a copy left in `/var/mobile/Documents/credential.bin`,
 `/var/mobile/Documents/fairplay-ios-bundle/credential.bin` or an app group's `Documents/credential.bin` or
-`Documents/fairplay-ios-bundle/credential.bin` is picked up automatically until a credential is imported or removed in the
-tab. **Remove Credential** writes an empty file at that path so older copies stay hidden. The credential is never written to
-the logs or included in an exported log archive.
+`Documents/fairplay-ios-bundle/credential.bin`, is migrated into the list. An existing list, even an empty one, hides those older
+copies, so deleting the last credential in the manager sticks. The full credential is never shown, written to the logs or included
+in an exported log archive; only a short fingerprint is displayed.
+
+When a credential is saved, `encore-patch` reads the Apple ID from the installed app's `iTunesMetadata.plist` and tries the
+credentials that name it first, then every other one, each on a fresh copy. If none opens the app, the original decrypt helper is
+tried as before. A requested IPA job can name one credential id in `job.plist` to try first; without one, every saved credential is
+tried.
 
 The Decrypt tab can:
 
@@ -199,12 +248,14 @@ encore-patch decrypt-ipa <encrypted.ipa> <decrypted.ipa> [credential.bin]
 encore-patch decrypt-app <bundle id> <decrypted.ipa> [credential.bin]
 ```
 
-Without a credential path both read the stored credential (or the older locations above). The output file must not exist.
+Without a credential path both read the saved list (or the older locations above), trying credentials in the same order as
+patching. The output file must not exist.
 
 When a credential is stored, patching an encrypted installed app (the home tab's Patch, or `encore-patch patch`) decrypts a
-copy of it with FairPlay first, so apps for iOS 26 can be adapted on iOS 17 without decrypting them elsewhere. If FairPlay
-cannot open the app (for example a credential from another Apple ID, or a library whose SUPF/SINF layout it does not
-recognise), the reason is written to `encore-patch.log` and the original `ipadecrypt` helper is tried as before.
+copy of it with FairPlay first, so apps for iOS 26 can be adapted on iOS 17 without decrypting them elsewhere. This is how an
+iOS 26 app installed from the App Store is handled after the installer lets it install. If FairPlay cannot open the app (for
+example no saved credential names the Apple ID that bought it, or a library whose SUPF/SINF layout it does not recognise), the
+reason is written to `encore-patch.log` and the original `ipadecrypt` helper is tried as before.
 Without a credential nothing changes: only the helper is used. Error strings returned by the native engine are strong
 references: an earlier build stored them in a per-binary autorelease pool, which crashed `encore-patch` while it was
 reporting a failed FairPlay decryption (Gmail on 6.0.261207).

@@ -176,9 +176,10 @@ CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNa
             'mobile/HealthTypes.m', 'missing/frameworks/VisionBridge.m', 'missing/runtime/ExecutorWitness.c', 'mobile/OSVersion.m', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', '../tweak/ios17/compat/WebCallback.m', '../tweak/ios17/compat/Resolvers17.s', '../tweak/ios17/compat/StaticArrays17.c', '../tweak/ios17/compat/Descriptors17.s', '../tweak/ios17/compat/ModelContainer17.s', '../tweak/ios17/compat/Finance17.c', '../tweak/ios17/compat/Encore17.c']
 # Standalone UI fixes from px86-dev/Encore-Lite 0.5.5. Both languages
 # expose the list trait, so applications can register for either form.
-CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m'])
+CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m',
+                 '../tweak/ios17/compat/TextAttachment17.c'])
 # Linked whatever is wanted: they work by themselves.
-ALWAYS = ['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
+ALWAYS = ['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/HostHitTest.m', 'mobile/ControlTaps.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
@@ -316,6 +317,14 @@ IOS26_EXTRA_WANTED = [
     '_OBJC_METACLASS_$_BGContinuedProcessingTask',
     '_OBJC_CLASS_$_BGContinuedProcessingTaskRequest',
     '_OBJC_METACLASS_$_BGContinuedProcessingTaskRequest',
+    # Swift 6.2 stdlib conformances Antigravity imports strongly (compat/Swift26.swift, compat/Enumerated26.swift).
+    '_$sScs12ContinuationVyxq__GSQsMc',
+    '_$ss18EnumeratedSequenceVyxGSlsSlRzrlMc',
+    # Network proxy configuration for apps built for iOS 17+ (shims/missing/uikit/ServiceClasses.m, upstream 0.5.6).
+    '_nw_proxy_config_create_socksv5', '_nw_proxy_config_set_failover_allowed',
+    '_nw_proxy_config_get_failover_allowed', '_nw_proxy_config_set_username_and_password',
+    # compat/TextAttachment17.c: its constructor installs +[NSAttributedString attributedStringWithAttachment:attributes:].
+    '_encore_install_text_attachment',
 ]
 
 if IOS26:
@@ -332,6 +341,8 @@ if IOS26:
         ('EncoreInvalidRequest17', ['../tweak/ios17/compat/StoreKitInvalidRequest17.swift'], 'StoreKit', []),
         ('EncoreBundleDsoHandle17', ['../tweak/ios17/compat/BundleDsoHandle17.swift'], 'Foundation', []),
         ('EncoreObservations', ['../tweak/ios17/compat/Observations17.swift'], 'Observation', []),
+        # AsyncThrowingStream.Continuation: Equatable (Swift 6.2; the rest of Swift26.swift is in ExecutorDefaults.swift).
+        ('EncoreSwift26', ['../tweak/ios17/compat/Swift26.swift'], 'Swift', []),
     ])
     # Swift 6.2 Span and Observation.Observations metadata/functions, which iOS 17.0 lacks. Antigravity
     # imports all of them strongly; keep them fail-fast instead of relying on an SDK TBD listing them.
@@ -457,6 +468,23 @@ def pack_names(run, objects):       # compat/PackNames17.cpp with a private copy
     return run('PackNames17', ['ld', '-r', '-arch', 'arm64', '-exported_symbol', '_encore_pack_conformances', *parts, '-o', out])
 
 
+def enumerated(run, objects):         # compat/Enumerated26.swift
+    # The SDK's Swift module has these conformances itself, which leaves no room for another: they are
+    # taken out of a copy of its interface. Swift 6.4 writes Swift::EnumeratedSequence there, older ones
+    # Swift.EnumeratedSequence.
+    plain = REF.parent / 'swift-plain'; home = plain / 'Swift.swiftmodule'; home.mkdir(parents=True, exist_ok=True)
+    sources = [Path(SDK) / 'usr/lib/swift/Swift.swiftmodule' / name for name in ('arm64-apple-ios.swiftinterface', 'arm64e-apple-ios.swiftinterface')]
+    source = next((p for p in sources if p.exists()), None)
+    if not source: return 'Enumerated26', 1, 'error: no Swift interface for iOS in the SDK'
+    text, times = re.subn(r'(?m)^extension Swift(?:\.|::)EnumeratedSequence(?: : Swift(?:\.|::)(?:Bidirectional|RandomAccess)?Collection|\.(?:Swift::)?Index)\b[^\n]*\{(?:\n(?!\}).*)*\n\}$', '', source.read_text())
+    if times < 4: return 'Enumerated26', 1, 'error: the SDK has no enumerated collections'
+    if not (home / source.name).exists() or (home / source.name).read_text() != text: (home / source.name).write_text(text)
+    objects['Enumerated26'] = OUT / 'Enumerated26.o'
+    return run('Enumerated26', [*SWIFT, '-I', plain, '-module-cache-path', plain / 'cache', '-Xfrontend', '-disable-implicit-concurrency-module-import',
+                                '-Xfrontend', '-disable-implicit-string-processing-module-import', '-module-name', 'EncoreEnumerated', '-Xfrontend', '-module-abi-name',
+                                '-Xfrontend', 'Swift', '-emit-object', HERE / 'compat/Enumerated26.swift', '-o', objects['Enumerated26']])
+
+
 def main():
     if not SWIFT_SOURCES.exists(): sys.exit('no sources of Swift: run scripts/modern/swiftrt/fetch_sources.sh')
     wanted = {l.strip() for l in open(POS[1]) if l.strip()} if len(POS) > 1 else set()
@@ -508,6 +536,7 @@ def main():
         jobs.append(pool.submit(pack_names, run, objects))
         if IOS26:
             jobs.append(pool.submit(ios26_runtime, run, objects))
+            jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
         if name in ('EncoreSearchToolbar26', '../tweak/ios17/compat/SQLiteOctets17.c',
@@ -515,7 +544,8 @@ def main():
                     '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
                     'modern/uikit/Controls_Glass.m', 'EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m',
                     'EncoreInvalidRequest17', 'EncoreBundleDsoHandle17', '../tweak/ios17/compat/FrameworkSymbols26.m',
-                    '../tweak/ios17/compat/BackgroundContinued26.m', 'EncoreObservations', 'swiftrt26_swift'):
+                    '../tweak/ios17/compat/BackgroundContinued26.m', 'EncoreObservations', 'swiftrt26_swift',
+                    'EncoreSwift26', 'Enumerated26', '../tweak/ios17/compat/TextAttachment17.c'):
             sys.exit(name + ' compilation failed\n' + error[-4000:])
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
         objects.pop(name, None)

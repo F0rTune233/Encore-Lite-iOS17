@@ -534,6 +534,11 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     std::set<std::string> tuBases;
     for (auto &e : info.entries) if (eligible(e) && ends(e.name, "Tu")) tuBases.insert(e.name.substr(0, e.name.size() - 2));
 
+    // For the log. The names are the program's own: no more than the log can take, and no control characters.
+    auto note = [&](std::set<std::string> &names, const std::string &name) {
+        if (report.collectStandIns && names.size() < 250 && name.size() <= 256 &&
+            name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$") == std::string::npos) names.insert(name);
+    };
     auto overlayOrdinal = [&](const std::string &path) { return reexportOverlays.count(overlayLeaf(path)) ? compat : ordinalOf.at(path); };
     for (auto &e : info.entries) {
         if (!eligible(e)) continue;
@@ -572,6 +577,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             e.name = rep; setOrdinal(data, e, compat); report.redirected++; continue;
         }
         setWeak(data, e, true); report.weakened++;           // nothing provides it: NULL instead of stopping dyld
+        note(report.missingNames, n);
     }
 
     // Missing functions that are only called get a zero-returning stand-in: bound to the compat library, which does not
@@ -604,12 +610,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             stubUse(data, only, used);
             for (uint32_t i : candidates) if (only.count(i) || (starts(now.entries[i].name, "_$s") && used.count(i))) {
                 setOrdinal(data, now.entries[i], compat); report.standIns++;
-                // Only system imports from the approved Swift modules reach here. Bound the
-                // output and reject control characters in names supplied by the binary.
-                const auto &name = now.entries[i].name;
-                if (report.collectStandIns && report.standInNames.size() < 32 && name.size() <= 256 &&
-                    name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$") == std::string::npos)
-                    report.standInNames.insert(name);
+                note(report.standInNames, now.entries[i].name);
             }
         }
         for (uint64_t at : unneeded(data, encore_parse_imports(data).entries, sys)) store<uint32_t>(data, at, LC_WEAK);
@@ -683,6 +684,12 @@ bool encore_requires(const Bytes &d, const std::map<std::string, std::string> &p
         if (isLoad(cmd) && cmd != LC_WEAK && cmd != LC_LAZY) yes |= paths.count(cstring(d, at + load<uint32_t>(d, at + 8))) != 0;
     });
     return yes;
+}
+
+std::vector<std::string> encore_loads(const Bytes &commands) {
+    std::vector<std::string> out;
+    eachCommand(commands, [&](uint32_t cmd, uint32_t, uint64_t at) { if (isLoad(cmd)) out.push_back(cstring(commands, at + load<uint32_t>(commands, at + 8))); });
+    return out;
 }
 
 std::set<std::string> encore_required(const Bytes &original) {

@@ -8,12 +8,16 @@
 // control app allowed it for this app within the last day (kAllowed, followed by its identifier).
 #import "../AppleApps.h"
 #import "../DecryptDayMode.h"
+#import "../FairPlayCredentials.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
+#include <sqlite3.h>
+#include <sys/param.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -42,11 +46,22 @@ static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayO
 
 // What Apple is told when an app is asked for, nil for the truth. If only the newest apps come from decrypt.day, the others come from Apple, which
 // must not send a version for iOS 26: this phone could not open it.
+#ifdef ENCORE_IOS26
+// The extended build opens apps that require iOS 26 when a FairPlay credential is saved: encore-patch decrypts them
+// itself after the App Store installs them. The App Store is told the newer system only then, so it does not download
+// an app this phone cannot open. Without a credential the switch keeps iOS 18 apps coming, as before.
+static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll || (enabled() && ELFairPlayHasCredentials()); }
+static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
+static NSString *storeBuild(void) { return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil; }
+// What the App Store's pages are told, which decide whether there is a button to tap.
+static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff || (enabled() && ELFairPlayHasCredentials()) ? kNewestVersion : enabled() ? kVersion : nil; }
+#else
 static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll; }
 static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
 static NSString *storeBuild(void) { return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil; }
 // What the App Store's pages are told, which decide whether there is a button to tap.
 static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff ? kNewestVersion : enabled() ? kVersion : nil; }
+#endif
 #endif
 
 static IMP hook(Class cls, const char *name, id block) {
@@ -246,6 +261,48 @@ static void hookStore(void) {
     }
 }
 
+// ------------------------------------------------------------------------------------------------- list of updates
+
+// appstored keeps the updates it was given, and tells Apple that those are installed. Apple then has nothing newer to send, and what it does not
+// send stays: after the version this phone reports changes (a credential was added or removed), updates for the other iOS version were offered for
+// good, however often the list was asked for. So the updates that wait are forgotten when the version that Apple is told has changed. Not those that
+// are being installed (another state), nor what was installed (1). (px86/Encore-Lite 0.5.7; the version changes here with the credentials.)
+static int forgetUpdates(const char *path) {
+    sqlite3 *db = NULL; int forgotten = -1;
+    if (sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK) {
+        sqlite3_busy_timeout(db, 3000);
+        for (NSString *table in @[@"app_updates", @"mapi_app_update"]) {        // the second has what the newer kind of request brings
+            NSString *sql = [NSString stringWithFormat:@"DELETE FROM %@ WHERE update_state = 0", table];
+            if (sqlite3_exec(db, sql.UTF8String, NULL, NULL, NULL) == SQLITE_OK) forgotten = MAX(forgotten, 0) + sqlite3_changes(db);
+        }
+    }
+    sqlite3_close(db);
+    return forgotten;                   // -1: it is not the one with the updates
+}
+static void forgetOldUpdates(void) {
+    NSString *const key = @"EncoreLiteListVersion", *now = storeVersion() ?: sRealVersion;
+    @synchronized (key) {
+        if (!now.length || [[NSUserDefaults.standardUserDefaults stringForKey:key] isEqual:now]) return;
+        int forgotten = -1; char path[MAXPATHLEN];
+        // Its folder has a different name on every phone, but appstored has it open.
+        for (int fd = 3; fd < 512 && forgotten < 0; fd++)
+            if (!fcntl(fd, F_GETPATH, path) && strstr(path, "/Persistence/") && !strcmp(path + strlen(path) - 3, ".db")) forgotten = forgetUpdates(path);
+        os_log(OS_LOG_DEFAULT, "EncoreInstaller: the store is told iOS %{public}@ now, %d waiting updates forgotten", now, forgotten);
+        if (forgotten >= 0) [NSUserDefaults.standardUserDefaults setObject:now forKey:key];
+    }
+}
+// Whoever asks for a new list: the App Store the first, the control app the second.
+static void hookUpdates(void) {
+    for (NSArray<NSString *> *place in @[@[@"UpdatesService", @"reloadFromServerWithReplyHandler:"], @[@"SoftwareUpdateListener", @"reloadFromServerWithCompletionBlock:"]]) {
+        SEL s = NSSelectorFromString(place[1]);
+        __block IMP old = NULL;
+        old = hook(NSClassFromString(place[0]), sel_getName(s), ^(id self, id reply) {
+            @autoreleasepool { forgetOldUpdates(); }
+            ((void (*)(id, SEL, id))old)(self, s, reply);
+        });
+    }
+}
+
 // ------------------------------------------------------------------------------------------------- store pages
 
 static NSInteger number(id value) {     // a JSValue
@@ -350,7 +407,7 @@ __attribute__((constructor)) static void start(void) {
             return;
         }
         hookInstaller();
-        if (!strcmp(getprogname(), "appstored")) hookStore();
+        if (!strcmp(getprogname(), "appstored")) { hookStore(); hookUpdates(); }
         os_log(OS_LOG_DEFAULT, "EncoreInstaller: loaded in %{public}s", getprogname());
     }
 }
