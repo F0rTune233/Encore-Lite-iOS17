@@ -170,7 +170,7 @@ def main():
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
             **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
     if IOS26:
-        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.15', control_)
+        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.16', control_)
         # Default decrypt.day to "newest" (iOS 26/27 apps only) on first install, owned by mobile (501:501) so EncoreLite.app can change it.
         extra_post = (
             f'[ -f "{SYSTEM}/private/var/tmp/encore-decryptday.on" ] || printf "newest" > "{SYSTEM}/private/var/tmp/encore-decryptday.on"\n'

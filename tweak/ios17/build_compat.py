@@ -103,7 +103,12 @@ EDITS = {
     # declares this nested type, so disambiguate ours in extensions.
     'modern/swift/UIKit/Gaps_Layout.swift': [
         (r'import Foundation', 'import Foundation\nimport UIKit'),
-        (r'UIView\.LayoutRegion', 'UIView.EncoreUIKit26::LayoutRegion'),
+        (r'AdaptivityAxis: Equatable', 'AdaptivityAxis: Hashable'),
+        (r'extension UIView\.LayoutRegion\.AdaptivityAxis: Hashable \{\}', ''),
+        (r'-> LayoutRegion \{', '-> Self {'),
+        (r'LayoutRegion\(kind:', 'Self(kind:'),
+        (r'\(a: LayoutRegion, b: LayoutRegion\)', '(a: Self, b: Self)'),
+        (r'UIView\.LayoutRegion\b', 'UIView.EncoreUIKit26::LayoutRegion'),
         (r'controlsKey\(\)', 'UnsafeRawPointer(UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1))'),
     ],
     'missing/uikit/UIKitSwift.swift': [(r'(?s)// MARK: - UIPresentationController\.traitOverrides.*?(?=\n// MARK:)', '')],
@@ -227,14 +232,16 @@ TIP_POPOVER = ('_$s7SwiftUI4ViewP6TipKitE07popoverD0_11isPresented16attachmentAn
 SUBTITLE = '_$s7SwiftUI4ViewPAAE18navigationSubtitleyQrAA4TextVF'
 REQUIRED_UI = {SUBTITLE, SUBTITLE + 'QOMQ', TIP_POPOVER, TIP_POPOVER + 'QOMQ', '_$s7SwiftUI23_GeometryActionModifierVMn',
                    '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc'}
-IOS26_EXTRA_WANTED = [
-    *sorted(REQUIRED_UI),
+REQUIRED_UI.update({
     '_$s7Symbols19SymbolEffectOptionsV6repeatyA2C14RepeatBehaviorVFZ',
     '_$sSo10UITextViewC5UIKitE14selectedRangesSaySo8_NSRangeVGvg',
     '_$sSo10UITextViewC5UIKitE14selectedRangesSaySo8_NSRangeVGvs',
     '_$sSo6UIViewC5UIKitE10edgeInsets3forSo06UIEdgeD0VAbCE12LayoutRegionV_tF',
     '_$sSo6UIViewC5UIKitE12LayoutRegionVMa',
     '_$sSo6UIViewC5UIKitE12LayoutRegionV3bar6onEdge6extentAESo06UIRectG0V_12CoreGraphics7CGFloatVtFZ',
+})
+IOS26_EXTRA_WANTED = [
+    *sorted(REQUIRED_UI),
     *IOS26_FORCE_LOAD_MARKERS,
     '_swift_getFixedArrayTypeMetadata',
     '_OBJC_CLASS_$_UIGlassEffect', '_OBJC_METACLASS_$_UIGlassEffect',
@@ -458,6 +465,8 @@ def main():
             try: _, log = salvage(texts, name, abi, system | defined, system_types | type_names(defined), compile_)
             except SystemExit as e: print('NOT SALVAGED', name, str(e)[-1500:]); return name, None, set(), 0, 0
             (work / 'log').write_text('\n'.join(log) + '\n'); (work / 'key').write_text(key)
+        if name == 'EncoreUIKit26':
+            print('UIKit overlay omissions:', (work / 'log').read_text()[:2500])
         new = set(defined_names(out))
         return name, out, new, len((new & sdk) - have17 - defined), len((work / 'log').read_text().splitlines())
 
