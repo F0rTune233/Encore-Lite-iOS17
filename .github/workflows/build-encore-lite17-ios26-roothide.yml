@@ -84,6 +84,9 @@ jobs:
             tests/mobile/CheckLocal17.swift -o "$RUNNER_TEMP/check-local"
           "$RUNNER_TEMP/check-local"
 
+      - name: Test iOS 26 framework backports
+        run: python3 tests/mobile/FrameworkBackports26.py
+
       - uses: actions/upload-artifact@v4
         with:
           name: toolbar-samples
@@ -150,6 +153,9 @@ jobs:
         timeout-minutes: 20
         run: python3 -u tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
 
+      - name: Test Observation backport against iOS 17 imports
+        run: python3 tests/mobile/Observations17Test.py
+
       - name: Sign the standalone iOS 17 runtime
         run: |
           set -euo pipefail
@@ -161,6 +167,8 @@ jobs:
           cp build/ios17/ref/17.0/compat/data/forced.txt standalone/forced.txt
           grep -Fx '_sqlite3_open_v2' standalone/forced.txt
           grep -Fx '_swift_task_immediate' standalone/forced.txt
+          grep -Fx '_$ss4SpanVMn' standalone/forced.txt
+          grep -Fx '_$s11Observation12ObservationsVMn' standalone/forced.txt
           shasum -a 256 "$lib" standalone/forced.txt
 
       - name: Upload standalone compatibility library

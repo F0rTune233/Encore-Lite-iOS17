@@ -196,6 +196,9 @@ FORCED += ['_$s10FinanceKit0A5StoreC15isDataAvailableySbAC0E4TypeOFZ']
 # Swift 6.2 Task.immediate / TaskGroup.addImmediateTask call this entry point, which iOS 17.0 lacks
 # (shims/mobile/ExecutorCheck.c provides an enqueue fallback).
 FORCED += ['_swift_task_immediate']
+# SerialExecutor.isIsolatingCurrentContext (ExecutorDefaults.swift + Descriptors.s); Antigravity
+# imports both strongly. These two objects are built for every iOS 17 package.
+FORCED += ['_$sScf25isIsolatingCurrentContextSbSgyFTq', '_$sScfsE25isIsolatingCurrentContextSbSgyF']
 # What our own function replaces although the system has one, which it calls itself (scripts/compat_symbols.py, shims/mobile/SystemGesture.c).
 REPLACED = {'_$s7SwiftUI4ViewPAAE25encoreHighPriorityGesture_9includingQrqd___AA0G4MaskVtAA0G0Rd__lF' + end:
             '_$s7SwiftUI4ViewPAAE19highPriorityGesture_9includingQrqd___AA0F4MaskVtAA0F0Rd__lF' + end for end in ('', 'QOMQ')}
@@ -302,6 +305,17 @@ IOS26_EXTRA_WANTED = [
     '_$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ',
     '_$sSo8UIButtonC5UIKitE13ConfigurationV10clearGlassAEyFZ',
     '_$sSo8UIButtonC5UIKitE13ConfigurationV19prominentClearGlassAEyFZ',
+    # Framework additions the known Antigravity and Pure Writer builds import strongly.
+    '_$s8StoreKit19InvalidRequestErrorVMn',
+    '_$s8StoreKit19InvalidRequestErrorV4codes5Int64Vvg',
+    '_$s8StoreKit19InvalidRequestErrorV7messageSSvg',
+    '_$sSo8NSBundleC10FoundationE11__dsoHandleABSgSV_tcfC',
+    '_WKWebsiteDataTypeScreenTime',
+    '_os_security_config_get',
+    '_OBJC_CLASS_$_BGContinuedProcessingTask',
+    '_OBJC_METACLASS_$_BGContinuedProcessingTask',
+    '_OBJC_CLASS_$_BGContinuedProcessingTaskRequest',
+    '_OBJC_METACLASS_$_BGContinuedProcessingTaskRequest',
 ]
 
 if IOS26:
@@ -315,7 +329,19 @@ if IOS26:
         ('EncoreTipPopover26', ['../tweak/ios17/compat/TipPopover26.swift'], 'TipKit', []),
         ('EncoreSymbolTransition26', ['../tweak/ios17/compat/SymbolTransition26.swift'], 'UIKit',
          ['-import-objc-header', str(HERE / 'compat/SymbolTransition26.h')]),
+        ('EncoreInvalidRequest17', ['../tweak/ios17/compat/StoreKitInvalidRequest17.swift'], 'StoreKit', []),
+        ('EncoreBundleDsoHandle17', ['../tweak/ios17/compat/BundleDsoHandle17.swift'], 'Foundation', []),
+        ('EncoreObservations', ['../tweak/ios17/compat/Observations17.swift'], 'Observation', []),
     ])
+    # Swift 6.2 Span and Observation.Observations metadata/functions, which iOS 17.0 lacks. Antigravity
+    # imports all of them strongly; keep them fail-fast instead of relying on an SDK TBD listing them.
+    FORCED += ['_$ss4SpanVMa', '_$ss4SpanVMn',
+               '_$s11Observation12ObservationsVMn',
+               '_$s11Observation12ObservationsV17makeAsyncIteratorAC0E0Vyxq__GyF',
+               '_$s11Observation12ObservationsV8IteratorV4next9isolationxSgScA_pSgYi_tYaq_YKF',
+               '_$s11Observation12ObservationsV8IteratorV4next9isolationxSgScA_pSgYi_tYaq_YKFTu',
+               '_$s11Observation12ObservationsV8IteratorVMn',
+               '_$s11Observation12ObservationsVyACyxq_GxyYbq_YKYAccfC']
     CSOURCES.append('../tweak/ios17/compat/SymbolTransition26.m')
     MODULES.append(('EncoreLocalChecks17', ['../tweak/ios17/compat/LocalChecks17.swift',
                                              '../tweak/ios17/compat/DatabaseChecks17.swift',
@@ -334,7 +360,8 @@ if IOS26:
             SALVAGED.append(('Encore' + mod + 'Seam26', files, abi, []))
     for csrc in ('../tweak/ios17/compat/SQLiteOctets17.c', '../tweak/ios17/compat/ContainerAccess17.c',
                  '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/CheckWindow17.m',
-                 'mobile/SymbolTransforms.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m', 'modern/uikit/Controls_Glass.m', 'modern/uikit/Controls_Selectors.m'):
+                 'mobile/SymbolTransforms.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m', 'modern/uikit/Controls_Glass.m', 'modern/uikit/Controls_Selectors.m',
+                 '../tweak/ios17/compat/FrameworkSymbols26.m', '../tweak/ios17/compat/BackgroundContinued26.m'):
         CSOURCES.append(csrc)
         ALWAYS.append(csrc)
 
@@ -385,6 +412,7 @@ def ios26_runtime(run, objects):
     src_dir.mkdir(exist_ok=True)
     rel_files = []
     for src in (core / 'UTF8SpanIterators.swift', core / 'UTF8SpanFundamentals.swift',
+                SHIMS / 'missing/runtime/SpanDecl.swift',
                 proto / 'InlineArrayDecl.swift', proto / 'UTF8SpanDecl.swift',
                 proto / 'UTF8SpanHelpers.swift', proto / 'UTF8SpanStdlib.swift',
                 proto / 'StdlibInternals.swift', proto / 'Misc.swift', proto / 'TaskExecutorDecl.swift'):
@@ -485,7 +513,9 @@ def main():
         if name in ('EncoreSearchToolbar26', '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
-                    'modern/uikit/Controls_Glass.m', 'EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m'):
+                    'modern/uikit/Controls_Glass.m', 'EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m',
+                    'EncoreInvalidRequest17', 'EncoreBundleDsoHandle17', '../tweak/ios17/compat/FrameworkSymbols26.m',
+                    '../tweak/ios17/compat/BackgroundContinued26.m', 'EncoreObservations'):
             sys.exit(name + ' compilation failed\n' + error[-4000:])
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
         objects.pop(name, None)

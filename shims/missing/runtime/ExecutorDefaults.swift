@@ -53,6 +53,11 @@ extension SerialExecutor {
   // Apple's default traps. The runtime only calls it from Swift 6 isolation checks, which iOS 16 does not
   // have; a direct call from app code cannot be verified here, so it does nothing.
   public func checkIsolated() {}
+
+  // Added to SerialExecutor in Swift 6.2 (iOS 26 SDK). Apple's default returns nil when the executor cannot
+  // determine whether the current context is isolated to it; iOS 17.0 has no such runtime check, so nil is
+  // the faithful "unknown" answer.
+  public func isIsolatingCurrentContext() -> Bool? { return nil }
 }
 
 // ExecutorJob.init(_: UnownedJob)

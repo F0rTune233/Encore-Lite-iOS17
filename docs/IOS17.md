@@ -45,7 +45,8 @@ The UIKit TipKit controller uses the generic iOS 17 initializer, forwarding the 
 A per-tip eligibility reset leaves existing records intact on iOS 17.0. It cannot make dismissed tips eligible again.
 Symbol transitions keep their effect and options in memory. Archived transitions reopen with defaults.
 Buttons update their image immediately and report no pending transition. Continued background processing
-still requires OS support and is not emulated by these changes.
+still requires OS support: the exported classes let Pure Writer create and submit a request, but the
+system cannot deliver a continued-processing task on iOS 17.
 
 Not synced: the upstream combined installer/package layout and build without Xcode, iOS 16 composer sizing
 (`RepresentableTracking`, which is not part of the library for iOS 17), the `swift_getWitnessTable` authentication hook
@@ -69,6 +70,36 @@ which were not backported may still be missing.
 
 ## Changes since 0.4.15-ios17.0-ios26.21
 
+- A weak-link audit of every Mach-O in the known Antigravity 1.1 and Pure Writer 1.0.34 packages found no
+  hidden frameworks or extensions (Antigravity has one binary; Pure Writer's two Firebase/Google
+  frameworks import nothing). Their remaining unmatched strong imports were classified by what the
+  patcher does with them, and the iOS 17 library now supplies the callable ones:
+  - `Observation.Observations` (Swift 6.2): the six symbols Antigravity imports are built from Apple's
+    implementation in [Observations17.swift](../tweak/ios17/compat/Observations17.swift). The earlier
+    NULL async function pointer would be dereferenced at eight call sites. The Swift 6
+    `AsyncSequence`/`AsyncIteratorProtocol` conformance descriptors are deliberately not emitted: iOS 17
+    has the Swift 5.9 protocol layouts, and Antigravity only calls `makeAsyncIterator()` and
+    `next(isolation:)` directly. A client that dynamically needs those conformances still cannot use it.
+  - `Swift.Span` metadata accessor/descriptor (`SpanDecl.swift`, compiled with the other Swift 6.2
+    declarations) and `SerialExecutor.isIsolatingCurrentContext()` (returns `nil`, Apple's "unknown"
+    answer, plus its requirement descriptor).
+  - `StoreKit.InvalidRequestError` (`code: Int64`, `message: String`), `WKWebsiteDataTypeScreenTime`,
+    `os_security_config_get()` (no hardened-heap/TPRO/MTE flags on iOS 17), and
+    `Foundation.Bundle.init?(__dsoHandle:)` (swift-foundation's `dladdr` lookup, so resource bundles
+    resolve instead of receiving nil).
+  - `BackgroundTasks.BGContinuedProcessingTaskRequest` and `BGContinuedProcessingTask` are subclasses
+    of the iOS 17 `BGProcessingTaskRequest`/`BGProcessingTask` classes. Pure Writer has no class
+    availability guard in its cloud-sync path; its real gate is registration for the iOS 26 wildcard
+    identifier, which is expected to fail on iOS 17. Requests can be built and submitted, but the system
+    still cannot deliver a continued-processing task; the app's cast-failure path remains.
+  - After these ports, Antigravity's two remaining unmatched strong imports are Swift 6.2 conformance
+    descriptors (`EnumeratedSequence: Collection`, `AsyncThrowingStream.Continuation: Equatable`).
+    Neither is loaded by any instruction in Antigravity's `__text`, and a valid conformance cannot be
+    redeclared against the newer SDK while it already declares it, so they are left as weak imports.
+    Pure Writer has no unmatched strong imports. Static analysis only; new device crashes still need logs.
+- Two CI checks compile the extension sources and compare their emitted/imported names:
+  [FrameworkBackports26.py](../tests/mobile/FrameworkBackports26.py) and
+  [Observations17Test.py](../tests/mobile/Observations17Test.py).
 - The home tab's app list is split into **iOS 17.1–18 Apps** and **iOS 26+ Apps**. The Decrypt tab lists **iOS 26+ Encrypted Apps**
   first and keeps the other encrypted apps folded under **Other Encrypted Apps** until expanded.
 - decrypt.day downloads, the `Download by App Store Link / ID` entry, the download screen, the `encorelite://` URL scheme and the App Store
@@ -79,9 +110,13 @@ which were not backported may still be missing.
   `:memory:` connection and, only if the function is missing, registers UTF-8 and UTF-16 fallbacks for that connection. It no longer
   depends on SQL strings being in the main executable's `__cstring` or on dyld image index 0, which injected libraries can displace.
   Pure Writer's in-app diagnostic should show `octet_length：通过` after its embedded runtime is refreshed.
+- Antigravity's 21:38 crash on ios26.23 came from missing `SwiftUI.SearchToolbarBehavior` symbols: a generic witness accessor passed a
+  NULL conformance descriptor to `swift_getOpaqueTypeConformance2`. The SearchToolbar26 backport added in ios26.24 supplies them.
 - The 22:18 Antigravity crash on ios26.24 was a call through a weakly linked `swift_task_immediate`, an entry point iOS 17 does not
   have. `shims/mobile/ExecutorCheck.c` now exports it and retains and enqueues the task on its target executor, so Swift 6.2 immediate
-  tasks start soon instead of synchronously. The separate 21:38 crash in Swift's opaque-type metadata path is not addressed by this.
+  tasks start soon instead of synchronously.
+- Both fixes reach an app only through a new Patch: updating the embedded libraries alone does not rewrite imports that were added in a
+  newer runtime. Restore and re-Patch (or Patch/Update Patch with the new runtime) after installing a new package.
 - Earlier ios26.22 to ios26.24 changes remain: opt-in local save/path checks, general system capability detection, Swift task
   cancellation export, container-directory repair, SQLite error classification, network recheck, the SQLite fallback and SwiftUI search
   toolbar metadata.

@@ -87,6 +87,9 @@ _$sScF7enqueueyys11ExecutorJobVnFTq = 0
 // method SerialExecutor.checkIsolated()
 .globl _$sScf13checkIsolatedyyFTq
 _$sScf13checkIsolatedyyFTq = 0
+// method SerialExecutor.isIsolatingCurrentContext()
+.globl _$sScf25isIsolatingCurrentContextSbSgyFTq
+_$sScf25isIsolatingCurrentContextSbSgyFTq = 0
 // method SerialExecutor.enqueue(_:)
 .globl _$sScf7enqueueyys3JobVnFTq
 _$sScf7enqueueyys3JobVnFTq = 0
