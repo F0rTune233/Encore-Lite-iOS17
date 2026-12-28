@@ -31,6 +31,11 @@ extension ToolbarDefaultItemKind {
     public static var title: ToolbarDefaultItemKind { .sidebarToggle }
 }
 
+extension ContainerBackgroundPlacement {
+    // iOS 17 has no place behind all columns; that of the navigation is the nearest.
+    public static var navigationSplitView: ContainerBackgroundPlacement { .navigation }
+}
+
 extension ViewAlignedScrollTargetBehavior.LimitBehavior {
     public static var alwaysByOne: ViewAlignedScrollTargetBehavior.LimitBehavior { .always }
     public static var alwaysByFew: ViewAlignedScrollTargetBehavior.LimitBehavior { .always }

@@ -8,6 +8,22 @@ the control app's menu for a patched app also offers to open it.
 
 It needs ElleKit, AppSync Unified, ldid and launchctl. SpringBoard has to be restarted once after AppSync Unified is installed.
 
+## Extended branch and upstream 0.5.5
+
+This branch retains the separate `dev.px86.encore-lite17` package. The extended workflow builds its library for 17.0.
+The [upstream 0.5.5 package](https://github.com/px86-dev/Encore-Lite/blob/45d16b318bd9a456edacd2f6c94522c17086477b/tweak/package/control)
+replaces the separate package. Keep only one installed.
+
+The extended build checks these upstream UI fixes against the platform and library export lists.
+
+- The Objective-C and Swift forms of UITraitListEnvironment allow registration for changes and return the unspecified default.
+- UISearchTab uses the existing UITab implementation, a localized title and a magnifying glass.
+- ContainerBackgroundPlacement.navigationSplitView uses the navigation background.
+
+The iOS 26 text selection adapter uses the first range, clamped to the current text. The TipKit fallback uses the
+generic iOS 17 presentation API. It does not update a presentation binding or honor a custom attachment anchor.
+The upstream combined installer, runtime hook changes and iOS 16 composer sizing are outside this UI backport.
+
 ## Tested
 
 | System | Device | |
