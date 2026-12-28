@@ -153,16 +153,6 @@ jobs:
         timeout-minutes: 20
         run: python3 -u tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
 
-      - name: Diagnose Swift compatibility autolink
-        if: failure()
-        run: |
-          for f in build/ios17/ref/17.0/compat/*.o; do
-            if otool -l "$f" 2>/dev/null | grep -q 'swiftCompatibilitySpan'; then
-              echo "== $f"
-              otool -l "$f" | grep -B2 -A2 'swiftCompatibilitySpan' || true
-            fi
-          done
-
       - name: Test Observation backport against iOS 17 imports
         run: python3 tests/mobile/Observations17Test.py
 

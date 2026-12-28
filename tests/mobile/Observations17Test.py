@@ -58,6 +58,12 @@ ENCORE_PROVIDED = {
     "_swift_task_getTaskName",
 }
 
+# Emitted by the compiler for availability checks; libSystem has it since iOS 13.5 and later, though
+# the reference TBDs the offline index is built from omit private C entry points.
+SYSTEM_PROVIDED = {
+    "___isPlatformVersionAtLeast",
+}
+
 
 def load_ios17_checker():
     """Return (description, predicate) for the iOS 17.0 symbol set, or (None, None).
@@ -178,6 +184,7 @@ def main():
         missing = sorted(
             s for s in undefined
             if s not in ENCORE_PROVIDED
+            and s not in SYSTEM_PROVIDED
             and s not in provided
             and not s.startswith("__swift_FORCE_LOAD_$_")
             and not in_ios17(s)
