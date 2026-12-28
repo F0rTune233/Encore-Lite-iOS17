@@ -33,6 +33,7 @@ int main(void) {
     // A single old credential.bin is still found (the upgrade path).
     NSData *legacy = bytes("0123456789abcdef");
     NSError *why = nil;
+    NSString *credentialError = nil;
     check([fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @(0700)} error:&why],
           @"create the test folder");
     NSString *single = ELFairPlaySingleCredentialPath();
@@ -48,7 +49,7 @@ int main(void) {
         @{@"id": firstID, @"label": @"Main", @"appleID": @"user@example.com", @"credential": first, @"created": NSDate.date},
         @{@"id": secondID, @"label": @"Other", @"appleID": @"other@example.com", @"credential": second, @"created": NSDate.date},
     ];
-    check(ELFairPlayWriteCredentialList(entries, &why), @"write two credentials");
+    check(ELFairPlayWriteCredentialList(entries, &credentialError), @"write two credentials");
     NSArray<NSDictionary *> *list = ELFairPlayReadCredentialList();
     check(list.count == 2, @"both credentials read back");
     check([list[0][@"id"] isEqual:firstID] && [list[0][@"label"] isEqual:@"Main"] && [list[0][@"appleID"] isEqual:@"user@example.com"],
@@ -83,12 +84,12 @@ int main(void) {
     check([normalized[0][@"label"] isEqual:@""] && [normalized[0][@"appleID"] isEqual:@""], @"missing label and Apple ID become empty strings");
     check([normalized[1][@"id"] length] > 0 && [normalized[1][@"label"] isEqual:@""] && [normalized[1][@"appleID"] isEqual:@""]
           && [normalized[1][@"created"] isKindOfClass:NSDate.class], @"empty or wrong-typed fields get defaults");
-    check(ELFairPlayWriteCredentialList(dirty, &why), @"writing a dirty list normalizes it");
+    check(ELFairPlayWriteCredentialList(dirty, &credentialError), @"writing a dirty list normalizes it");
     NSArray<NSDictionary *> *afterDirty = ELFairPlayReadCredentialList();
     check(afterDirty.count == 2 && [afterDirty[1][@"credential"] isEqualToData:second], @"normalized list reads back");
 
     // Removing the last credential writes an empty list, which hides the legacy file for good.
-    check(ELFairPlayWriteCredentialList(@[], &why), @"write an empty list");
+    check(ELFairPlayWriteCredentialList(@[], &credentialError), @"write an empty list");
     check(ELFairPlayReadCredentialList().count == 0, @"empty list reads as zero, not nil");
     check(ELFairPlayCredentials().count == 0, @"empty list hides the legacy credential");
     check(!ELFairPlayHasCredentials(), @"removing every credential sticks");
