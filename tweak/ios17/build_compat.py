@@ -193,6 +193,9 @@ FORCED += [l.split()[0] for l in (SHIMS / 'mobile/forced.txt').read_text().split
 FORCED += ['_$s9SwiftData6SchemaC16PropertyMetadataV4name7keypath12defaultValue8metadataAESS_s10AnyKeyPathCypSgAA0cD0_pSgtcfC']
 # Bank data, which FinanceKit has since iOS 17.4 (compat/Finance17.c).
 FORCED += ['_$s10FinanceKit0A5StoreC15isDataAvailableySbAC0E4TypeOFZ']
+# Swift 6.2 Task.immediate / TaskGroup.addImmediateTask call this entry point, which iOS 17.0 lacks
+# (shims/mobile/ExecutorCheck.c provides an enqueue fallback).
+FORCED += ['_swift_task_immediate']
 # What our own function replaces although the system has one, which it calls itself (scripts/compat_symbols.py, shims/mobile/SystemGesture.c).
 REPLACED = {'_$s7SwiftUI4ViewPAAE25encoreHighPriorityGesture_9includingQrqd___AA0G4MaskVtAA0G0Rd__lF' + end:
             '_$s7SwiftUI4ViewPAAE19highPriorityGesture_9includingQrqd___AA0F4MaskVtAA0F0Rd__lF' + end for end in ('', 'QOMQ')}

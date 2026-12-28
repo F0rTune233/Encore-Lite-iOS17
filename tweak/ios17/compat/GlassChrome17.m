@@ -9,6 +9,7 @@ UIVisualEffect *encoreGlassBlur(BOOL clear) {
 // accessibility and all of the application's controls alone.
 @interface EncoreGlassRim17 : UIView
 @property (nonatomic, strong) UIColor *wash;
+@property (nonatomic) BOOL opaqueBacking;
 @property (nonatomic, weak) UIVisualEffectView *host;
 @end
 
@@ -22,7 +23,12 @@ UIVisualEffect *encoreGlassBlur(BOOL clear) {
     self.layer.cornerCurve = self.host.layer.cornerCurve;
     self.layer.borderWidth = high ? 1.5 : 1;
     self.layer.borderColor = [ink colorWithAlphaComponent:high ? 0.55 : (dark ? 0.32 : 0.16)].CGColor;
-    self.backgroundColor = [(self.wash ?: UIColor.whiteColor) colorWithAlphaComponent:self.wash ? 0.14 : (dark ? 0.09 : 0.18)];
+    if (self.opaqueBacking) {
+        // Keep a pure glass control present even over a uniform backdrop.
+        self.backgroundColor = dark ? [UIColor colorWithWhite:0.16 alpha:1] : [UIColor colorWithWhite:0.96 alpha:1];
+    } else {
+        self.backgroundColor = [(self.wash ?: UIColor.whiteColor) colorWithAlphaComponent:self.wash ? 0.14 : (dark ? 0.09 : 0.18)];
+    }
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
     [super traitCollectionDidChange:previous];
@@ -30,7 +36,7 @@ UIVisualEffect *encoreGlassBlur(BOOL clear) {
 }
 @end
 
-void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color) {
+void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color, BOOL opaqueBacking) {
     static char key;
     if (!host) return;
     EncoreGlassRim17 *rim = objc_getAssociatedObject(host, &key);
@@ -51,5 +57,6 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
     }
     if (rim.superview != host.contentView) [host.contentView insertSubview:rim atIndex:0];
     rim.wash = color;
+    rim.opaqueBacking = opaqueBacking;
     [rim setNeedsLayout];
 }

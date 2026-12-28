@@ -36,11 +36,6 @@
   <dict/>
   <key>UIApplicationSceneManifest</key>
   <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
-  <key>CFBundleURLTypes</key>
-  <array><dict>
-    <key>CFBundleURLName</key><string>dev.px86.encorelite</string>
-    <key>CFBundleURLSchemes</key><array><string>encorelite</string></array>
-  </dict></array>
   <key>CFBundleIcons</key>
   <dict>
     <key>CFBundlePrimaryIcon</key>

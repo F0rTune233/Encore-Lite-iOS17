@@ -35,21 +35,6 @@ static void addOctets(sqlite3 *db) {
     }
 }
 
-// Don't initialize SQLite early in processes with no use of this API.
-// Search bounded, read-only SQL literals; no database files are opened.
-static int needsOctets(const char *p, size_t size) {
-    const size_t len = sizeof("octet_length") - 1;
-    while (size >= len) {
-        const char *q = memchr(p, '_', size);
-        if (!q) break;
-        const size_t i = (size_t)(q - p);
-        if (i >= 5 && size - i >= len - 5 && !strncasecmp(q - 5, "octet_length", len)) return 1;
-        size -= i + 1;
-        p = q + 1;
-    }
-    return 0;
-}
-
 // Probe only a disposable connection. Preserve vendor backports and
 // extensions installed before this one. Never register on newer SQLite.
 static int octetsMissing(sqlite3 *db) {
@@ -70,29 +55,22 @@ static pthread_once_t checkOnce = PTHREAD_ONCE_INIT;
 static int enableOctets;
 
 #if defined(__APPLE__) && !defined(ENCORE_TEST_OCTETS)
-#include <mach-o/dyld.h>
-#include <mach-o/getsect.h>
 #define EXPORT_OPEN __asm__("_sqlite3_open_v2") __attribute__((visibility("default"), used))
 static void resolveOpen(void) {
     // Use the two-level system library handle, not our own exported name.
     void *library = dlopen("/usr/lib/libsqlite3.dylib", RTLD_LAZY | RTLD_LOCAL);
     if (library) systemOpen = (OpenV2)dlsym(library, "sqlite3_open_v2");
 }
-static int appUsesOctets(void) {
-    const struct mach_header_64 *image = (const struct mach_header_64 *)_dyld_get_image_header(0);
-    if (!image || image->magic != MH_MAGIC_64) return 0;
-    unsigned long size = 0;
-    const char *strings = (const char *)getsectiondata(image, "__TEXT", "__cstring", &size);
-    return strings && needsOctets(strings, size);
-}
 #else
 #define EXPORT_OPEN
 static void resolveOpen(void) { systemOpen = sqlite3_open_v2; }
-static int appUsesOctets(void) { return 1; }
 #endif
 
 static void checkOctets(void) {
-    if (sqlite3_libversion_number() >= 3043000 || !appUsesOctets()) return;
+    // Probe a disposable connection on the first open_v2. No string scan of
+    // the main executable: injected dylibs can change dyld's image order, and
+    // SQL may live outside __cstring or a vendor may report 3.43+ without the
+    // function. SQLite is already being opened, so one :memory: probe is cheap.
     sqlite3 *probe = NULL;
     int rc = systemOpen(":memory:", &probe, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL);
     enableOctets = rc == SQLITE_OK && octetsMissing(probe);

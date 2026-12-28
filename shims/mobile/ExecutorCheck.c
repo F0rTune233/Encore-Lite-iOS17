@@ -97,3 +97,20 @@ bool swift_task_isCurrentExecutor(ExecutorRef executor) {
     dispatch_queue_t queue = *(dispatch_queue_t *)((char *)executor.identity + kQueueFieldOffset);
     return queue != NULL && currentQueue() == queue;
 }
+
+// Task.immediate and TaskGroup.addImmediateTask (Swift 6.2+) create their task with enqueueJob=false and then call
+// swift_task_immediate. The iOS 17 runtime's taskCreateFlags only knows bits 0-14, so bit 16 (the immediate flag) is
+// ignored and the task is left ready but not queued. iOS 17 also has no swift_task_immediate, so the app's import would
+// otherwise be weak-linked to NULL (Antigravity crashed at PC=0 right after calling it). Queue the task on the target
+// executor instead: it starts soon rather than synchronously, which is the documented safe degradation. StartOnMainActor.c
+// uses the same enqueue fallback for swift_task_startOnMainActor. Retain once because an enqueue takes the reference that
+// a synchronous start would consume.
+extern __attribute__((swiftcall)) void swift_task_enqueue(void *job, ExecutorRef executor);
+extern void *swift_retain(void *object);
+
+__attribute__((swiftcall, visibility("default"), used))
+void swift_task_immediate(void *task, ExecutorRef targetExecutor) {
+    if (!task) return;
+    swift_retain(task);
+    swift_task_enqueue(task, targetExecutor);
+}

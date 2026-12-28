@@ -75,24 +75,14 @@ def installer():
     return out
 
 
-def store():
-    out = WORK / 'EncoreStore.dylib'
-    run('clang', *IOS, '-arch', 'arm64', '-arch', 'arm64e', '-fobjc-arc', '-Wall', '-Werror', '-dynamiclib', '-install_name', '/' + JB + TWEAKS + out.name,
-        ROOT / 'tweak/store/EncoreStore.m', '-framework', 'Foundation', '-framework', 'UIKit', '-framework', 'QuartzCore', '-o', out)
-    run('ldid', '-S', out)
-    return out
-
-
 def app():
     source = ROOT / 'tweak/app'
     out = WORK / 'EncoreLite.app'
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
-    run('clang', *IOS, '-fobjc-arc', '-Wall', *(source / n for n in ('EncoreLite.m', 'DecryptDay.m', 'Install.m')), '-lz', '-o', out / 'EncoreLite',
+    run('clang', *IOS, '-fobjc-arc', '-Wall', source / 'EncoreLite.m', '-lz', '-o', out / 'EncoreLite',
         *(x for f in ('UIKit', 'Foundation', 'CoreGraphics', 'UserNotifications', 'WebKit') for x in ('-framework', f)))
     info = plistlib.loads((source / 'Info.plist').read_bytes())
-    if not IOS26:
-        info.pop('CFBundleURLTypes')                    # a link that starts a download from decrypt.day
     (out / 'Info.plist').write_bytes(plistlib.dumps(info))
     for name in ('AppIcon60x60@2x', 'AppIcon60x60@3x', 'mark@2x', 'mark@3x'): shutil.copy(source / 'icons' / (name + '.png'), out)
     for table in sorted(source.glob('*.lproj/Localizable.strings')):
@@ -127,16 +117,15 @@ def main():
     WORK.mkdir(parents=True)
     with ThreadPoolExecutor() as pool:
         tasks = [pool.submit(f) for f in (patcher, decrypter, installer, app)]
-        store_f = pool.submit(store) if IOS26 else None
         patch, helper, hook, control = (f.result() for f in tasks)
-        store_lib = store_f.result() if store_f else None
     libraries, texts = {}, {}
     for system in SYSTEMS:
         compat = OUT / 'ref' / system / 'compat'
         for name in ('EncoreApps16.dylib', 'libswift_errno.dylib', 'libswift_stdio.dylib', 'libswift_signal.dylib'):        # the first as the shims look for it
             libraries['usr/lib/encore-lite/%s/%s' % (system, name)] = (library(compat / name.replace('EncoreApps16', 'EncoreApps17'), system + '/' + name), 0o755)
         texts.update({'usr/share/encore-lite/%s/%s' % (system, p.name): (p, 0o644) for p in sorted((compat / 'data').iterdir())})
-    # Not into TestFlight (or AppStore unless --ios26 enables decrypt.day + pageVersion spoof).
+    # TestFlight is left out. Non-extended builds also leave the App Store alone; the extended build
+    # keeps the installer hook there for the compatibility switch.
     filter_ = WORK / 'EncoreInstaller.plist'; rules = plistlib.loads((ROOT / 'tweak/installer/EncoreInstaller.plist').read_bytes())
     drop = ('com.apple.TestFlight', 'TestFlight') if IOS26 else ('com.apple.AppStore', 'AppStore', 'com.apple.TestFlight', 'TestFlight')
     for names in rules['Filter'].values():
@@ -149,7 +138,6 @@ def main():
         **libraries, **texts,
         TWEAKS + 'EncoreInstaller.dylib': (hook, 0o755),
         TWEAKS + 'EncoreInstaller.plist': (filter_, 0o644),
-        **({TWEAKS + 'EncoreStore.dylib': (store_lib, 0o755), TWEAKS + 'EncoreStore.plist': (ROOT / 'tweak/store/EncoreStore.plist', 0o644)} if IOS26 else {}),
         **{'Applications/EncoreLite.app/' + str(p.relative_to(control)): (p, 0o755 if p.name == 'EncoreLite' else 0o644) for p in sorted(control.rglob('*')) if p.is_file()},
         'usr/share/doc/encore-lite/LICENSE': (ROOT / 'LICENSE', 0o644),
         'usr/share/doc/encore-lite/THIRD_PARTY_NOTICES.md': (ROOT / 'THIRD_PARTY_NOTICES.md', 0o644),
@@ -170,12 +158,11 @@ def main():
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
             **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
     if IOS26:
-        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.24', control_)
-        # Default decrypt.day to "newest" (iOS 26/27 apps only) on first install, owned by mobile (501:501) so EncoreLite.app can change it.
+        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.25', control_)
+        # decrypt.day is gone. Remove its old switch, which could still make the
+        # App Store tweak or installer look for it, and reload the App Store.
         extra_post = (
-            f'[ -f "{SYSTEM}/private/var/tmp/encore-decryptday.on" ] || printf "newest" > "{SYSTEM}/private/var/tmp/encore-decryptday.on"\n'
-            f'chown 501:501 "{SYSTEM}/private/var/tmp/encore-decryptday.on" 2>/dev/null || true\n'
-            f'chmod 666 "{SYSTEM}/private/var/tmp/encore-decryptday.on" 2>/dev/null || true\n'
+            f'rm -f "{SYSTEM}/private/var/tmp/encore-decryptday.on" "{SYSTEM}/private/var/tmp/encore-decryptday.on.new"\n'
             'killall -9 AppStore 2>/dev/null || true\n'
         )
         post = meta['postinst'][0].decode().replace('\nexit 0', '\n' + extra_post + 'exit 0')

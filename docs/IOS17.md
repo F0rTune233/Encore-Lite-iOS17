@@ -3,8 +3,8 @@
 `dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0 to 17.3.1, on rootless (`iphoneos-arm64`) and RootHide
 (`iphoneos-arm64e`) jailbreaks.
 It shares the installer hook, the patcher and the control app with the package for iOS 16 ([TWEAK.md](TWEAK.md)); what differs is built
-with `ENCORE_SYSTEM=17` or is in [tweak/ios17](../tweak/ios17). Without that definition the iOS 16 package keeps its behaviour, except that
-the control app's menu for a patched app also offers to open it.
+with `ENCORE_SYSTEM=17` or is in [tweak/ios17](../tweak/ios17). Since ios26.25 the control app also drops decrypt.day downloads and the
+App Store button redirect, so the iOS 17 package no longer installs `EncoreStore`; the extended workflow only builds iOS 17.
 
 It needs ElleKit (1.2 or later recommended), AppSync Unified, ldid and launchctl. SpringBoard has to be restarted once after AppSync Unified is installed.
 
@@ -64,7 +64,30 @@ library-driven patch classification and "Patch Anyway" (they depend on the unifi
 
 That an app opens does not say that all of it works. Known problems: Airalo ends itself in its payment library, ChatGPT's widget exceeds
 the memory limit, and features that need a whole framework of iOS 18, such as Vision's new requests, are not there.
-Apps that require iOS 26 cannot run.
+Apps that require iOS 26 can be decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
+which were not backported may still be missing.
+
+## Changes since 0.4.15-ios17.0-ios26.21
+
+- The home tab's app list is split into **iOS 17.1–18 Apps** and **iOS 26+ Apps**. The Decrypt tab lists **iOS 26+ Encrypted Apps**
+  first and keeps the other encrypted apps folded under **Other Encrypted Apps** until expanded.
+- decrypt.day downloads, the `Download by App Store Link / ID` entry, the download screen, the `encorelite://` URL scheme and the App Store
+  GET* redirect were removed. The home tab now points to the local Decryption tab. The package no longer builds or installs `EncoreStore`;
+  the control app no longer builds `DecryptDay.m` or `Install.m`, and the install script removes the old
+  `/private/var/tmp/encore-decryptday.on` switch. The App Store compatibility switch remains.
+- Older SQLite lacks `octet_length`. `EncoreApps17.dylib` now wraps `sqlite3_open_v2`: on the first open it probes a disposable
+  `:memory:` connection and, only if the function is missing, registers UTF-8 and UTF-16 fallbacks for that connection. It no longer
+  depends on SQL strings being in the main executable's `__cstring` or on dyld image index 0, which injected libraries can displace.
+  Pure Writer's in-app diagnostic should show `octet_length：通过` after its embedded runtime is refreshed.
+- The 22:18 Antigravity crash on ios26.24 was a call through a weakly linked `swift_task_immediate`, an entry point iOS 17 does not
+  have. `shims/mobile/ExecutorCheck.c` now exports it and retains and enqueues the task on its target executor, so Swift 6.2 immediate
+  tasks start soon instead of synchronously. The separate 21:38 crash in Swift's opaque-type metadata path is not addressed by this.
+- Earlier ios26.22 to ios26.24 changes remain: opt-in local save/path checks, general system capability detection, Swift task
+  cancellation export, container-directory repair, SQLite error classification, network recheck, the SQLite fallback and SwiftUI search
+  toolbar metadata.
+- Pure regular Liquid Glass (no tint) now gets an opaque backing in both the SwiftUI and UIKit fallbacks, so its shape and labels stay
+  visible on uniform backgrounds. Clear and tinted glass keep their translucency.
+- CI no longer looks for commit-message markers: every push builds both the standalone iOS 17 runtime and the RootHide `.deb`.
 
 ## What differs from iOS 16
 
@@ -102,7 +125,8 @@ Apps that require iOS 26 cannot run.
 - **The control app gets permission for the network.** iPhones made for mainland China ask for each app, but may not ask for one that a
   jailbreak installed. `encore-patch network` allows it once, on those iPhones only; `encore-patch network always` does it on any.
   This has not been tried on such an iPhone.
-- decrypt.day downloads, exporting an app as an IPA, TestFlight betas, and the App Store page without its "Requires iOS" banner are for iOS 16 only.
+- decrypt.day downloads are no longer included; the home tab points to the local Decryption tab instead. Exporting an app as an IPA,
+  TestFlight betas, and the App Store page without its "Requires iOS" banner are for iOS 16 only.
 
 `/private/var/tmp/encore-installer.off` turns the hook off, as on iOS 16.
 
@@ -123,6 +147,7 @@ the logs or included in an exported log archive.
 
 The Decrypt tab can:
 
+- Show encrypted apps that need iOS 26 or later first; the other encrypted apps stay folded until expanded.
 - Decrypt an encrypted installed app to a plain IPA. It copies the app, decrypts the copy and packs it; the installed app
   is not changed. This also works for App Store apps that run on this iOS already, not only for ones that need a newer iOS.
 - Decrypt an encrypted `.ipa` chosen from Files. The chosen file is copied to `/private/var/tmp/encore-fairplay/incoming.ipa`
@@ -162,7 +187,8 @@ python3 tweak/ios17/package.py                                   build/ios17/dev
 ```
 
 `package.py --roothide` makes the package for RootHide (`iphoneos-arm64e`). It ran on iOS 17.2.1.
-`package.py 17.0` makes a test package for one system only. The version is in `tweak/ios17/package/control`.
+`package.py 17.0` makes a test package for one system only. `tweak/ios17/package/control` holds the base version and
+`tweak/ios17/package.py` appends the `ios26.N` suffix. The GitHub workflow builds both the standalone runtime and the `.deb` on every push.
 
 `build_compat.py` compiles the shims this repository has for iOS 16 together with [tweak/ios17/compat](../tweak/ios17/compat), and exports
 what the SDK or iOS 18.6 has and the system lacks. `salvage.py` and `without_dups.py` leave out declarations the system has.

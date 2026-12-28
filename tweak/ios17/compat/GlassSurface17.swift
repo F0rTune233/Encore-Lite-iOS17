@@ -1,5 +1,9 @@
 // SwiftUI 17 materials sample the backdrop. The specular wash and rim
 // remain visible even when there is no detail to blur, e.g. a black canvas.
+// Pure regular glass (no tint) also gets an opaque backing: on a flat or
+// static backdrop the material alone nearly disappears, leaving the
+// control's shape and labels hard to read. Clear and tinted glass keep
+// their translucency.
 import SwiftUI
 
 struct EncoreGlassSurface<S: Shape>: View {
@@ -16,6 +20,8 @@ struct EncoreGlassSurface<S: Shape>: View {
         self.tint = tint
     }
 
+    private var pureRegularGlass: Bool { !clear && tint == nil }
+
     var body: some View {
         let dark = scheme == .dark
         let high = contrast == .increased
@@ -25,6 +31,9 @@ struct EncoreGlassSurface<S: Shape>: View {
             if opaque {
                 shape.fill(Color(white: dark ? 0.19 : 0.95))
             } else {
+                if pureRegularGlass {
+                    shape.fill(Color(white: dark ? 0.16 : 0.96))
+                }
                 shape.fill(material)
             }
             if let tint { shape.fill(tint.opacity(clear ? 0.10 : 0.18)) }

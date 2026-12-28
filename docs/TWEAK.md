@@ -186,6 +186,9 @@ An Apple Watch app inside an app is left alone by both.
 
 ## Apps from decrypt.day (0.4.0)
 
+> The iOS 17 extended package no longer includes decrypt.day downloads or `EncoreStore` since ios26.25; this section documents the iOS 16
+> package and the shared source history.
+
 iOS 16's kernel cannot open the encryption of apps that need iOS 26 or 27 (`fairplayOpen` fails with -42028, also when the app is caught at its
 start as TrollDecryptJB does). They have to come decrypted. The control app has three choices, kept in `/private/var/tmp/encore-decryptday.on`
 ([DecryptDayMode.h](../tweak/DecryptDayMode.h)):

@@ -21,10 +21,6 @@ static void custom(sqlite3_context *ctx, int count, sqlite3_value **args) {
 }
 
 int main(void) {
-    assert(!needsOctets("octet_length", 11));
-    assert(needsOctets("octet_length", 12));
-    assert(needsOctets("\0SELECT OCTET_LENGTH(x)", 23));
-    assert(!needsOctets("select length(c)", 16));
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
     sqlite3_stmt *s = NULL;

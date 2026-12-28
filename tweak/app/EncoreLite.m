@@ -1,7 +1,6 @@
 // Encore Lite: the app that controls Encore Lite on the phone.
 //
 //   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
-//   decrypt.day downloads     off, only for apps for iOS 26 and 27, or for all that need a newer iOS (DecryptDay.m, Install.m)
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
 //   Apps                      those that need a newer iOS and what became of them, with Patch and Restore for each
 //   Live Log                  what encore-patch and its decryption helper write, as they write it
@@ -13,7 +12,6 @@
 //   Export Logs               one zip of Encore's logs and the crash reports that concern it
 //
 // It runs as mobile and changes no app itself. encore-patch says what there is in files (report in patcher/main.mm) and does what this
-#import "../DecryptDayMode.h"
 #import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
 #include <errno.h>
@@ -25,8 +23,6 @@
 #include <unistd.h>
 #include <zlib.h>
 #import "../Localization.h"
-#import "DecryptDay.h"
-#import "Install.h"
 #include <dlfcn.h>
 #include <objc/message.h>
 
@@ -172,27 +168,6 @@ static BOOL allowNetwork(void) {
 
 static BOOL there(NSString *file) { return !access(file.fileSystemRepresentation, F_OK); }
 static BOOL reportsNewer(void) { return !there(kOffFile); }
-// EncoreStore, which shows GET*, works on iOS 16 (and iOS 17 in the iOS 26 extended build).
-static BOOL hasDecryptDay(void) {
-    const NSInteger major = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
-#ifdef ENCORE_IOS26
-    return major == 16 || major == 17;
-#else
-    return major == 16;
-#endif
-}
-static NSString *decryptDayName(void) { return @[@"off", @"iOS 26 and 27", @"all"][ELDecryptDay()]; }       // for the logs
-static NSString *setDecryptDay(ELDecryptDayMode mode) {
-    if (mode == ELDecryptDayOff) return unlink(EL_DECRYPT_DAY_FILE) && errno != ENOENT ? @(strerror(errno)) : nil;
-    // Written beside it first: the App Store may look at any time.
-    const char *next = EL_DECRYPT_DAY_FILE ".new", *text = mode == ELDecryptDayNewest ? "newest" : "all";
-    unlink(next);
-    int fd = open(next, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
-    if (fd < 0) return @(strerror(errno));
-    const BOOL whole = write(fd, text, strlen(text)) == (ssize_t)strlen(text);
-    if (close(fd) || !whole || rename(next, EL_DECRYPT_DAY_FILE)) { NSString *why = @(strerror(errno)); unlink(next); return why; }
-    return nil;
-}
 // The switches are on without their file.
 static NSString *setSwitch(NSString *file, BOOL on) {
     if (on) return unlink(file.fileSystemRepresentation) && errno != ENOENT ? @(strerror(errno)) : nil;
@@ -364,8 +339,8 @@ static void removeZips(void) {
 }
 static NSURL *exportLogs(void) {
     Zip *zip = [Zip new]; NSArray *apps = appList(); struct utsname machine; uname(&machine);
-    NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\ndecrypt.day downloads: %@\nAutomatic updates: %@\nJailbreak: %@\nNetwork: %@\n",
-        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", decryptDayName(), updatesByItself() ? @"on" : @"off", jailbreakName(), networkState()];
+    NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\nAutomatic updates: %@\nJailbreak: %@\nNetwork: %@\n",
+        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", updatesByItself() ? @"on" : @"off", jailbreakName(), networkState()];
     NSDictionary *space = [NSFileManager.defaultManager attributesOfFileSystemForPath:NSHomeDirectory() error:nil];
     if (space[NSFileSystemFreeSize]) [summary appendFormat:@"Storage: %@ free of %@\n",
         [NSByteCountFormatter stringFromByteCount:[space[NSFileSystemFreeSize] longLongValue] countStyle:NSByteCountFormatterCountStyleFile],
@@ -696,7 +671,7 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
 }
 @end
 
-// ---- decrypt.day download screen --------------------------------------------
+// ---- crash reports ---------------------------------------------------------------
 // One report: what it says in short, then all of it.
 @interface CrashReport : UIViewController
 @property (nonatomic, copy) NSDictionary *crash;
@@ -770,107 +745,6 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
     if (!_crashes.count) return;
     CrashReport *page = [CrashReport new]; page.crash = _crashes[at.row];
     [self.navigationController pushViewController:page animated:YES];
-}
-@end
-
-@interface DownloadVC : UIViewController
-- (void)start:(NSString *)appID name:(NSString *)name;       // `name`: what the App Store calls the app
-@end
-@implementation DownloadVC {
-    UIButton *_close;
-    UIActivityIndicatorView *_spinner;
-    UIImageView *_result;
-    UILabel *_status;
-    DecryptDayDownloader *_downloader;
-    BOOL _installing;
-}
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.backgroundColor = UIColor.systemBackgroundColor;
-
-    _close = [UIButton buttonWithType:UIButtonTypeSystem];
-    _close.titleLabel.font = [UIFont systemFontOfSize:17];
-    [_close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
-
-    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
-    _result = [UIImageView new];
-    _result.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:44];
-
-    _status = [UILabel new];
-    _status.font = [UIFont systemFontOfSize:15];
-    _status.textAlignment = NSTextAlignmentCenter;
-    _status.numberOfLines = 0;
-
-    for (UIView *v in @[_close, _spinner, _result, _status]) {
-        v.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.view addSubview:v];
-    }
-    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [_close.topAnchor constraintEqualToAnchor:g.topAnchor constant:8],
-        [_close.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:20],
-        [_close.heightAnchor constraintEqualToConstant:44],
-        [_spinner.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [_spinner.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
-        [_result.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [_result.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
-        [_status.topAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:40],
-        [_status.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:32],
-        [_status.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-32],
-    ]];
-}
-- (void)start:(NSString *)appID name:(NSString *)name {
-    if (_installing) return;
-    [_downloader cancel];
-    _close.hidden = NO;
-    _result.image = nil;
-    [_spinner startAnimating];
-    [_close setTitle:EL(@"cancel") forState:UIControlStateNormal];
-    _status.textColor = UIColor.secondaryLabelColor;
-    _status.text = EL(@"starting");
-    _downloader = [DecryptDayDownloader new];
-    __weak typeof(self) weakSelf = self;
-    [_downloader downloadApp:appID inHost:self.view.window progress:^(NSString *message) {
-        typeof(self) me = weakSelf;
-        if (me && me->_spinner.animating) me->_status.text = message;
-    } completion:^(NSString *status, NSString *path, NSString *error) {
-        if (error) [weakSelf finish:status failed:YES];
-        else [weakSelf install:path appID:appID name:name];
-    }];
-}
-- (void)install:(NSString *)path appID:(NSString *)appID name:(NSString *)name {
-    _installing = YES;
-    _close.hidden = YES;                    // iOS cannot stop an installation halfway
-    UIApplication *app = UIApplication.sharedApplication;
-    __block UIBackgroundTaskIdentifier task = [app beginBackgroundTaskWithExpirationHandler:^{ [app endBackgroundTask:task]; task = UIBackgroundTaskInvalid; }];
-    EncoreInstallIPA(path, [appID stringByReplacingOccurrencesOfString:@"id" withString:@""], name, stateFolder(), ^(NSString *message) {
-        self->_status.text = message;
-    }, ^(NSString *error) {
-        self->_installing = NO;
-        self->_close.hidden = NO;
-        if (error) [self finish:error failed:YES];
-        else [self returnToStore];
-        if (task != UIBackgroundTaskInvalid) [app endBackgroundTask:task];
-    });
-}
-// The App Store is still on the page the download was started from.
-- (void)returnToStore {
-    BOOL inFront = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
-    [self dismissViewControllerAnimated:!inFront completion:nil];
-    if (!inFront) return;                   // the user is elsewhere by now
-    openApp(@"com.apple.AppStore");
-}
-- (void)finish:(NSString *)status failed:(BOOL)failed {
-    [_spinner stopAnimating];
-    _result.image = [UIImage systemImageNamed:failed ? @"exclamationmark.triangle" : @"checkmark.circle"];
-    _result.tintColor = failed ? UIColor.systemRedColor : UIColor.systemGreenColor;
-    _status.textColor = UIColor.labelColor;
-    _status.text = status;
-    if (!failed) [_close setTitle:EL(@"done") forState:UIControlStateNormal];
-}
-- (void)closeTapped {
-    [_downloader cancel];
-    [self dismissViewControllerAnimated:YES completion:nil];
 }
 @end
 
@@ -1100,14 +974,13 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 }
 @end
 
-enum { SectionSwitch, SectionDecryptDay, SectionNewer, SectionUpdates, SectionApps, SectionFiles, SectionLogs, SectionCount };
+enum { SectionSwitch, SectionLocalDecrypt, SectionNewer, SectionUpdates, SectionAppsOlder, SectionApps26, SectionFiles, SectionLogs, SectionCount };
 static const NSInteger kFirstOther = kOnlyAsked ? SectionLogs : SectionFiles;       // of the second tab; those before it are on the home tab
 
 static NSString *const kClear = @"logs";    // a request without an app
 // Both tabs: the home one, and with `troubleshooting` the one with the stored files and the logs.
 @interface EncoreController : UITableViewController
 @property (nonatomic) BOOL troubleshooting;
-- (void)startDecryptDownload:(NSString *)appStoreID name:(NSString *)name;
 @end
 @implementation EncoreController {
     NSArray<NSDictionary *> *_apps;             // nil until encore-patch has made a list
@@ -1115,9 +988,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSMutableDictionary<NSString *, NSDate *> *_asked;      // and when
     NSCache<NSString *, UIImage *> *_icons;
     UISwitch *_switch, *_updates;
-    UIButton *_decryptDay;                      // a menu with the three choices
     NSMutableSet<NSString *> *_offered;         // exported files the share sheet was opened for
-    DownloadVC *_download;
     NSTimer *_timer;
     BOOL _exporting;
 }
@@ -1131,9 +1002,6 @@ static NSString *const kClear = @"logs";    // a request without an app
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     _switch = [UISwitch new];
     [_switch addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
-    _decryptDay = [UIButton buttonWithType:UIButtonTypeSystem];
-    _decryptDay.showsMenuAsPrimaryAction = YES;
-    _decryptDay.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     _updates = [UISwitch new];
     [_updates addTarget:self action:@selector(switchedUpdates) forControlEvents:UIControlEventValueChanged];
 
@@ -1158,7 +1026,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (void)resume {
     [self pause];
     _timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(refresh) userInfo:nil repeats:YES];
-    _switch.on = reportsNewer(); [self showDecryptDay]; _updates.on = updatesByItself();
+    _switch.on = reportsNewer(); _updates.on = updatesByItself();
     if (kOnlyAsked && !_troubleshooting) askForList();
     if (kOnlyAsked && _switch.on && !_troubleshooting) [NewerVersions.shared load:NO];
     [self refresh];
@@ -1186,42 +1054,6 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [NewerVersions.shared load:YES];        // also when off: the App Store must not go on offering what it was given before
     [self.tableView reloadData];
-}
-- (void)showDecryptDay {
-    const ELDecryptDayMode now = ELDecryptDay();
-    NSArray *names = @[EL(@"store.downloads.none"), EL(@"store.downloads.newest"), EL(@"store.downloads.all")];
-    NSMutableArray *choices = [NSMutableArray array];
-    for (NSUInteger mode = 0; mode < names.count; mode++) {
-        UIAction *choice = [UIAction actionWithTitle:names[mode] image:nil identifier:nil handler:^(UIAction *action) {
-            NSString *error = setDecryptDay((ELDecryptDayMode)mode);
-            if (error) [self tell:EL(@"error.setting") because:error];
-            [self showDecryptDay];
-            [self.tableView reloadData];
-        }];
-        choice.state = mode == now ? UIMenuElementStateOn : UIMenuElementStateOff;
-        [choices addObject:choice];
-    }
-    _decryptDay.menu = [UIMenu menuWithTitle:@"" children:choices];
-    NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:[names[now] stringByAppendingString:@" "] attributes:@{NSFontAttributeName: _decryptDay.titleLabel.font}];
-    UIImage *arrows = [UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote]];
-    [title appendAttributedString:[NSAttributedString attributedStringWithAttachment:[NSTextAttachment textAttachmentWithImage:[arrows imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]]]];
-    [_decryptDay setAttributedTitle:title forState:UIControlStateNormal];
-    [_decryptDay sizeToFit];
-}
-// From the App Store's GET* button (openURL below).
-- (void)startDecryptDownload:(NSString *)input name:(NSString *)name {
-    NSString *s = [input stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"id([0-9]{6,})" options:0 error:nil];
-    NSTextCheckingResult *m = [re firstMatchInString:s options:0 range:NSMakeRange(0, s.length)];
-    NSString *appID = m ? [s substringWithRange:[m rangeAtIndex:1]] : s;
-    if (![appID hasPrefix:@"id"]) appID = [@"id" stringByAppendingString:appID];
-    if (appID.length < 4 || ![appID hasPrefix:@"id"]) return;
-    if (_download.presentingViewController) { [_download start:appID name:name]; return; }
-    DownloadVC *download = _download = [DownloadVC new];
-    download.modalPresentationStyle = UIModalPresentationFullScreen;
-    void (^present)(void) = ^{ [self presentViewController:download animated:YES completion:^{ [download start:appID name:name]; }]; };
-    if (self.presentedViewController) [self dismissViewControllerAnimated:NO completion:present];
-    else present();
 }
 - (void)switchedUpdates {
     NSString *error = setSwitch(manualFile(), _updates.on);
@@ -1260,18 +1092,48 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (NSInteger)kind:(NSInteger)section { return _troubleshooting ? kFirstOther + section : section; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return _troubleshooting ? SectionCount - kFirstOther : kFirstOther; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionDecryptDay ? (hasDecryptDay() ? 2 : 0) : section == SectionUpdates ? (kOnlyAsked ? [self updatable].count > 0 : _updates.on ? 1 : 2) : section == SectionApps ? MAX((NSInteger)_apps.count, 1) : section == SectionLogs ? 4 : section == SectionNewer ? (kOnlyAsked ? 1 + _switch.on : 0) : 1; }
+- (NSArray<NSDictionary *> *)appsForSection:(NSInteger)section {
+    NSMutableArray<NSDictionary *> *group = [NSMutableArray array];
+    for (NSDictionary *app in _apps) {
+        const NSInteger major = [text(app[@"minimum"]) integerValue];
+        if ((section == SectionApps26) == (major >= 26)) [group addObject:app];
+    }
+    return group;
+}
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index {
+    const NSInteger section = [self kind:index];
+    if (section == SectionLocalDecrypt) return 1;
+    if (section == SectionAppsOlder) return _apps.count ? (NSInteger)[self appsForSection:section].count : 1;
+    if (section == SectionApps26) return (NSInteger)[self appsForSection:section].count;
+    if (section == SectionUpdates) return kOnlyAsked ? [self updatable].count > 0 : _updates.on ? 1 : 2;
+    if (section == SectionLogs) return 4;
+    if (section == SectionNewer) return kOnlyAsked ? 1 + _switch.on : 0;
+    return 1;
+}
 // A section without rows takes no room.
-- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)index { return kOnlyAsked && ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
-- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)index { return kOnlyAsked && ![self tableView:table numberOfRowsInSection:index] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
-- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)index { const NSInteger section = [self kind:index]; return section == SectionApps ? (kOnlyAsked ? EL(@"apps17") : EL(@"apps")) : section == SectionFiles ? (kOnlyAsked ? EL(@"storage") : EL(@"files")) : section == SectionLogs ? EL(@"logs") : nil; }
+- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)index { return [self tableView:table numberOfRowsInSection:index] ? UITableViewAutomaticDimension : CGFLOAT_MIN; }
+- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)index { return [self tableView:table numberOfRowsInSection:index] ? UITableViewAutomaticDimension : CGFLOAT_MIN; }
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)index {
+    const NSInteger section = [self kind:index];
+    if (section == SectionLocalDecrypt) return EL(@"local.title");
+    if (section == SectionAppsOlder) return EL(@"apps17to18");
+    if (section == SectionApps26) return EL(@"apps26");
+    if (section == SectionFiles) return kOnlyAsked ? EL(@"storage") : EL(@"files");
+    if (section == SectionLogs) return EL(@"logs");
+    return nil;
+}
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)index {
     const NSInteger section = [self kind:index];
+    if (section == SectionLocalDecrypt) return EL(@"local.hint");
     if (section == SectionLogs) return EL(@"logs.hint");
     if (section == SectionNewer) return kOnlyAsked && _switch.on ? EL(@"newer.hint") : nil;
     if (section == SectionFiles) return kOnlyAsked ? EL(@"storage.hint") : nil;
-    if (section == SectionApps) return kOnlyAsked ? EL(@"apps.hint17") : _apps.count ? EL(@"apps.hint") : nil;
-    if (section == SectionDecryptDay) return !hasDecryptDay() ? nil : @[EL(@"store.downloads.off"), EL(@"store.downloads.newest.hint"), EL(@"store.downloads.on")][ELDecryptDay()];
+    if (section == SectionAppsOlder) return kOnlyAsked ? EL(@"apps.hint17") : _apps.count ? EL(@"apps.hint") : nil;
+    if (section == SectionApps26) {
+        // One hint under the first list, not one under each.
+        const BOOL olderShown = [self appsForSection:SectionAppsOlder].count > 0 || !_apps.count;
+        return olderShown ? nil : kOnlyAsked ? EL(@"apps.hint17") : EL(@"apps.hint");
+    }
     if (section == SectionUpdates) return kOnlyAsked ? nil : _updates.on ? EL(@"updates.on")
         : EL(@"updates.off");
     if (kOnlyAsked) return !_switch.on ? EL(@"hook.off") : EL(@"hook.on");
@@ -1286,12 +1148,12 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (kind == SectionSwitch) {
         content.text = kOnlyAsked ? EL(@"hook") : EL(@"store.compatibility");
         cell.accessoryView = _switch;
-    } else if (kind == SectionDecryptDay && at.row == 0) {
-        content.text = EL(@"store.downloads");
-        cell.accessoryView = _decryptDay;
-    } else if (kind == SectionDecryptDay) {
-        content.text = ELText(@"Download by App Store Link / ID", @"通过 App Store 链接 / ID 下载");
+    } else if (kind == SectionLocalDecrypt) {
+        content.text = EL(@"local.open");
+        content.secondaryText = EL(@"local.open.detail");
+        content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
         content.textProperties.color = self.view.tintColor;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionUpdates && (kOnlyAsked || at.row == 1)) {
         const NSUInteger count = [self updatable].count;
@@ -1334,11 +1196,11 @@ static NSString *const kClear = @"logs";    // a request without an app
         content.text = _exporting ? EL(@"logs.collecting") : EL(@"logs.export");
         content.textProperties.color = _exporting ? UIColor.secondaryLabelColor : self.view.tintColor;
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-    } else if (!_apps.count) {
+    } else if (kind == SectionAppsOlder && !_apps.count) {
         content.text = _apps ? EL(@"apps.empty") : EL(@"apps.searching");
         content.textProperties.color = UIColor.secondaryLabelColor;
-    } else {
-        NSDictionary *app = _apps[at.row]; NSString *identifier = app[@"id"]; UIColor *color;
+    } else if (kind == SectionAppsOlder || kind == SectionApps26) {
+        NSDictionary *app = [self appsForSection:kind][at.row]; NSString *identifier = app[@"id"]; UIColor *color;
         content.text = app[@"name"];
         content.secondaryText = [self describe:app color:&color];
         content.secondaryTextProperties.color = color; content.secondaryTextProperties.numberOfLines = 2;
@@ -1351,6 +1213,9 @@ static NSString *const kClear = @"logs";    // a request without an app
             UIActivityIndicatorView *busy = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
             [busy startAnimating]; cell.accessoryView = busy;
         } else cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    } else {
+        content.text = _apps ? EL(@"apps.empty") : EL(@"apps.searching");
+        content.textProperties.color = UIColor.secondaryLabelColor;
     }
     cell.contentConfiguration = content;
     return cell;
@@ -1359,7 +1224,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     [table deselectRowAtIndexPath:at animated:YES];
     UITableViewCell *cell = [table cellForRowAtIndexPath:at];
     const NSInteger kind = [self kind:at.section];
-    if (kind == SectionDecryptDay && at.row == 1) [self promptDecryptDownload];
+    if (kind == SectionLocalDecrypt) [self openLocalDecryption];
     if (kind == SectionLogs && at.row == 0) [self.navigationController pushViewController:[LogController new] animated:YES];
     if (kind == SectionNewer) [self.navigationController pushViewController:at.row == _switch.on ? [VersionsController new] : [NewerController new] animated:YES];
     if (kind == SectionFiles) [self.navigationController pushViewController:[StoredController new] animated:YES];
@@ -1367,40 +1232,21 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (kind == SectionLogs && at.row == 2 && !_exporting) [self exportFrom:cell];
     if (kind == SectionLogs && at.row == 3 && !_asked[kClear]) [self confirmClearing];
     if (kind == SectionUpdates && (kOnlyAsked || at.row == 1) && [self updatable].count) [self confirmUpdatingAll];
-    if (kind == SectionApps && _apps.count) [self choose:_apps[at.row] from:cell];
+    if ((kind == SectionAppsOlder || kind == SectionApps26) && _apps.count) {
+        NSArray<NSDictionary *> *group = [self appsForSection:kind];
+        if (at.row < (NSInteger)group.count) [self choose:group[at.row] from:cell];
+    }
 }
 
-- (void)promptDecryptDownload {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:ELText(@"Download from decrypt.day", @"从 decrypt.day 下载")
-        message:ELText(@"Paste an App Store share link (apps.apple.com/.../id...) or App ID (e.g. id6473753684).",
-                       @"粘贴 App Store 分享链接（apps.apple.com/.../id...）或纯 App ID（如 id6473753684）。")
-        preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"https://apps.apple.com/.../id...";
-        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
-        NSString *clip = UIPasteboard.generalPasteboard.string;
-        if (clip.length && ([clip containsString:@"apps.apple.com"] || [clip rangeOfString:@"id[0-9]{6,}" options:NSRegularExpressionSearch].location != NSNotFound)) {
-            tf.text = clip;
-        }
-    }];
-    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:ELText(@"Download", @"下载") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        NSString *raw = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (!raw.length) return;
-        NSRange r = [raw rangeOfString:@"id[0-9]{5,}" options:NSRegularExpressionSearch];
-        NSString *appID = r.location != NSNotFound ? [raw substringWithRange:r] : nil;
-        if (!appID) {
-            NSRange d = [raw rangeOfString:@"^[0-9]{5,}$" options:NSRegularExpressionSearch];
-            if (d.location != NSNotFound) appID = [@"id" stringByAppendingString:[raw substringWithRange:d]];
-        }
-        if (!appID) {
-            [self tell:ELText(@"Invalid Link or ID", @"链接或 ID 无效")
-               because:ELText(@"Could not find an App Store ID (id...) in that text.", @"未在输入内容中找到 App Store ID（id...）。")];
-            return;
-        }
-        [self startDecryptDownload:appID name:nil];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
+// Tabs: 0 Home, 1 Decrypt, 2 Troubleshooting. Find the tab by its root class so
+// a future reordering does not send this guide to the wrong page.
+- (void)openLocalDecryption {
+    UITabBarController *tabs = self.tabBarController;
+    for (NSUInteger i = 0; i < tabs.viewControllers.count; i++) {
+        UIViewController *root = tabs.viewControllers[i];
+        if ([root isKindOfClass:UINavigationController.class]) root = ((UINavigationController *)root).viewControllers.firstObject;
+        if ([root isKindOfClass:NSClassFromString(@"FairPlayController")]) { tabs.selectedIndex = i; return; }
+    }
 }
 
 // The apps with an older patch that have not been asked about yet, one whose update failed among them.
@@ -1667,7 +1513,7 @@ static BOOL writeIpaJob(NSString *outputName, NSString **error) {
     return YES;
 }
 
-enum { FPSectionCredential, FPSectionApps, FPSectionIpa, FPSectionResult, FPSectionCount };
+enum { FPSectionCredential, FPSectionApps26, FPSectionAppsOther, FPSectionIpa, FPSectionResult, FPSectionCount };
 @interface FairPlayController : UITableViewController <UIDocumentPickerDelegate>
 @end
 @implementation FairPlayController {
@@ -1680,6 +1526,7 @@ enum { FPSectionCredential, FPSectionApps, FPSectionIpa, FPSectionResult, FPSect
     NSString *_resultFile;                                  // last decrypted IPA in kExports
     NSMutableSet<NSString *> *_offered;                     // result files the share sheet was opened for
     NSInteger _picking;                                     // 1 credential, 2 IPA
+    BOOL _showOtherApps;                                    // the iOS 26+ list is open by default; this one is folded
 }
 - (instancetype)init {
     if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
@@ -1736,11 +1583,26 @@ enum { FPSectionCredential, FPSectionApps, FPSectionIpa, FPSectionResult, FPSect
     if (_resultFile && ![_offered containsObject:_resultFile] && self.view.window && !self.presentedViewController && !self.tabBarController.presentedViewController)
         [self offerFile:_resultFile];
 }
+- (NSArray<NSDictionary *> *)appsForFairPlaySection:(NSInteger)section {
+    NSMutableArray<NSDictionary *> *group = [NSMutableArray array];
+    for (NSDictionary *app in _apps) {
+        const BOOL modern = [text(app[@"minimum"]) integerValue] >= 26;
+        if ((section == FPSectionApps26) == modern) [group addObject:app];
+    }
+    return group;
+}
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return FPSectionCount; }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     switch (section) {
         case FPSectionCredential: return [self hasCredential] ? 3 : 2;
-        case FPSectionApps: return MAX((NSInteger)_apps.count, 1);
+        case FPSectionApps26: {
+            const NSInteger modern = [self appsForFairPlaySection:section].count;
+            return modern ? modern : ([self appsForFairPlaySection:FPSectionAppsOther].count ? 0 : 1);
+        }
+        case FPSectionAppsOther: {
+            const NSInteger other = [self appsForFairPlaySection:section].count;
+            return other ? 1 + (_showOtherApps ? other : 0) : 0;
+        }
         case FPSectionIpa: return 2;
         case FPSectionResult: return _resultFile && !access(_resultFile.fileSystemRepresentation, F_OK) ? 1 : 0;
     }
@@ -1751,7 +1613,8 @@ enum { FPSectionCredential, FPSectionApps, FPSectionIpa, FPSectionResult, FPSect
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
     switch (section) {
         case FPSectionCredential: return EL(@"fp.credential");
-        case FPSectionApps: return EL(@"fp.apps");
+        case FPSectionApps26: return EL(@"fp.apps26");
+        case FPSectionAppsOther: return EL(@"fp.apps.other");
         case FPSectionIpa: return EL(@"fp.ipa");
         case FPSectionResult: return EL(@"fp.result");
     }
@@ -1760,7 +1623,8 @@ enum { FPSectionCredential, FPSectionApps, FPSectionIpa, FPSectionResult, FPSect
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section {
     switch (section) {
         case FPSectionCredential: return EL(@"fp.credential.hint");
-        case FPSectionApps: return EL(@"fp.apps.hint");
+        case FPSectionApps26: return EL(@"fp.apps.hint");
+        case FPSectionAppsOther: return [self appsForFairPlaySection:FPSectionApps26].count ? nil : EL(@"fp.apps.hint");
         case FPSectionIpa: return EL(@"fp.ipa.hint");
     }
     return nil;
@@ -1782,12 +1646,24 @@ enum { FPSectionCredential, FPSectionApps, FPSectionIpa, FPSectionResult, FPSect
             content.textProperties.color = removing ? UIColor.systemRedColor : self.view.tintColor;
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
         }
-    } else if (at.section == FPSectionApps) {
-        if (!_apps.count) {
+    } else if (at.section == FPSectionAppsOther && at.row == 0) {
+        NSArray<NSDictionary *> *other = [self appsForFairPlaySection:FPSectionAppsOther];
+        content = [UIListContentConfiguration cellConfiguration];
+        NSString *format = _showOtherApps ? EL(@"fp.apps.hideOther") : EL(@"fp.apps.showOther");
+        content.text = [NSString stringWithFormat:format, (unsigned long)other.count];
+        content.textProperties.color = self.view.tintColor;
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+        UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:_showOtherApps ? @"chevron.up" : @"chevron.down"]];
+        chevron.tintColor = self.view.tintColor;
+        cell.accessoryView = chevron;
+    } else if (at.section == FPSectionApps26 || at.section == FPSectionAppsOther) {
+        NSArray<NSDictionary *> *group = [self appsForFairPlaySection:at.section];
+        if (!group.count) {
             content = [UIListContentConfiguration cellConfiguration];
             content.text = EL(@"fp.apps.empty"); content.textProperties.color = UIColor.secondaryLabelColor;
         } else {
-            NSDictionary *app = _apps[at.row]; NSString *identifier = text(app[@"id"]);
+            const NSInteger row = at.section == FPSectionAppsOther ? at.row - 1 : at.row;
+            NSDictionary *app = group[row]; NSString *identifier = text(app[@"id"]);
             content = [UIListContentConfiguration subtitleCellConfiguration];
             content.text = text(app[@"name"]);
             content.secondaryText = [NSString stringWithFormat:EL(@"fp.apps.detail"), text(app[@"version"]), text(app[@"minimum"])];
@@ -1835,8 +1711,18 @@ enum { FPSectionCredential, FPSectionApps, FPSectionIpa, FPSectionResult, FPSect
         if (at.row == 0) return;
         if ([self hasCredential] && at.row == 2) [self confirmRemovingCredential];
         else [self chooseCredentialSource];
-    } else if (at.section == FPSectionApps) {
-        if (at.row < (NSInteger)_apps.count && !_asked[_apps[at.row][@"id"]]) [self chooseApp:_apps[at.row] from:cell];
+    } else if (at.section == FPSectionApps26) {
+        NSArray<NSDictionary *> *group = [self appsForFairPlaySection:at.section];
+        if (at.row < (NSInteger)group.count && !_asked[group[at.row][@"id"]]) [self chooseApp:group[at.row] from:cell];
+    } else if (at.section == FPSectionAppsOther) {
+        NSArray<NSDictionary *> *group = [self appsForFairPlaySection:at.section];
+        if (at.row == 0) {
+            _showOtherApps = !_showOtherApps;
+            [table reloadData];
+        } else {
+            const NSInteger row = at.row - 1;
+            if (row < (NSInteger)group.count && !_asked[group[row][@"id"]]) [self chooseApp:group[row] from:cell];
+        }
     } else if (at.section == FPSectionIpa) {
         if (_asked[kFairPlayJob]) return;
         if (at.row == 0) [self pickDocument:2];
@@ -1978,31 +1864,6 @@ enum { FPSectionCredential, FPSectionApps, FPSectionIpa, FPSectionResult, FPSect
     });
     // encore-patch sends them in this app's name.
     [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError *error) {}];
-    return YES;                             // UIKit calls application:openURL:options: after this for a launch by URL too
-}
-- (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options {
-    if (hasDecryptDay() && [url.scheme.lowercaseString isEqualToString:@"encorelite"] && [url.host.lowercaseString isEqualToString:@"decrypt"]) {
-        NSURLComponents *comp = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
-        NSString *value = nil, *name = nil;
-        for (NSURLQueryItem *item in comp.queryItems) {
-            if ([item.name isEqualToString:@"id"] || [item.name isEqualToString:@"app"]) value = item.value;
-            if ([item.name isEqualToString:@"name"]) name = item.value;
-        }
-        if (!value.length) value = [url.path stringByRemovingPercentEncoding];
-        UIViewController *root = self.window.rootViewController;
-        // The home screen presents the download, so it has to be the one on screen.
-        if ([root isKindOfClass:UITabBarController.class] && value.length) {
-            UITabBarController *tabs = (UITabBarController *)root; tabs.selectedIndex = 0;
-            root = tabs.viewControllers.firstObject;
-        }
-        if ([root isKindOfClass:UINavigationController.class] && value.length) {
-            [(UINavigationController *)root popToRootViewControllerAnimated:NO];
-            root = ((UINavigationController *)root).viewControllers.firstObject;
-        }
-        if ([root isKindOfClass:EncoreController.class] && value.length) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [(EncoreController *)root startDecryptDownload:value name:name]; });
-        }
-    }
     return YES;
 }
 @end
