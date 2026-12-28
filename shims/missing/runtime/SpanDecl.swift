@@ -70,7 +70,7 @@ extension Span where Element: ~Copyable {
   @_alwaysEmitIntoClient
   @lifetime(copy self)
   public func extracting(_ bounds: Range<Index>) -> Self {
-    _precondition(
+    precondition(
       UInt(bitPattern: bounds.lowerBound) <= UInt(bitPattern: _count) &&
       UInt(bitPattern: bounds.upperBound) <= UInt(bitPattern: _count),
       "Index range out of bounds"
@@ -98,7 +98,7 @@ extension Span where Element: ~Copyable {
     _unsafeElements buffer: UnsafeBufferPointer<Element>
   ) {
     let baseAddress = unsafe UnsafeRawPointer(buffer.baseAddress)
-    _precondition(
+    precondition(
       ((Int(bitPattern: baseAddress) &
         (MemoryLayout<Element>.alignment &- 1)) == 0),
       "baseAddress must be properly aligned to access Element"
@@ -115,7 +115,7 @@ extension Span where Element: ~Copyable {
     _unsafeStart pointer: UnsafePointer<Element>,
     count: Int
   ) {
-    _precondition(count >= 0, "Count must not be negative")
+    precondition(count >= 0, "Count must not be negative")
     let buf = unsafe UnsafeBufferPointer(start: pointer, count: count)
     let span = unsafe Span(_unsafeElements: buf)
     self = unsafe _overrideLifetime(span, borrowing: pointer)

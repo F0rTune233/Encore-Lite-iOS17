@@ -515,7 +515,7 @@ def main():
                     '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
                     'modern/uikit/Controls_Glass.m', 'EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m',
                     'EncoreInvalidRequest17', 'EncoreBundleDsoHandle17', '../tweak/ios17/compat/FrameworkSymbols26.m',
-                    '../tweak/ios17/compat/BackgroundContinued26.m', 'EncoreObservations'):
+                    '../tweak/ios17/compat/BackgroundContinued26.m', 'EncoreObservations', 'swiftrt26_swift'):
             sys.exit(name + ' compilation failed\n' + error[-4000:])
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
         objects.pop(name, None)
