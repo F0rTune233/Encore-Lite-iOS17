@@ -4,8 +4,8 @@
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
 //   Apps                      those that need a newer iOS and what became of them, with Patch and Restore for each
 //   Live Log                  what encore-patch and its decryption helper write, as they write it
-//   Decrypt                   offline FairPlay decryption with saved credentials, listed and managed from the gear;
-//                             encrypted installed apps and an IPA file; encore-patch decrypts and shares a plain IPA
+//   Credentials               the gear at the top right lists and manages the FairPlay credentials that patching
+//                             uses to decrypt and patch apps automatically
 //   Stored Files              the App Store files that encore-patch keeps to restore an app, and its temporary folders
 //   Clear Logs                empties those logs
 //   Recent Crashes            what ended the listed apps, from the crash reports
@@ -983,7 +983,7 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 }
 @end
 
-enum { SectionSwitch, SectionLocalDecrypt, SectionNewer, SectionUpdates, SectionAppsOlder, SectionApps26, SectionFiles, SectionLogs, SectionCount };
+enum { SectionSwitch, SectionNewer, SectionUpdates, SectionAppsOlder, SectionApps26, SectionFiles, SectionLogs, SectionCount };
 static const NSInteger kFirstOther = kOnlyAsked ? SectionLogs : SectionFiles;       // of the second tab; those before it are on the home tab
 
 static NSString *const kClear = @"logs";    // a request without an app
@@ -1115,7 +1115,6 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index {
     const NSInteger section = [self kind:index];
-    if (section == SectionLocalDecrypt) return 1;
     if (section == SectionAppsOlder) return _apps.count ? (NSInteger)[self appsForSection:section].count : 1;
     if (section == SectionApps26) return (NSInteger)[self appsForSection:section].count;
     if (section == SectionUpdates) return kOnlyAsked ? [self updatable].count > 0 : _updates.on ? 1 : 2;
@@ -1128,7 +1127,6 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)index { return [self tableView:table numberOfRowsInSection:index] ? UITableViewAutomaticDimension : CGFLOAT_MIN; }
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)index {
     const NSInteger section = [self kind:index];
-    if (section == SectionLocalDecrypt) return EL(@"local.title");
     if (section == SectionAppsOlder) return EL(@"apps17to18");
     if (section == SectionApps26) return EL(@"apps26");
     if (section == SectionFiles) return kOnlyAsked ? EL(@"storage") : EL(@"files");
@@ -1137,7 +1135,6 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)index {
     const NSInteger section = [self kind:index];
-    if (section == SectionLocalDecrypt) return EL(@"local.hint");
     if (section == SectionLogs) return EL(@"logs.hint");
     if (section == SectionNewer) return kOnlyAsked && _switch.on ? EL(@"newer.hint") : nil;
     if (section == SectionFiles) return kOnlyAsked ? EL(@"storage.hint") : nil;
@@ -1166,13 +1163,6 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (kind == SectionSwitch) {
         content.text = kOnlyAsked ? EL(@"hook") : EL(@"store.compatibility");
         cell.accessoryView = _switch;
-    } else if (kind == SectionLocalDecrypt) {
-        content.text = EL(@"local.open");
-        content.secondaryText = EL(@"local.open.detail");
-        content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
-        content.textProperties.color = self.view.tintColor;
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionUpdates && (kOnlyAsked || at.row == 1)) {
         const NSUInteger count = [self updatable].count;
         content.text = count ? [NSString stringWithFormat:EL(@"updates.all.count"), (unsigned long)count] : EL(@"updates.all");
@@ -1242,7 +1232,6 @@ static NSString *const kClear = @"logs";    // a request without an app
     [table deselectRowAtIndexPath:at animated:YES];
     UITableViewCell *cell = [table cellForRowAtIndexPath:at];
     const NSInteger kind = [self kind:at.section];
-    if (kind == SectionLocalDecrypt) [self openLocalDecryption];
     if (kind == SectionLogs && at.row == 0) [self.navigationController pushViewController:[LogController new] animated:YES];
     if (kind == SectionNewer) [self.navigationController pushViewController:at.row == _switch.on ? [VersionsController new] : [NewerController new] animated:YES];
     if (kind == SectionFiles) [self.navigationController pushViewController:[StoredController new] animated:YES];
@@ -1257,17 +1246,6 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 
 - (void)openCredentials { presentCredentials(self); }
-
-// Tabs: 0 Home, 1 Decrypt, 2 Troubleshooting. Find the tab by its root class so
-// a future reordering does not send this guide to the wrong page.
-- (void)openLocalDecryption {
-    UITabBarController *tabs = self.tabBarController;
-    for (NSUInteger i = 0; i < tabs.viewControllers.count; i++) {
-        UIViewController *root = tabs.viewControllers[i];
-        if ([root isKindOfClass:UINavigationController.class]) root = ((UINavigationController *)root).viewControllers.firstObject;
-        if ([root isKindOfClass:NSClassFromString(@"FairPlayController")]) { tabs.selectedIndex = i; return; }
-    }
-}
 
 // The apps with an older patch that have not been asked about yet, one whose update failed among them.
 - (NSArray<NSString *> *)updatable {
@@ -1408,19 +1386,12 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 @end
 
-// ---- FairPlay tab and credentials -----------------------------------------------------------------------------
-// Decrypts FairPlay-encrypted IPAs and installed apps on the phone with 16-byte account credentials, using the
-// native engine in tweak/patcher/fairplay_offline.mm. The app keeps the credentials and the chosen IPA in
-// kFairPlayFolder; the root daemon (encore-patch) does the decryption and leaves the result in kExports for sharing.
-// Credentials are listed and managed in CredentialsController, opened by the gear in the navigation bar.
-// FairPlayCredentials.h holds the list format and the fallback to the single credential.bin of earlier builds.
-
-static NSString *const kFairPlayFolder = @"/private/var/tmp/encore-fairplay";
-static NSString *const kFairPlayJob = @"fairplay";
-
-// Earlier builds kept one credential.bin here, or credential-retrieval left one in Documents. While the list does not
-// exist those files still decide (FairPlayCredentials.h); once credentials.plist exists, even as an empty list, it is
-// the truth, so removing the last credential cannot bring an old file back.
+// ---- credentials ----------------------------------------------------------------------------------------------
+// The gear at the top right lists and manages the 16-byte FairPlay credentials kept in FairPlayCredentials.h's list.
+// The root daemon (encore-patch) reads the same file and decrypts with the matching credential while it patches an app.
+// Earlier builds kept one credential.bin in /private/var/tmp/encore-fairplay, or credential-retrieval left one in Documents.
+// While the list does not exist those files still decide (FairPlayCredentials.h); once credentials.plist exists, even as
+// an empty list, it is the truth, so removing the last credential cannot bring an old file back.
 static void migrateLegacyCredential(void) {
     if (ELFairPlayReadCredentialList() != nil) return;
     NSArray<NSDictionary *> *legacy = ELFairPlayLegacyCredentials();
@@ -1429,7 +1400,6 @@ static void migrateLegacyCredential(void) {
     if (!ELFairPlayWriteCredentialList(legacy, &error)) NSLog(@"Encore Lite: could not migrate credential.bin: %@", error);
 }
 static NSString *fairplayTrimmed(id value) { return [text(value) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]; }
-static NSUInteger fairplayCredentialCount(void) { return ELFairPlayCredentials().count; }
 static NSString *fairplayDisplayName(NSDictionary *entry, NSUInteger index) {
     NSString *label = fairplayTrimmed(entry[@"label"]);
     return label.length ? label : [NSString stringWithFormat:EL(@"cred.defaultName"), (unsigned long)(index + 1)];
@@ -1461,38 +1431,8 @@ static NSData *credentialFromText(NSString *input) {
     NSData *decoded = [[NSData alloc] initWithBase64EncodedString:trimmed options:NSDataBase64DecodingIgnoreUnknownCharacters];
     return decoded.length == 16 ? decoded : nil;
 }
-static NSString *decryptedNameFor(NSString *name) {
-    NSString *stem = [name.lastPathComponent stringByDeletingPathExtension];
-    stem = [[stem componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/:\\\n"]] componentsJoinedByString:@"-"];
-    if (!stem.length) stem = @"IPA";
-    if ([stem hasPrefix:@"."]) stem = [@"_" stringByAppendingString:stem];
-    if (stem.length > 80) stem = [stem substringToIndex:80];
-    return [stem stringByAppendingString:@"-decrypted.ipa"];
-}
-static BOOL takeIpaFromURL(NSURL *url, NSString **error) {
-    BOOL scoped = [url startAccessingSecurityScopedResource];
-    if (!ELFairPlayEnsureFolder(error)) { if (scoped) [url stopAccessingSecurityScopedResource]; return NO; }
-    NSString *destination = [kFairPlayFolder stringByAppendingPathComponent:@"incoming.ipa"];
-    unlink(destination.fileSystemRepresentation);
-    NSError *why = nil;
-    BOOL ok = [NSFileManager.defaultManager copyItemAtURL:url toURL:[NSURL fileURLWithPath:destination] error:&why];
-    if (ok) chmod(destination.fileSystemRepresentation, 0644);
-    if (scoped) [url stopAccessingSecurityScopedResource];
-    if (!ok && error) *error = why.localizedDescription ?: @"cannot copy the IPA";
-    return ok;
-}
-static BOOL writeIpaJob(NSString *outputName, NSString *credentialID, NSString **error) {
-    if (!ELFairPlayEnsureFolder(error)) return NO;
-    NSMutableDictionary *job = [@{@"input": [kFairPlayFolder stringByAppendingPathComponent:@"incoming.ipa"], @"output": outputName} mutableCopy];
-    if (credentialID.length) job[@"credential"] = credentialID;        // optional: the daemon tries the others after it
-    NSString *path = [kFairPlayFolder stringByAppendingPathComponent:@"job.plist"];
-    if (![job writeToFile:path atomically:YES]) { if (error) *error = ELText(@"Could not save the decryption job.", @"无法保存脱壳任务。"); return NO; }
-    chmod(path.fileSystemRepresentation, 0644);
-    return YES;
-}
-
 // ---- credential list ------------------------------------------------------------------------------------------
-// The gear on the Home and Decrypt tabs opens this list. Every change is written through FairPlayCredentials.h, so
+// The gear on the Home screen opens this list. Every change is written through FairPlayCredentials.h, so
 // encore-patch and EncoreInstaller see it at once: they read the same credentials.plist.
 
 @interface CredentialsController : UITableViewController <UIDocumentPickerDelegate>
@@ -1683,7 +1623,7 @@ static BOOL writeIpaJob(NSString *outputName, NSString *credentialID, NSString *
     [self presentViewController:sheet animated:YES completion:nil];
 }
 - (void)promptPaste {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:EL(@"cred.add.paste") message:EL(@"fp.credential.paste.message") preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:EL(@"cred.add.paste") message:EL(@"cred.paste.message") preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.placeholder = EL(@"cred.paste.placeholder");
         field.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -1697,7 +1637,7 @@ static BOOL writeIpaJob(NSString *outputName, NSString *credentialID, NSString *
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"cred.next") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         NSData *data = credentialFromText(alert.textFields.firstObject.text);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!data) { [self tell:EL(@"fp.credential.invalid.title") because:EL(@"fp.credential.invalid.message")]; return; }
+            if (!data) { [self tell:EL(@"cred.invalid.title") because:EL(@"cred.invalid.message")]; return; }
             [self promptDetailsForCredential:data];
         });
     }]];
@@ -1717,13 +1657,13 @@ static BOOL writeIpaJob(NSString *outputName, NSString *credentialID, NSString *
     if (scoped) [url stopAccessingSecurityScopedResource];
     // A raw 16-byte file, or text with 32 hex characters (or Base64 of 16 bytes).
     NSData *data = raw.length == 16 ? raw : (raw.length && raw.length < 512 ? credentialFromText([[NSString alloc] initWithData:raw encoding:NSUTF8StringEncoding]) : nil);
-    if (!data) { [self tell:EL(@"fp.credential.invalid.title") because:EL(@"fp.credential.invalid.message")]; return; }
+    if (!data) { [self tell:EL(@"cred.invalid.title") because:EL(@"cred.invalid.message")]; return; }
     dispatch_async(dispatch_get_main_queue(), ^{ [self promptDetailsForCredential:data]; });
 }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller { _picking = 0; }
 - (void)promptDetailsForCredential:(NSData *)data {
     NSData *credential = ELFairPlayCredentialData(data);
-    if (!credential) { [self tell:EL(@"fp.credential.invalid.title") because:EL(@"fp.credential.invalid.message")]; return; }
+    if (!credential) { [self tell:EL(@"cred.invalid.title") because:EL(@"cred.invalid.message")]; return; }
     __block NSUInteger existing = NSNotFound;
     [_credentials enumerateObjectsUsingBlock:^(NSDictionary *entry, NSUInteger index, BOOL *stop) {
         if ([ELFairPlayCredentialData(entry[@"credential"]) isEqualToData:credential]) { existing = index; *stop = YES; }
@@ -1779,308 +1719,6 @@ static void presentCredentials(UIViewController *from) {
     [from presentViewController:navigation animated:YES completion:nil];
 }
 
-enum { FPSectionCredential, FPSectionApps26, FPSectionAppsOther, FPSectionIpa, FPSectionResult, FPSectionCount };
-@interface FairPlayController : UITableViewController <UIDocumentPickerDelegate>
-@end
-@implementation FairPlayController {
-    NSArray<NSDictionary *> *_apps;
-    NSArray<NSDictionary *> *_credentials;
-    NSMutableDictionary<NSString *, NSDate *> *_asked;      // and when
-    NSCache<NSString *, UIImage *> *_icons;
-    NSTimer *_timer;
-    NSString *_pickedName;                                  // the IPA copied to incoming.ipa
-    NSString *_resultFile;                                  // last decrypted IPA in kExports
-    NSMutableSet<NSString *> *_offered;                     // result files the share sheet was opened for
-    NSInteger _picking;                                     // 2: IPA
-    BOOL _showOtherApps;                                    // the iOS 26+ list is open by default; this one is folded
-}
-- (instancetype)init {
-    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
-        _asked = [NSMutableDictionary dictionary]; _icons = [NSCache new]; _offered = [NSMutableSet set];
-    }
-    return self;
-}
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.navigationItem.title = EL(@"fp.title");
-    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
-    UIBarButtonItem *gear = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"gearshape"] style:UIBarButtonItemStylePlain target:self action:@selector(openCredentials)];
-    gear.accessibilityLabel = EL(@"cred.title");
-    self.navigationItem.rightBarButtonItem = gear;
-    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    [center addObserver:self selector:@selector(resume) name:UIApplicationDidBecomeActiveNotification object:nil];
-    [center addObserver:self selector:@selector(pause) name:UIApplicationWillResignActiveNotification object:nil];
-    [center addObserver:self selector:@selector(refresh) name:kCredentialsChanged object:nil];
-    [self resume];
-}
-- (void)resume {
-    [self pause];
-    migrateLegacyCredential();
-    _timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(refresh) userInfo:nil repeats:YES];
-    if (kOnlyAsked) askForList();
-    [self refresh];
-}
-- (void)pause { [_timer invalidate]; _timer = nil; }
-- (BOOL)hasCredential { return ELFairPlayHasCredentials(); }
-- (void)tell:(NSString *)title because:(NSString *)message {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:EL(@"ok") style:UIAlertActionStyleDefault handler:nil]];
-    UIViewController *top = self.tabBarController ?: self;
-    [(top.presentedViewController ?: top) presentViewController:alert animated:YES completion:nil];
-}
-- (void)refresh {
-    NSArray *apps = [NSArray arrayWithContentsOfFile:stateFile(@"fairplay-apps.plist")];
-    if (!(apps == _apps || [apps isEqual:_apps])) { _apps = apps; [self.tableView reloadData]; }
-    NSArray<NSDictionary *> *credentials = ELFairPlayCredentials();
-    if (!(credentials == _credentials || [credentials isEqual:_credentials])) { _credentials = credentials; [self.tableView reloadData]; }
-    NSDictionary *results = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"result.plist")];
-    BOOL changed = NO;
-    for (NSString *key in [_asked.allKeys copy]) {
-        NSDictionary *result = results[key];
-        if (![result isKindOfClass:NSDictionary.class]) continue;
-        NSDate *date = result[@"date"];
-        if (![date isKindOfClass:NSDate.class] || date.timeIntervalSince1970 < floor(_asked[key].timeIntervalSince1970)) continue;
-        [_asked removeObjectForKey:key]; changed = YES;
-        NSString *error = text(result[@"error"]), *file = text(result[@"file"]);
-        if (error.length) [self tell:EL(@"error.operation") because:ELReason(error)];
-        else if (file.length && [file hasPrefix:kExports] && !access(file.fileSystemRepresentation, F_OK)) {
-            _resultFile = file;
-            if ([key isEqual:kFairPlayJob]) _pickedName = nil;      // the daemon removed incoming.ipa after decrypting it
-        }
-    }
-    if (_resultFile && access(_resultFile.fileSystemRepresentation, F_OK)) { _resultFile = nil; changed = YES; }
-    if (changed) [self.tableView reloadData];
-    if (_resultFile && ![_offered containsObject:_resultFile] && self.view.window && !self.presentedViewController && !self.tabBarController.presentedViewController)
-        [self offerFile:_resultFile];
-}
-- (NSArray<NSDictionary *> *)appsForFairPlaySection:(NSInteger)section {
-    NSMutableArray<NSDictionary *> *group = [NSMutableArray array];
-    for (NSDictionary *app in _apps) {
-        const BOOL modern = [text(app[@"minimum"]) integerValue] >= 26;
-        if ((section == FPSectionApps26) == modern) [group addObject:app];
-    }
-    return group;
-}
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return FPSectionCount; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
-    switch (section) {
-        case FPSectionCredential: return 2;
-        case FPSectionApps26: {
-            const NSInteger modern = [self appsForFairPlaySection:section].count;
-            return modern ? modern : ([self appsForFairPlaySection:FPSectionAppsOther].count ? 0 : 1);
-        }
-        case FPSectionAppsOther: {
-            const NSInteger other = [self appsForFairPlaySection:section].count;
-            return other ? 1 + (_showOtherApps ? other : 0) : 0;
-        }
-        case FPSectionIpa: return 2;
-        case FPSectionResult: return _resultFile && !access(_resultFile.fileSystemRepresentation, F_OK) ? 1 : 0;
-    }
-    return 0;
-}
-- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section { return [self tableView:table numberOfRowsInSection:section] ? UITableViewAutomaticDimension : CGFLOAT_MIN; }
-- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)section { return [self tableView:table numberOfRowsInSection:section] ? UITableViewAutomaticDimension : CGFLOAT_MIN; }
-- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section {
-    switch (section) {
-        case FPSectionCredential: return EL(@"fp.credential");
-        case FPSectionApps26: return EL(@"fp.apps26");
-        case FPSectionAppsOther: return EL(@"fp.apps.other");
-        case FPSectionIpa: return EL(@"fp.ipa");
-        case FPSectionResult: return EL(@"fp.result");
-    }
-    return nil;
-}
-- (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section {
-    switch (section) {
-        case FPSectionCredential: return EL(@"fp.credential.hint");
-        case FPSectionApps26: return EL(@"fp.apps.hint");
-        case FPSectionAppsOther: return [self appsForFairPlaySection:FPSectionApps26].count ? nil : EL(@"fp.apps.hint");
-        case FPSectionIpa: return EL(@"fp.ipa.hint");
-    }
-    return nil;
-}
-- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    UIListContentConfiguration *content;
-    if (at.section == FPSectionCredential) {
-        if (at.row == 0) {
-            const NSUInteger count = fairplayCredentialCount();
-            content = [UIListContentConfiguration valueCellConfiguration];
-            content.text = EL(@"fp.credential.status");
-            content.secondaryText = count ? [NSString stringWithFormat:EL(@"cred.saved.count"), (unsigned long)count] : EL(@"fp.credential.missing");
-            content.secondaryTextProperties.color = count ? UIColor.systemGreenColor : UIColor.systemOrangeColor;
-        } else {
-            content = [UIListContentConfiguration cellConfiguration];
-            content.text = EL(@"cred.manage");
-            content.image = [UIImage systemImageNamed:@"key"];
-            content.textProperties.color = self.view.tintColor;
-            content.imageProperties.tintColor = self.view.tintColor;
-            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-        }
-    } else if (at.section == FPSectionAppsOther && at.row == 0) {
-        NSArray<NSDictionary *> *other = [self appsForFairPlaySection:FPSectionAppsOther];
-        content = [UIListContentConfiguration cellConfiguration];
-        NSString *format = _showOtherApps ? EL(@"fp.apps.hideOther") : EL(@"fp.apps.showOther");
-        content.text = [NSString stringWithFormat:format, (unsigned long)other.count];
-        content.textProperties.color = self.view.tintColor;
-        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-        UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:_showOtherApps ? @"chevron.up" : @"chevron.down"]];
-        chevron.tintColor = self.view.tintColor;
-        cell.accessoryView = chevron;
-    } else if (at.section == FPSectionApps26 || at.section == FPSectionAppsOther) {
-        NSArray<NSDictionary *> *group = [self appsForFairPlaySection:at.section];
-        if (!group.count) {
-            content = [UIListContentConfiguration cellConfiguration];
-            content.text = EL(@"fp.apps.empty"); content.textProperties.color = UIColor.secondaryLabelColor;
-        } else {
-            const NSInteger row = at.section == FPSectionAppsOther ? at.row - 1 : at.row;
-            NSDictionary *app = group[row]; NSString *identifier = text(app[@"id"]);
-            content = [UIListContentConfiguration subtitleCellConfiguration];
-            content.text = text(app[@"name"]);
-            content.secondaryText = [NSString stringWithFormat:EL(@"fp.apps.detail"), text(app[@"version"]), text(app[@"minimum"])];
-            content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
-            UIImage *icon = [_icons objectForKey:identifier];
-            if (!icon) [_icons setObject:(icon = iconOf(identifier)) forKey:identifier];
-            content.image = icon;
-            content.imageProperties.maximumSize = content.imageProperties.reservedLayoutSize = CGSizeMake(36, 36);
-            content.imageProperties.tintColor = UIColor.tertiaryLabelColor;
-            if (_asked[identifier]) {
-                UIActivityIndicatorView *busy = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-                [busy startAnimating]; cell.accessoryView = busy;
-            } else cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-        }
-    } else if (at.section == FPSectionIpa) {
-        content = [UIListContentConfiguration cellConfiguration];
-        BOOL job = _asked[kFairPlayJob] != nil;
-        if (at.row == 0) {
-            content.text = _pickedName.length ? [NSString stringWithFormat:EL(@"fp.ipa.chosen"), _pickedName] : EL(@"fp.ipa.choose");
-            content.textProperties.color = job ? UIColor.secondaryLabelColor : self.view.tintColor;
-            cell.selectionStyle = job ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
-        } else {
-            content.text = job ? EL(@"fp.ipa.decrypting") : EL(@"fp.ipa.decrypt");
-            BOOL enabled = _pickedName.length && [self hasCredential] && !job;
-            content.textProperties.color = enabled ? self.view.tintColor : UIColor.secondaryLabelColor;
-            cell.selectionStyle = enabled ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
-            if (job) {
-                UIActivityIndicatorView *busy = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-                [busy startAnimating]; cell.accessoryView = busy;
-            }
-        }
-    } else {
-        content = [UIListContentConfiguration valueCellConfiguration];
-        content.text = EL(@"fp.result.share"); content.secondaryText = _resultFile.lastPathComponent;
-        content.textProperties.color = self.view.tintColor; content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
-        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-    }
-    cell.contentConfiguration = content;
-    return cell;
-}
-- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)at {
-    [table deselectRowAtIndexPath:at animated:YES];
-    UITableViewCell *cell = [table cellForRowAtIndexPath:at];
-    if (at.section == FPSectionCredential) {
-        if (at.row == 1) [self openCredentials];
-    } else if (at.section == FPSectionApps26) {
-        NSArray<NSDictionary *> *group = [self appsForFairPlaySection:at.section];
-        if (at.row < (NSInteger)group.count && !_asked[group[at.row][@"id"]]) [self chooseApp:group[at.row] from:cell];
-    } else if (at.section == FPSectionAppsOther) {
-        NSArray<NSDictionary *> *group = [self appsForFairPlaySection:at.section];
-        if (at.row == 0) {
-            _showOtherApps = !_showOtherApps;
-            [table reloadData];
-        } else {
-            const NSInteger row = at.row - 1;
-            if (row < (NSInteger)group.count && !_asked[group[row][@"id"]]) [self chooseApp:group[row] from:cell];
-        }
-    } else if (at.section == FPSectionIpa) {
-        if (_asked[kFairPlayJob]) return;
-        if (at.row == 0) [self pickDocument];
-        else if (_pickedName.length && [self hasCredential]) [self chooseCredentialAndDecrypt];
-    } else if (_resultFile) [self presentShare:_resultFile];
-}
-- (void)openCredentials { presentCredentials(self); }
-// With several credentials, the user may say which one to try first for an IPA. Without a choice every credential is
-// tried by the daemon; the chosen one is tried first and the others after it.
-- (void)chooseCredentialAndDecrypt {
-    if (!_pickedName.length || ![self hasCredential] || _asked[kFairPlayJob]) return;
-    if (_credentials.count <= 1) { [self startIpaDecryptionWithCredential:nil]; return; }
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:EL(@"cred.pick.title") message:EL(@"cred.pick.message") preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:EL(@"cred.pick.all") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        dispatch_async(dispatch_get_main_queue(), ^{ [self startIpaDecryptionWithCredential:nil]; });
-    }]];
-    for (NSUInteger i = 0; i < _credentials.count; i++) {
-        NSDictionary *entry = _credentials[i];
-        NSString *name = fairplayDisplayName(entry, i), *appleID = fairplayTrimmed(entry[@"appleID"]);
-        if (appleID.length) name = [NSString stringWithFormat:@"%@ · %@", name, appleID];
-        [sheet addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [self startIpaDecryptionWithCredential:text(entry[@"id"])]; });
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView = self.view;
-    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
-    [self presentViewController:sheet animated:YES completion:nil];
-}
-- (void)startIpaDecryptionWithCredential:(NSString *)credentialID {
-    if (!_pickedName.length || ![self hasCredential] || _asked[kFairPlayJob]) return;
-    NSString *error = nil;
-    if (!writeIpaJob(decryptedNameFor(_pickedName), credentialID, &error)) { [self tell:EL(@"error.operation") because:error]; return; }
-    NSDate *now = NSDate.date;
-    error = ask(kFairPlayJob, @"fairplay-ipa");
-    if (error) { [self tell:EL(@"error.request") because:error]; return; }
-    _asked[kFairPlayJob] = now;
-    [self.tableView reloadData];
-}
-- (void)pickDocument {
-    _picking = 2;
-    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.data"] inMode:UIDocumentPickerModeImport];
-    picker.delegate = self; picker.allowsMultipleSelection = NO;
-    [self presentViewController:picker animated:YES completion:nil];
-}
-- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    NSURL *url = urls.firstObject; const NSInteger kind = _picking; _picking = 0;
-    if (!url || kind != 2) return;
-    NSString *error = nil;
-    if (!takeIpaFromURL(url, &error)) { [self tell:EL(@"error.operation") because:error]; return; }
-    _pickedName = url.lastPathComponent.length ? url.lastPathComponent : @"encrypted.ipa";
-    [self.tableView reloadData];
-}
-- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller { _picking = 0; }
-- (void)chooseApp:(NSDictionary *)app from:(UIView *)cell {
-    if (![self hasCredential]) { [self tell:EL(@"fp.needcredential.title") because:EL(@"fp.needcredential.message")]; return; }
-    NSString *name = text(app[@"name"]);
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:name message:[NSString stringWithFormat:EL(@"fp.apps.ask"), name] preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:EL(@"fp.ipa.decrypt") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        NSString *identifier = text(app[@"id"]);
-        if (self->_asked[identifier]) return;
-        NSDate *now = NSDate.date;
-        NSString *error = ask(identifier, @"fairplay-decrypt");
-        if (error) { [self tell:EL(@"error.request") because:error]; return; }
-        self->_asked[identifier] = now;
-        [self.tableView reloadData];
-    }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView = cell; sheet.popoverPresentationController.sourceRect = cell.bounds;
-    [self presentViewController:sheet animated:YES completion:nil];
-}
-- (void)offerFile:(NSString *)file {
-    if ([_offered containsObject:file]) return;
-    [_offered addObject:file]; [self presentShare:file];
-}
-- (void)presentShare:(NSString *)file {
-    UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:file]] applicationActivities:nil];
-    share.popoverPresentationController.sourceView = self.view;
-    share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
-    share.completionWithItemsHandler = ^(UIActivityType type, BOOL completed, NSArray *items, NSError *error) {
-        if (!completed) return;
-        unlink(file.fileSystemRepresentation);
-        if ([self->_resultFile isEqual:file]) { self->_resultFile = nil; [self.tableView reloadData]; }
-    };
-    [self presentViewController:share animated:YES completion:nil];
-}
-@end
-
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @end
@@ -2089,14 +1727,11 @@ enum { FPSectionCredential, FPSectionApps26, FPSectionAppsOther, FPSectionIpa, F
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     migrateLegacyCredential();              // an older credential.bin becomes the first entry of the list right away
     EncoreController *home = [EncoreController new], *help = [EncoreController new]; help.troubleshooting = YES;
-    FairPlayController *fairplay = [FairPlayController new];
     UINavigationController *first = [[UINavigationController alloc] initWithRootViewController:home];
     UINavigationController *second = [[UINavigationController alloc] initWithRootViewController:help];
-    UINavigationController *third = [[UINavigationController alloc] initWithRootViewController:fairplay];
     first.tabBarItem = [[UITabBarItem alloc] initWithTitle:EL(@"home") image:[UIImage systemImageNamed:@"house"] tag:0];
-    third.tabBarItem = [[UITabBarItem alloc] initWithTitle:EL(@"fp.tab") image:[UIImage systemImageNamed:@"lock.open"] tag:1];
-    second.tabBarItem = [[UITabBarItem alloc] initWithTitle:EL(@"troubleshooting") image:[UIImage systemImageNamed:@"wrench.and.screwdriver"] tag:2];
-    UITabBarController *tabs = [UITabBarController new]; tabs.viewControllers = @[first, third, second];
+    second.tabBarItem = [[UITabBarItem alloc] initWithTitle:EL(@"troubleshooting") image:[UIImage systemImageNamed:@"wrench.and.screwdriver"] tag:1];
+    UITabBarController *tabs = [UITabBarController new]; tabs.viewControllers = @[first, second];
     self.window.rootViewController = tabs;
     [self.window makeKeyAndVisible];
     removeZips();                           // of an export that was cut off

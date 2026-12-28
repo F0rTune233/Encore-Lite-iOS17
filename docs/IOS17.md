@@ -71,7 +71,7 @@ which were not backported may still be missing.
 
 ## Changes since 0.4.15-ios17.0-ios26.26
 
-- **FairPlay credentials are now a list.** A gear in the top-right of the home tab and the Decrypt tab opens the credential manager.
+- **FairPlay credentials are now a list.** A gear in the top-right of the home tab opens the credential manager.
   Each entry has an optional label, the Apple ID that bought its apps (optional), the date it was added and a short fingerprint; it can
   be edited or swiped to delete. Add one by pasting 32 hex characters (Base64 of 16 bytes is also accepted) or choosing a file. The list
   is `/private/var/tmp/encore-fairplay/credentials.plist` (folder 0700, file 0600, owner `mobile`). A single legacy `credential.bin` is
@@ -92,6 +92,11 @@ which were not backported may still be missing.
 - **Patching an iOS 26 app decrypts and patches it automatically.** After installing one, use Patch in Encore Lite as before: the
   daemon decrypts it with the saved credential, rewrites and signs it, and the app then opens. No separate manual decryption step is
   needed. `Apps You Can Update` also lists updates whose minimum is iOS 26 or later while compatibility is on and a credential is saved.
+- **The Decrypt tab and the local-decryption prompts are gone.** With decryption part of Patch, the separate Decrypt tab and the home
+  tab's **Local Decryption** row (and the "decrypt.day is no longer available" prompt) were removed in ios26.27. The control app now
+  has two tabs, Home and Troubleshooting; credentials are managed from the gear, and encrypted apps are decrypted while patching.
+  The daemon and command line still accept manual `fairplay-decrypt`, `fairplay-ipa`, `decrypt-ipa` and `decrypt-app` requests
+  (below), but the app no longer has screens for decrypting a chosen IPA or an installed app by hand.
 - **ChatGPT 1.2026.342 text crash fixed.** OpenAIXPlat's Valdi text engine calls
   `+[NSAttributedString attributedStringWithAttachment:attributes:]`, an iOS 18 API, when a reply contains an inline attachment.
   On iOS 17.0 the missing selector was answered with `nil` by the generic selector-gap forwarder, and the following
@@ -115,7 +120,7 @@ which were not backported may still be missing.
 - **Tests.** [FairPlayCredentialsTest.m](../tests/mobile/FairPlayCredentialsTest.m) checks the list format, permissions, legacy
   fallback, Apple ID ordering, malformed entries and that an empty or damaged list hides legacy copies.
   [StoreVersion.m](../tweak/tests/StoreVersion.m) checks the reported version with and without a credential and the sqlite cleanup of
-  waiting updates. CI also checks both conformance symbols in the built library.
+  waiting updates. CI also checks both conformance symbols and the text-attachment constructor in the built library.
 - Neither the credential UI nor the iOS 26 download/patch path has been verified on a device in this release.
 
 ## Changes since 0.4.15-ios17.0-ios26.21
@@ -149,10 +154,10 @@ which were not backported may still be missing.
 - Two CI checks compile the extension sources and compare their emitted/imported names:
   [FrameworkBackports26.py](../tests/mobile/FrameworkBackports26.py) and
   [Observations17Test.py](../tests/mobile/Observations17Test.py).
-- The home tab's app list is split into **iOS 17.1–18 Apps** and **iOS 26+ Apps**. The Decrypt tab lists **iOS 26+ Encrypted Apps**
-  first and keeps the other encrypted apps folded under **Other Encrypted Apps** until expanded.
+- The home tab's app list is split into **iOS 17.1–18 Apps** and **iOS 26+ Apps**. The Decrypt tab that listed **iOS 26+ Encrypted Apps**
+  and the other encrypted apps was removed in ios26.27 (see above).
 - decrypt.day downloads, the `Download by App Store Link / ID` entry, the download screen, the `encorelite://` URL scheme and the App Store
-  GET* redirect were removed. The home tab now points to the local Decryption tab. The package no longer builds or installs `EncoreStore`;
+  GET* redirect were removed. The home tab pointed to the local Decryption tab; both that row and the Decrypt tab were removed in ios26.27. The package no longer builds or installs `EncoreStore`;
   the control app no longer builds `DecryptDay.m` or `Install.m`, and the install script removes the old
   `/private/var/tmp/encore-decryptday.on` switch. The App Store compatibility switch remains.
 - Older SQLite lacks `octet_length`. `EncoreApps17.dylib` now wraps `sqlite3_open_v2`: on the first open it probes a disposable
@@ -209,7 +214,8 @@ which were not backported may still be missing.
 - **The control app gets permission for the network.** iPhones made for mainland China ask for each app, but may not ask for one that a
   jailbreak installed. `encore-patch network` allows it once, on those iPhones only; `encore-patch network always` does it on any.
   This has not been tried on such an iPhone.
-- decrypt.day downloads are no longer included; the home tab points to the local Decryption tab instead. Exporting an app as an IPA,
+- decrypt.day downloads are no longer included; the local-decryption row and the Decrypt tab were removed in ios26.27, so credentials
+  are managed from the gear and decryption happens automatically during Patch. Exporting an app as an IPA,
   TestFlight betas, and the App Store page without its "Requires iOS" banner are for iOS 16 only.
 
 `/private/var/tmp/encore-installer.off` turns the hook off, as on iOS 16.
@@ -217,12 +223,12 @@ which were not backported may still be missing.
 ## Offline FairPlay decryption
 
 The extended package includes a native CommonCrypto port of [EthanArbuckle/fairplay-decrypt](../tweak/patcher/fairplay_offline.mm)
-and a **Decrypt** tab in the control app. Decryption runs on the phone in `encore-patch`; no computer, external decryptor or
+and uses it automatically while patching. Decryption runs on the phone in `encore-patch`; no computer, external decryptor or
 `fairplayd` launch is involved. It supports version 3 and version 5 SUPF records and 448-byte or 440-byte SINF `priv`
 records, for encrypted arm64 Mach-O slices.
 
-The 16-byte credential belongs to the Apple ID that bought the apps. The **Decrypt** tab's top-right gear (also on the home tab)
-opens the credential manager. Add a credential by pasting its 32 hex characters (Base64 of 16 bytes is also accepted) or by
+The 16-byte credential belongs to the Apple ID that bought the apps. The gear at the top right of the home tab opens the credential
+manager. Add a credential by pasting its 32 hex characters (Base64 of 16 bytes is also accepted) or by
 choosing the `credential.bin` made by `credential-retrieval`; an optional label and Apple ID can be given to each. The list is
 `/private/var/tmp/encore-fairplay/credentials.plist` (folder 0700, file 0600, owner `mobile`). On launch a single old
 `credential.bin` in that folder, or a copy left in `/var/mobile/Documents/credential.bin`,
@@ -236,19 +242,12 @@ credentials that name it first, then every other one, each on a fresh copy. If n
 tried as before. A requested IPA job can name one credential id in `job.plist` to try first; without one, every saved credential is
 tried.
 
-The Decrypt tab can:
-
-- Show encrypted apps that need iOS 26 or later first; the other encrypted apps stay folded until expanded.
-- Decrypt an encrypted installed app to a plain IPA. It copies the app, decrypts the copy and packs it; the installed app
-  is not changed. This also works for App Store apps that run on this iOS already, not only for ones that need a newer iOS.
-- Decrypt an encrypted `.ipa` chosen from Files. The chosen file is copied to `/private/var/tmp/encore-fairplay/incoming.ipa`
-  and removed afterwards. The archive is unpacked, `Payload/*.app` is decrypted, and the whole archive (including
-  `iTunesMetadata.plist` and `SwiftSupport/` when present) is packed again. Embedded Watch apps are left as they are.
-- Share the finished IPA from `/private/var/tmp/encore-exports`. The exported file is removed after a completed share;
-  exported files that nobody fetched are removed after a day.
-
-The daemon handles these as the requests `fairplay-decrypt` (an app's bundle ID) and `fairplay-ipa` (the job in
-`/private/var/tmp/encore-fairplay/job.plist`). From a terminal the same engine can be used directly:
+The control app no longer has a Decrypt tab: decrypting an installed app or a chosen IPA by hand in the app was removed in ios26.27
+along with the local-decryption and decrypt.day prompts. The daemon and command line still support it for manual use. The daemon
+handles the requests `fairplay-decrypt` (an app's bundle ID) and `fairplay-ipa` (a job in
+`/private/var/tmp/encore-fairplay/job.plist`; the job may name a credential id to try first). A plain IPA made this way is left in
+`/private/var/tmp/encore-exports`, where older app builds shared it; the served file is removed after a completed share, and
+exported files that nobody fetched are removed after a day. From a terminal the same engine can be used directly:
 
 ```
 encore-patch decrypt-ipa <encrypted.ipa> <decrypted.ipa> [credential.bin]
