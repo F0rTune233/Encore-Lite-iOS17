@@ -122,6 +122,12 @@ which were not backported may still be missing.
   [StoreVersion.m](../tweak/tests/StoreVersion.m) checks the reported version with and without a credential and the sqlite cleanup of
   waiting updates. CI also checks both conformance symbols and the text-attachment constructor in the built library.
 - Neither the credential UI nor the iOS 26 download/patch path has been verified on a device in this release.
+- **Gemini's repeated "Let's get started" TOS dialog is not fixed in this release.** Static analysis of Gemini 1.2026.5070000
+  found the onboarding flags are kept in Google's account-scoped disk `KeyValuePersistenceStore` (not Keychain and not
+  `UserDefaults`), and acceptance also involves the `GetTermsOfServiceVersion`/`AcceptTermsOfService` RPCs and server-driven or
+  blocking-OOBE flags. The earlier app-group and `UserDefaults` checks therefore do not test this store. No missing Encore symbol
+  explains the dialog, and faking TOS consent would be wrong; the next step is a Gemini-only diagnostic build that logs the account
+  ID, getter/setter calls and the TOS/OOBE gate reasons. The analysis is in `local/audit/gemini-onboarding-deep.md`.
 
 ## Changes since 0.4.15-ios17.0-ios26.21
 
