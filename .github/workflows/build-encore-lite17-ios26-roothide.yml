@@ -67,6 +67,14 @@ jobs:
           xcrun clang tests/mobile/CheckCancellation17.c -o "$RUNNER_TEMP/check-cancel"
           "$RUNNER_TEMP/check-cancel"
           src=tweak/ios17/compat
+          xcrun clang -Wall -Werror tests/mobile/SQLiteOctets17.c -lsqlite3 -o "$RUNNER_TEMP/check-octets"
+          "$RUNNER_TEMP/check-octets"
+          xcrun --sdk iphoneos swiftc -target arm64-apple-ios17.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -parse-as-library -enable-library-evolution -O -wmo -module-name EncoreSearchToolbar26 \
+            -Xfrontend -module-abi-name -Xfrontend SwiftUI -Xfrontend -disable-availability-checking \
+            -emit-object "$src/SearchToolbar26.swift" -o "$RUNNER_TEMP/search-toolbar.o"
+          nm -gjU "$RUNNER_TEMP/search-toolbar.o" > "$RUNNER_TEMP/search-symbols"
+          grep -F 'searchToolbarBehavioryQrAA06SearcheF0VFQOMQ' "$RUNNER_TEMP/search-symbols"
           xcrun clang -Wall -Werror -c "$src/ContainerAccess17.c" -o "$RUNNER_TEMP/container.o"
           xcrun clang tests/mobile/ContainerAccess17.c "$RUNNER_TEMP/container.o" -o "$RUNNER_TEMP/check-container"
           "$RUNNER_TEMP/check-container"

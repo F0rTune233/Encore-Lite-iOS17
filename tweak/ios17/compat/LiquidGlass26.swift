@@ -186,7 +186,7 @@ public struct SpacerSizing: Equatable, Hashable, Sendable {
     public static var flexible: SpacerSizing { SpacerSizing(1) }
 }
 
-public struct ToolbarSpacer: ToolbarContent {
+public struct ToolbarSpacer: ToolbarContent, CustomizableToolbarContent {
     private var sizing: SpacerSizing
     private var placement: ToolbarItemPlacement
 
@@ -195,8 +195,8 @@ public struct ToolbarSpacer: ToolbarContent {
         self.placement = placement
     }
 
-    public var body: some ToolbarContent {
-        ToolbarItem(placement: placement) {
+    @ToolbarContentBuilder public var body: some CustomizableToolbarContent {
+        ToolbarItem(id: "encore.spacer.\(placement).\(sizing == .fixed ? "fixed" : "flexible")", placement: placement) {
             EncoreToolbarGap(fixed: sizing == .fixed)
         }
     }

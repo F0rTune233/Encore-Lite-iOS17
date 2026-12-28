@@ -8,6 +8,8 @@ import AppKit
         typealias DB = EncoreDatabaseChecks
         precondition(DB.sqliteReason("SQLite error 2067: secret") == "约束冲突 (2067)")
         precondition(DB.sqliteReason("SQLITE_READONLY_DBMOVED file:///secret") == "只读 (8)")
+        precondition(DB.sqliteReason("SQLite error 1: no such function: octet_length, SQL: private") == "SQL 函数不可用：octet_length")
+        precondition(DB.sqliteReason("no such function: private_name") == "SQL 函数不可用")
         precondition(DB.sqliteReason("SQLITE_BUSY") == "数据库忙 (5)")
         precondition(DB.sqliteReason("SQLite error 13: /secret") == "空间不足 (13)")
         precondition(DB.sqliteReason("No database error") == nil)

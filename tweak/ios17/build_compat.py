@@ -239,7 +239,27 @@ REQUIRED_UI = {SUBTITLE, SUBTITLE + 'QOMQ', TIP_POPOVER, TIP_POPOVER + 'QOMQ', '
                    '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc'}
 TIP_CONTROLLER_17 = '_$s6TipKit0A23UIPopoverViewControllerC_10sourceItem13actionHandlerACx_So0c12Presentatione6SourceG0_pyAA4TipsO6ActionVctcAA0A0RzlufC'
 GLASS_EFFECT = '_$s7SwiftUI4ViewPAAE11glassEffect_2inQrAA5GlassV_qd__tAA5ShapeRd__lF'
+# Swift's opaque type lookup follows the descriptor independently of the
+# modifier call. Checking the function alone would miss a null reference.
+SEARCH_MODIFIERS = {
+    '_$s7SwiftUI4ViewPAAE21searchToolbarBehavioryQrAA06SearcheF0VF',
+    '_$s7SwiftUI14ToolbarContentPAAE12axisBehavioryQrAA0c8ItemAxisF0VF',
+    '_$s7SwiftUI14ToolbarContentPAAE18visibilityPriorityyQrAA0c14ItemVisibilityF0VF',
+    '_$s7SwiftUI26CustomizableToolbarContentPAAE12axisBehavioryQrAA0d8ItemAxisG0VF',
+    '_$s7SwiftUI26CustomizableToolbarContentPAAE18visibilityPriorityyQrAA0d14ItemVisibilityG0VF',
+}
+REQUIRED_UI.update(SEARCH_MODIFIERS | {s + 'QOMQ' for s in SEARCH_MODIFIERS})
 REQUIRED_UI.update({
+    '_$s7SwiftUI21SearchToolbarBehaviorV8minimizeACvgZ',
+    '_$s7SwiftUI21SearchToolbarBehaviorV9automaticACvgZ',
+    '_$s7SwiftUI21SearchToolbarBehaviorVMa',
+    '_$s7SwiftUI22ToolbarDefaultItemKindV6searchACvgZ',
+    '_$s7SwiftUI18DefaultToolbarItemV4kind9placementAcA0dcE4KindV_AA0dE9PlacementVtcfC',
+    '_$s7SwiftUI18DefaultToolbarItemVAA0D7ContentAAMc',
+    '_$s7SwiftUI18DefaultToolbarItemVMa', '_$s7SwiftUI18DefaultToolbarItemVMn',
+    '_$s7SwiftUI13ToolbarSpacerVAA012CustomizableC7ContentAAWP',
+    '_$s7SwiftUI12TupleContentVMa', '_$s7SwiftUI12TupleContentVMn',
+    '_$s7SwiftUI12TupleContentVyxxQp_QPGAA4ViewAARvzAaERzlMc',
     GLASS_EFFECT, GLASS_EFFECT + 'QOMQ',
     '_$s7SwiftUI13ToolbarSpacerV_9placementAcA0D6SizingV_AA0C13ItemPlacementVtcfC',
     '_$s7SwiftUI12SpacerSizingV5fixedACvgZ', '_$s7SwiftUI5GlassV7regularACvgZ',
@@ -285,6 +305,7 @@ if IOS26:
     # Compile these as complete modules. Dropping an initializer during
     # salvage could leave only its class in the final package.
     MODULES.extend([
+        ('EncoreSearchToolbar26', ['../tweak/ios17/compat/SearchToolbar26.swift'], 'SwiftUI', []),
         ('EncoreTipPopover26', ['../tweak/ios17/compat/TipPopover26.swift'], 'TipKit', []),
         ('EncoreSymbolTransition26', ['../tweak/ios17/compat/SymbolTransition26.swift'], 'UIKit',
          ['-import-objc-header', str(HERE / 'compat/SymbolTransition26.h')]),
@@ -305,7 +326,7 @@ if IOS26:
         files = folder('modern/swift/' + mod)
         if files:
             SALVAGED.append(('Encore' + mod + 'Seam26', files, abi, []))
-    for csrc in ('../tweak/ios17/compat/ContainerAccess17.c',
+    for csrc in ('../tweak/ios17/compat/SQLiteOctets17.c', '../tweak/ios17/compat/ContainerAccess17.c',
                  '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/CheckWindow17.m',
                  'mobile/SymbolTransforms.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m', 'modern/uikit/Controls_Glass.m', 'modern/uikit/Controls_Selectors.m'):
         CSOURCES.append(csrc)
@@ -455,7 +476,8 @@ def main():
             jobs.append(pool.submit(ios26_runtime, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
+        if name in ('EncoreSearchToolbar26', '../tweak/ios17/compat/SQLiteOctets17.c',
+                    'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
                     'modern/uikit/Controls_Glass.m', 'EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m'):
             sys.exit(name + ' compilation failed\n' + error[-4000:])
@@ -649,6 +671,8 @@ def main():
                 sys.exit('The TipKit controller must use the native generic iOS 17 initializer')
             if '_swift_task_isCancelledWithFlags' not in real | have17:
                 sys.exit('Missing task cancellation fallback')
+            if '_sqlite3_auto_extension' not in imports:
+                sys.exit('SQLite connection fallback not linked')
             missing = REQUIRED_UI - have17 - real
             print('UI symbols supplied by the OS:', sorted(REQUIRED_UI & have17))
             if missing:

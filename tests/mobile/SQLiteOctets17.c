@@ -1,0 +1,58 @@
+#define ENCORE_TEST_OCTETS
+#include "../../tweak/ios17/compat/SQLiteOctets17.c"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static int number(sqlite3 *db, const char *sql) {
+    sqlite3_stmt *s = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &s, NULL) != SQLITE_OK) {
+        fprintf(stderr, "Unexpected SQLite error: %s\n", sqlite3_errmsg(db));
+        abort();
+    }
+    assert(sqlite3_step(s) == SQLITE_ROW);
+    int n = sqlite3_column_int(s, 0);
+    sqlite3_finalize(s);
+    return n;
+}
+
+static void custom(sqlite3_context *ctx, int count, sqlite3_value **args) {
+    sqlite3_result_int(ctx, 91);
+}
+
+int main(void) {
+    assert(!needsOctets("octet_length", 11));
+    assert(needsOctets("octet_length", 12));
+    assert(needsOctets("\0SELECT OCTET_LENGTH(x)", 23));
+    assert(!needsOctets("select length(c)", 16));
+    sqlite3 *db = NULL;
+    assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+    sqlite3_stmt *s = NULL;
+    int before = sqlite3_prepare_v2(db, "SELECT octet_length('文')", -1, &s, NULL);
+    printf("SQLite %s initial octet_length prepare: %d\n", sqlite3_libversion(), before);
+    if (sqlite3_libversion_number() < 3043000 && before == SQLITE_ERROR)
+        assert(strstr(sqlite3_errmsg(db), "no such function: octet_length"));
+    sqlite3_finalize(s);
+    assert(octetsMissing(db) == (before == SQLITE_ERROR));
+    assert(sqlite3_create_function(db, "octet_length", 1, SQLITE_UTF8, NULL, custom, NULL, NULL) == SQLITE_OK);
+    assert(!octetsMissing(db));
+    assert(number(db, "SELECT octet_length('x')") == 91);
+    sqlite3_close(db);
+    // Exercise our implementation on modern build hosts as well.
+    assert(sqlite3_auto_extension((void (*)(void))addOctets) == SQLITE_OK);
+    for (int utf16 = 0; utf16 <= 1; ++utf16) {
+        assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+        if (utf16) assert(sqlite3_exec(db,"PRAGMA encoding='UTF-16le'",NULL,NULL,NULL) == SQLITE_OK);
+        assert(sqlite3_exec(db,"CREATE TABLE Article(content TEXT); BEGIN; INSERT INTO Article VALUES('文🙂'); COMMIT;", NULL,NULL,NULL) == SQLITE_OK);
+        assert(number(db,"SELECT octet_length(content) AS contentByteCount FROM Article") == (utf16 ? 6 : 7));
+        assert(number(db,"SELECT octet_length('a'||char(0)||'b')") == (utf16 ? 6 : 3));
+        assert(number(db,"SELECT octet_length(x'ff00ef')") == 3);
+        assert(number(db,"SELECT octet_length(NULL) IS NULL") == 1);
+        assert(number(db,"SELECT octet_length('')") == 0);
+        assert(number(db,"SELECT octet_length(zeroblob(17))") == 17);
+        if (!utf16) assert(number(db, "SELECT octet_length(-123)") == 4);
+        sqlite3_close(db);
+    }
+    sqlite3_cancel_auto_extension((void (*)(void))addOctets);
+    puts("SQLite byte length compatibility passed");
+}

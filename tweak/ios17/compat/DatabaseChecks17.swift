@@ -1,11 +1,18 @@
 import Foundation
 import OSLog
+import SQLite3
 import Darwin
 
-// Only numeric SQLite errors from the current process. Do not pass the
+// Only categories, numeric codes and allowlisted SQLite function names. Do not pass the
 // underlying error, SQL, filenames, account names or group identifiers to UI.
 enum EncoreDatabaseChecks {
     static func sqliteReason(_ line: String) -> String? {
+        if let missing = line.range(of: "no such function:", options: .caseInsensitive) {
+            let name = line[missing.upperBound...].drop(while: { $0.isWhitespace })
+                .prefix(while: { $0.isLetter || $0.isNumber || $0 == "_" }).lowercased()
+            let allowed = ["octet_length", "concat", "concat_ws", "unhex", "timediff", "jsonb", "string_agg"]
+            return allowed.contains(name) ? "SQL 函数不可用：\(name)" : "SQL 函数不可用"
+        }
         let names: [(Int, String, String)] = [
             (5,"BUSY","数据库忙"), (6,"LOCKED","数据库锁定"), (8,"READONLY","只读"),
             (10,"IOERR","读写失败"), (11,"CORRUPT","数据库损坏"), (13,"FULL","空间不足"),
@@ -26,20 +33,32 @@ enum EncoreDatabaseChecks {
         if line.contains("database or disk is full") { return "空间不足" }
         if line.contains("attempt to write a readonly database") { return "数据库只读" }
         if line.contains("no such column:") { return "缺少数据列" }
-        if line.contains("no such function:") { return "SQL 函数不可用" }
         return nil
     }
 
-    private static func recentErrors() -> String {
+    // Test a fresh connection only. No application data is opened here.
+    static func byteLengthStatus() -> String {
+        var db: OpaquePointer?
+        defer { if let db { sqlite3_close(db) } }
+        guard sqlite3_open(":memory:", &db) == SQLITE_OK else { return "无法测试" }
+        var query: OpaquePointer?
+        defer { sqlite3_finalize(query) }
+        guard sqlite3_prepare_v2(db, "SELECT octet_length('文🙂')", -1, &query, nil) == SQLITE_OK,
+              sqlite3_step(query) == SQLITE_ROW else { return "不可用" }
+        return sqlite3_column_int(query, 0) == 7 ? "通过" : "字节数异常"
+    }
+
+    static func recentErrors() -> String {
         do {
             let store = try OSLogStore(scope: .currentProcessIdentifier)
             let start = store.position(date: Date(timeIntervalSinceNow: -120))
+            let deadline = ProcessInfo.processInfo.systemUptime + 3
             var seen = [String]()
             var count = 0
             for entry in try store.getEntries(at: start) {
                 guard let log = entry as? OSLogEntryLog else { continue }
                 count += 1
-                if count > 5000 { seen.append("日志检查不完整"); break }
+                if count > 5000 || ProcessInfo.processInfo.systemUptime > deadline { seen.append("日志检查不完整"); break }
                 if let value = sqliteReason(log.composedMessage), !seen.contains(value) { seen.append(value) }
             }
             return seen.isEmpty ? "未见可识别错误码" : seen.suffix(3).joined(separator: "、")
@@ -85,7 +104,7 @@ enum EncoreDatabaseChecks {
             return Report(text: "无法确认独立应用容器，已跳过检查")
         }
         let local = encoreInspectContainer(home, 0)
-        var rows = ["近 2 分钟 SQLite：" + recentErrors()]
+        var rows = ["SQLite " + String(cString: sqlite3_libversion()) + " · octet_length：" + byteLengthStatus()]
         func summary(_ report: EncoreContainerReport) -> String {
             var s = "疑似数据库及附属文件 \(report.databases)，不可写 \(report.deniedFiles)，不可写父目录 \(report.deniedParents)"
             if report.errors != 0 || report.limited != 0 { s += "（部分未检查）" }

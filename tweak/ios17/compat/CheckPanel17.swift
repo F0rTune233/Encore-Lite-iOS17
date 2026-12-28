@@ -11,7 +11,8 @@ func encoreEnableLocalChecks() {
 // interception or changes to system networking preferences.
 @MainActor private final class EncoreCheckPanel: NSObject, UIGestureRecognizerDelegate {
     static let shared = EncoreCheckPanel()
-    private var running = false
+    private var activeCheck: UUID?
+    private var running: Bool { activeCheck != nil }
 
     func install() {
         NotificationCenter.default.addObserver(self, selector: #selector(resumed),
@@ -44,7 +45,7 @@ func encoreEnableLocalChecks() {
                            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
 
     private enum Check {
-        case permissions, storage, database, repair(EncoreDatabaseChecks.Report)
+        case permissions, storage, database, logs, repair(EncoreDatabaseChecks.Report)
     }
 
     private weak var recheckWindow: UIWindow?
@@ -65,12 +66,12 @@ func encoreEnableLocalChecks() {
         guard press.state == .began, !running, let window = press.view as? UIWindow,
               let controller = presenter(window) else { return }
         let message = """
-        权限检查不发网络请求。排查保存会检查当前容器及已授权共享容器的文件权限，归类近两分钟本进程 SQLite 日志，不打开数据库、不上传数据。
+        权限检查不发网络请求。排查保存会检查当前容器及已授权共享容器的文件权限，并测试内存库。单独查看近两分钟本进程 SQLite 日志分类，不打开文章库、不上传数据。
         存储测试会创建临时数据库和偏好标记，重启后复查可移除标记。
         """
         let alert = UIAlertController(title: "Encore · 系统兼容性", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        let options: [(String, Check)] = [("检查系统权限", .permissions), ("排查保存与容器", .database),
+        let options: [(String, Check)] = [("检查系统权限", .permissions), ("排查保存与容器", .database), ("查看 SQLite 错误", .logs),
                                           ("测试存储与偏好设置", .storage)]
         for (name, check) in options {
             alert.addAction(UIAlertAction(title: name, style: .default) { [weak window] _ in
@@ -96,7 +97,17 @@ func encoreEnableLocalChecks() {
 
     private func run(_ window: UIWindow, check: Check) {
         guard !running else { return }
-        running = true
+        let token = UUID()
+        activeCheck = token
+        // A slow unified log store must not disable the gesture indefinitely.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self, weak window] in
+            guard let self, self.activeCheck == token else { return }
+            self.activeCheck = nil
+            guard let window, let controller = self.presenter(window) else { return }
+            let alert = UIAlertController(title: "检查仍在进行", message: "已恢复检查入口。请稍后复查，避免重复执行修复。", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
+            controller.present(alert, animated: true)
+        }
         let app = UIApplication.shared
         let unlocked = app.isProtectedDataAvailable
         let refresh: String
@@ -117,6 +128,7 @@ func encoreEnableLocalChecks() {
             case .permissions: detail = Self.networkReport()
             case _ where !unlocked: detail = "受保护数据不可用，已跳过容器检查与写入"
             case .storage: detail = EncoreLocalChecks.storage()
+            case .logs: detail = "近 2 分钟 SQLite：" + EncoreDatabaseChecks.recentErrors()
             case .database:
                 let report = EncoreDatabaseChecks.inspect()
                 detail = report.text
@@ -124,7 +136,8 @@ func encoreEnableLocalChecks() {
             case .repair(let report): detail = EncoreDatabaseChecks.repair(report)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [preview] in
-                self.running = false
+                guard self.activeCheck == token else { return }
+                self.activeCheck = nil
                 guard let controller = self.presenter(window) else { return }
                 let result = UIAlertController(title: "Encore · 本机结果", message: header + "\n\n" + detail, preferredStyle: .alert)
                 if case .permissions = check {
