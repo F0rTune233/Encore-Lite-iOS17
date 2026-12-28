@@ -83,6 +83,46 @@ Apps that require iOS 26 cannot run.
 
 `/private/var/tmp/encore-installer.off` turns the hook off, as on iOS 16.
 
+## Offline FairPlay decryption
+
+The extended package includes a native CommonCrypto port of [EthanArbuckle/fairplay-decrypt](../tweak/patcher/fairplay_offline.mm)
+and a **Decrypt** tab in the control app. Decryption runs on the phone in `encore-patch`; no computer, external decryptor or
+`fairplayd` launch is involved. It supports version 3 and version 5 SUPF records and 448-byte or 440-byte SINF `priv`
+records, for encrypted arm64 Mach-O slices.
+
+The 16-byte credential belongs to the Apple ID that bought the apps. The tab imports it by pasting its 32 hex characters
+(Base64 of 16 bytes is also accepted) or by choosing the `credential.bin` made by `credential-retrieval`. It is stored as
+`/private/var/tmp/encore-fairplay/credential.bin` (0600, owner `mobile`). A copy left in `/var/mobile/Documents/credential.bin`,
+`/var/mobile/Documents/fairplay-ios-bundle/credential.bin` or an app group's `Documents/credential.bin` or
+`Documents/fairplay-ios-bundle/credential.bin` is picked up automatically until a credential is imported or removed in the
+tab. **Remove Credential** writes an empty file at that path so older copies stay hidden. The credential is never written to
+the logs or included in an exported log archive.
+
+The Decrypt tab can:
+
+- Decrypt an encrypted installed app to a plain IPA. It copies the app, decrypts the copy and packs it; the installed app
+  is not changed. This also works for App Store apps that run on this iOS already, not only for ones that need a newer iOS.
+- Decrypt an encrypted `.ipa` chosen from Files. The chosen file is copied to `/private/var/tmp/encore-fairplay/incoming.ipa`
+  and removed afterwards. The archive is unpacked, `Payload/*.app` is decrypted, and the whole archive (including
+  `iTunesMetadata.plist` and `SwiftSupport/` when present) is packed again. Embedded Watch apps are left as they are.
+- Share the finished IPA from `/private/var/tmp/encore-exports`. The exported file is removed after a completed share;
+  exported files that nobody fetched are removed after a day.
+
+The daemon handles these as the requests `fairplay-decrypt` (an app's bundle ID) and `fairplay-ipa` (the job in
+`/private/var/tmp/encore-fairplay/job.plist`). From a terminal the same engine can be used directly:
+
+```
+encore-patch decrypt-ipa <encrypted.ipa> <decrypted.ipa> [credential.bin]
+encore-patch decrypt-app <bundle id> <decrypted.ipa> [credential.bin]
+```
+
+Without a credential path both read the stored credential (or the older locations above). The output file must not exist.
+
+When a credential is stored, patching an encrypted installed app (the home tab's Patch, or `encore-patch patch`) decrypts a
+copy of it with FairPlay first, so apps for iOS 26 can be adapted on iOS 17 without decrypting them elsewhere. If FairPlay
+cannot open the app (for example a credential from another Apple ID), the original `ipadecrypt` helper is tried as before.
+Without a credential nothing changes: only the helper is used.
+
 ## Building it
 
 On an Apple silicon Mac with Xcode, `ldid`, `ipsw` and Python 3 with NumPy:

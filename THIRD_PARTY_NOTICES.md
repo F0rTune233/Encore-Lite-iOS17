@@ -3,6 +3,7 @@
 | Part | From | License |
 | --- | --- | --- |
 | `third_party/ipadecrypt-helper/` | [londek/ipadecrypt](https://github.com/londek/ipadecrypt) | MIT, `third_party/ipadecrypt-helper/LICENSE` |
+| `tweak/patcher/fairplay_offline.h`, `tweak/patcher/fairplay_offline.mm` | [EthanArbuckle/fairplay-decrypt](https://github.com/EthanArbuckle/fairplay-decrypt), modified (native CommonCrypto port) | GPL-3.0, `docs/licenses/fairplay-decrypt.txt` |
 | `shims/observation/` | [Swift](https://github.com/swiftlang/swift), modified | Apache 2.0 with Runtime Library Exception, `docs/licenses/swift.txt` |
 | `scripts/modern/swiftrt/proto/` | Ports of parts of the Swift 6.4 runtime and standard library, modified | same |
 | `shims/missing/runtime/Int128/` | `Int128` and `UInt128` of the Swift standard library, modified | same |

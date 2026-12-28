@@ -34,6 +34,8 @@
   <key>com.apple.security.exception.files.absolute-path.read-only</key>
   <array>
     <string>/private/var/mobile/Containers/Shared/AppGroup/</string>
+    <!-- A 16-byte FairPlay credential left in Documents (or fairplay-ios-bundle there) by credential-retrieval. -->
+    <string>/private/var/mobile/Documents/</string>
     <string>/Applications/</string>
     <string>/private/preboot/</string>
     <string>/var/containers/Bundle/Application/</string>

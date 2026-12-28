@@ -105,6 +105,16 @@ public:
             } else if (S_ISREG(st.st_mode)) file(to, S_IFREG | (st.st_mode & 0111 ? 0755 : 0644), from);
         }
     }
+    void add(const std::string &path, const std::string &name) {
+        struct stat st;
+        if (lstat(path.c_str(), &st)) bad("cannot read " + path);
+        if (S_ISDIR(st.st_mode)) folder(path, name);
+        else if (S_ISLNK(st.st_mode)) {
+            char target[4096]; ssize_t size = readlink(path.c_str(), target, sizeof target);
+            if (size < 0) bad("cannot read " + path);
+            whole(name, S_IFLNK | 0755, std::string(target, (size_t)size));
+        } else if (S_ISREG(st.st_mode)) file(name, S_IFREG | (st.st_mode & 0111 ? 0755 : 0644), path);
+    }
     void finish() {
         const uint64_t start = at;
         for (auto &e : entries) {
@@ -132,6 +142,19 @@ public:
 
 void encore_write_ipa(const std::string &app, const std::string &ipa) {
     Archive archive(ipa);
-    archive.folder(app, "Payload/" + app.substr(app.rfind('/') + 1));
+    archive.add(app, "Payload/" + app.substr(app.rfind('/') + 1));
+    archive.finish();
+}
+
+void encore_write_ipa_tree(const std::string &root, const std::string &ipa) {
+    struct stat st;
+    if (lstat(root.c_str(), &st) || !S_ISDIR(st.st_mode)) throw std::runtime_error("cannot read " + root);
+    DIR *d = opendir(root.c_str()); if (!d) throw std::runtime_error("cannot read " + root);
+    std::vector<std::string> names;
+    while (dirent *e = readdir(d)) if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) names.push_back(e->d_name);
+    closedir(d);
+    std::sort(names.begin(), names.end());
+    Archive archive(ipa);
+    for (auto &n : names) archive.add(root + "/" + n, n);
     archive.finish();
 }
