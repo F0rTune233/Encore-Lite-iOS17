@@ -49,7 +49,7 @@ int main(void) {
         NSArray *entries = @[@{@"id": NSUUID.UUID.UUIDString, @"label": @"Test", @"appleID": @"user@example.com",
                                @"credential": credential, @"created": NSDate.date}];
         NSString *error = nil;
-        assert(ELFaiPlayWriteCredentialList(entries, &error));
+        assert(ELFairPlayWriteCredentialList(entries, &error));
         assert([storeVersion() isEqual:@"27.2"] && [storeBuild() isEqual:@"24B156"] && [pageVersion() isEqual:@"27.2"]);
         for (NSNumber *format in @[@(NSPropertyListXMLFormat_v1_0), @(NSPropertyListBinaryFormat_v1_0)]) {
             NSDictionary *sent = asked(buy, body, format.unsignedIntegerValue);
@@ -84,15 +84,15 @@ int main(void) {
         assert(rows(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0 && [[defaults stringForKey:key] isEqual:@"27.2"]);
         // Removing the last credential brings 18.7 back, and waiting 26 updates go with it.
         assert(sqlite3_exec(db, "INSERT INTO app_updates VALUES ('waiting', 0), ('also waiting', 0)", NULL, NULL, NULL) == SQLITE_OK);
-        assert(ELFaiPlayWriteCredentialList(@[], &error) && [storeVersion() isEqual:@"18.7"]);
+        assert(ELFairPlayWriteCredentialList(@[], &error) && [storeVersion() isEqual:@"18.7"]);
         forgetOldUpdates();
         assert(rows(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0 && [[defaults stringForKey:key] isEqual:@"18.7"]);
         sqlite3_close(db); [files removeItemAtPath:folder error:nil]; [defaults removeObjectForKey:key];
 
-        assert(ELFaiPlayWriteCredentialList(@[], &error));
+        assert(ELFairPlayWriteCredentialList(@[], &error));
         assert([storeVersion() isEqual:@"18.7"] && [storeBuild() isEqual:@"22H20"] && [pageVersion() isEqual:@"18.7"]);
-        assert(ELFaiPlayWriteCredentialList(@[], &error) && !ELFaiPlayHasCredentials());
-        [[NSFileManager defaultManager] removeItemAtPath:ELFaiPlayFolderPath() error:nil];
+        assert(ELFairPlayWriteCredentialList(@[], &error) && !ELFairPlayHasCredentials());
+        [[NSFileManager defaultManager] removeItemAtPath:ELFairPlayFolderPath() error:nil];
         puts("Store version passed");
     }
 }

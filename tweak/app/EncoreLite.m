@@ -1422,11 +1422,11 @@ static NSString *const kFairPlayJob = @"fairplay";
 // exist those files still decide (FairPlayCredentials.h); once credentials.plist exists, even as an empty list, it is
 // the truth, so removing the last credential cannot bring an old file back.
 static void migrateLegacyCredential(void) {
-    if (ELFaiPlayReadCredentialList() != nil) return;
+    if (ELFairPlayReadCredentialList() != nil) return;
     NSArray<NSDictionary *> *legacy = ELFairPlayLegacyCredentials();
     if (!legacy.count) return;
     NSString *error = nil;
-    if (!ELFaiPlayWriteCredentialList(legacy, &error)) NSLog(@"Encore Lite: could not migrate credential.bin: %@", error);
+    if (!ELFairPlayWriteCredentialList(legacy, &error)) NSLog(@"Encore Lite: could not migrate credential.bin: %@", error);
 }
 static NSString *fairplayTrimmed(id value) { return [text(value) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]; }
 static NSUInteger fairplayCredentialCount(void) { return ELFairPlayCredentials().count; }
@@ -1471,7 +1471,7 @@ static NSString *decryptedNameFor(NSString *name) {
 }
 static BOOL takeIpaFromURL(NSURL *url, NSString **error) {
     BOOL scoped = [url startAccessingSecurityScopedResource];
-    if (!ELFaiPlayEnsureFolder(error)) { if (scoped) [url stopAccessingSecurityScopedResource]; return NO; }
+    if (!ELFairPlayEnsureFolder(error)) { if (scoped) [url stopAccessingSecurityScopedResource]; return NO; }
     NSString *destination = [kFairPlayFolder stringByAppendingPathComponent:@"incoming.ipa"];
     unlink(destination.fileSystemRepresentation);
     NSError *why = nil;
@@ -1482,7 +1482,7 @@ static BOOL takeIpaFromURL(NSURL *url, NSString **error) {
     return ok;
 }
 static BOOL writeIpaJob(NSString *outputName, NSString *credentialID, NSString **error) {
-    if (!ELFaiPlayEnsureFolder(error)) return NO;
+    if (!ELFairPlayEnsureFolder(error)) return NO;
     NSMutableDictionary *job = [@{@"input": [kFairPlayFolder stringByAppendingPathComponent:@"incoming.ipa"], @"output": outputName} mutableCopy];
     if (credentialID.length) job[@"credential"] = credentialID;        // optional: the daemon tries the others after it
     NSString *path = [kFairPlayFolder stringByAppendingPathComponent:@"job.plist"];
@@ -1531,7 +1531,7 @@ static BOOL writeIpaJob(NSString *outputName, NSString *credentialID, NSString *
 }
 - (BOOL)save:(NSArray<NSDictionary *> *)list {
     NSString *error = nil;
-    if (!ELFaiPlayWriteCredentialList(list, &error)) { [self tell:EL(@"error.setting") because:error]; return NO; }
+    if (!ELFairPlayWriteCredentialList(list, &error)) { [self tell:EL(@"error.setting") because:error]; return NO; }
     return YES;
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 2; }
@@ -1563,7 +1563,7 @@ static BOOL writeIpaJob(NSString *outputName, NSString *credentialID, NSString *
         NSDate *created = [entry[@"created"] isKindOfClass:NSDate.class] ? entry[@"created"] : nil;
         if (created) [details addObject:[NSString stringWithFormat:EL(@"cred.created"),
             [NSDateFormatter localizedStringFromDate:created dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]]];
-        NSString *fingerprint = fairplayFingerprint(ELFaiPlayCredentialData(entry[@"credential"]));
+        NSString *fingerprint = fairplayFingerprint(ELFairPlayCredentialData(entry[@"credential"]));
         if (fingerprint.length) [details addObject:[NSString stringWithFormat:EL(@"cred.fingerprint"), fingerprint]];
         content = [UIListContentConfiguration subtitleCellConfiguration];
         content.text = fairplayDisplayName(entry, (NSUInteger)at.row);
@@ -1726,7 +1726,7 @@ static BOOL writeIpaJob(NSString *outputName, NSString *credentialID, NSString *
     if (!credential) { [self tell:EL(@"fp.credential.invalid.title") because:EL(@"fp.credential.invalid.message")]; return; }
     __block NSUInteger existing = NSNotFound;
     [_credentials enumerateObjectsUsingBlock:^(NSDictionary *entry, NSUInteger index, BOOL *stop) {
-        if ([ELFaiPlayCredentialData(entry[@"credential"]) isEqualToData:credential]) { existing = index; *stop = YES; }
+        if ([ELFairPlayCredentialData(entry[@"credential"]) isEqualToData:credential]) { existing = index; *stop = YES; }
     }];
     NSDictionary *old = existing != NSNotFound ? _credentials[existing] : nil;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:EL(@"cred.add.details.title")
@@ -1754,10 +1754,10 @@ static BOOL writeIpaJob(NSString *outputName, NSString *credentialID, NSString *
 - (void)addCredential:(NSData *)credential label:(NSString *)label appleID:(NSString *)appleID {
     NSData *data = ELFairPlayCredentialData(credential);
     if (!data) return;
-    NSMutableArray<NSDictionary *> *list = [ELFaiPlayCredentials() mutableCopy];
+    NSMutableArray<NSDictionary *> *list = [ELFairPlayCredentials() mutableCopy];
     __block NSUInteger existing = NSNotFound;
     [list enumerateObjectsUsingBlock:^(NSDictionary *entry, NSUInteger index, BOOL *stop) {
-        if ([ELFaiPlayCredentialData(entry[@"credential"]) isEqualToData:data]) { existing = index; *stop = YES; }
+        if ([ELFairPlayCredentialData(entry[@"credential"]) isEqualToData:data]) { existing = index; *stop = YES; }
     }];
     if (existing != NSNotFound) {
         // The same 16 bytes: keep one entry, with the name and Apple ID just entered.

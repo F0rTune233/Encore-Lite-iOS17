@@ -25,9 +25,9 @@ int main(void) {
     [fm removeItemAtPath:folder error:nil];
 
     // Nothing saved: no list, no legacy file, no credentials.
-    check(ELFaiPlayReadCredentialList() == nil, @"absent credentials.plist reads as nil");
-    check(ELFaiPlayCredentials().count == 0, @"no credentials at first");
-    check(!ELFaiPlayHasCredentials(), @"HasCredentials is false at first");
+    check(ELFairPlayReadCredentialList() == nil, @"absent credentials.plist reads as nil");
+    check(ELFairPlayCredentials().count == 0, @"no credentials at first");
+    check(!ELFairPlayHasCredentials(), @"HasCredentials is false at first");
     check([folder isEqual:@(ENCORE_FAIRPLAY_FOLDER)], @"test uses the overridden folder");
 
     // A single old credential.bin is still found (the upgrade path).
@@ -39,7 +39,7 @@ int main(void) {
     check([legacy writeToFile:single options:NSDataWritingAtomic error:&why], @"write legacy credential.bin");
     NSArray<NSDictionary *> *fromLegacy = ELFairPlayCredentials();
     check(fromLegacy.count == 1 && [fromLegacy[0][@"credential"] isEqualToData:legacy], @"legacy credential is read");
-    check(ELFaiPlayReadCredentialList() == nil, @"legacy credential alone does not create credentials.plist");
+    check(ELFairPlayReadCredentialList() == nil, @"legacy credential alone does not create credentials.plist");
 
     // A list is authoritative: the old file is ignored while it exists.
     NSData *first = bytes("ABCDEFGHIJKLMNOP"), *second = bytes("QRSTUVWXYZabcdef");
@@ -48,32 +48,32 @@ int main(void) {
         @{@"id": firstID, @"label": @"Main", @"appleID": @"user@example.com", @"credential": first, @"created": NSDate.date},
         @{@"id": secondID, @"label": @"Other", @"appleID": @"other@example.com", @"credential": second, @"created": NSDate.date},
     ];
-    check(ELFaiPlayWriteCredentialList(entries, &why), @"write two credentials");
+    check(ELFairPlayWriteCredentialList(entries, &why), @"write two credentials");
     NSArray<NSDictionary *> *list = ELFairPlayReadCredentialList();
     check(list.count == 2, @"both credentials read back");
     check([list[0][@"id"] isEqual:firstID] && [list[0][@"label"] isEqual:@"Main"] && [list[0][@"appleID"] isEqual:@"user@example.com"],
           @"id, label and Apple ID round-trip");
     check([list[0][@"credential"] isEqualToData:first] && [list[1][@"credential"] isEqualToData:second], @"credential bytes round-trip");
     check([list[0][@"created"] isKindOfClass:NSDate.class], @"created date round-trips");
-    check(ELFaiPlayHasCredentials(), @"HasCredentials is true");
-    check(![ELFaiPlayCredentials()[0][@"credential"] isEqualToData:legacy], @"legacy file is hidden by the list");
+    check(ELFairPlayHasCredentials(), @"HasCredentials is true");
+    check(![ELFairPlayCredentials()[0][@"credential"] isEqualToData:legacy], @"legacy file is hidden by the list");
 
     // Owner-only permissions.
-    NSDictionary *attributes = [fm attributesOfItemAtPath:ELFaiPlayCredentialListPath() error:nil];
+    NSDictionary *attributes = [fm attributesOfItemAtPath:ELFairPlayCredentialListPath() error:nil];
     check([attributes[NSFilePosixPermissions] unsignedShortValue] == 0600, @"credentials.plist is 0600");
     attributes = [fm attributesOfItemAtPath:folder error:nil];
     check([attributes[NSFilePosixPermissions] unsignedShortValue] == 0700, @"folder is 0700");
 
     // Apple IDs that match come first, case-insensitively; the rest keep the user's order.
-    check([ELFaiPlayOrderedCredentials(@"OTHER@example.com")[0][@"id"] isEqual:secondID], @"matching Apple ID is tried first");
-    check([ELFaiPlayOrderedCredentials(@"nobody@example.com")[0][@"id"] isEqual:firstID], @"unknown Apple ID keeps the user's order");
-    check(ELFaiPlayOrderedCredentials(nil).count == 2, @"no Apple ID tries every credential");
-    check([ELFaiPlayOrderedCredentials(@"user@example.com")[0][@"id"] isEqual:firstID], @"second entry can match too");
+    check([ELFairPlayOrderedCredentials(@"OTHER@example.com")[0][@"id"] isEqual:secondID], @"matching Apple ID is tried first");
+    check([ELFairPlayOrderedCredentials(@"nobody@example.com")[0][@"id"] isEqual:firstID], @"unknown Apple ID keeps the user's order");
+    check(ELFairPlayOrderedCredentials(nil).count == 2, @"no Apple ID tries every credential");
+    check([ELFairPlayOrderedCredentials(@"user@example.com")[0][@"id"] isEqual:firstID], @"second entry can match too");
 
     // Malformed entries are dropped or given defaults, never left half-built.
     NSArray *dirty = @[
         @{@"credential": first},
-        @{@"id": @"bad", @"label": @"bad", @"appleID": @"bad@example.com", @"credential": [NSData dataWithLength:15], @"created": NSDate.date},
+        @{@"id": @"bad", @"label": @"bad", @"appleID": @"bad@example.com", @"credential": [NSMutableData dataWithLength:15], @"created": NSDate.date},
         @"not a dictionary",
         @{@"id": @"", @"label": @123, @"appleID": NSNull.null, @"credential": second, @"created": @"today"},
     ];
@@ -83,22 +83,22 @@ int main(void) {
     check([normalized[0][@"label"] isEqual:@""] && [normalized[0][@"appleID"] isEqual:@""], @"missing label and Apple ID become empty strings");
     check([normalized[1][@"id"] length] > 0 && [normalized[1][@"label"] isEqual:@""] && [normalized[1][@"appleID"] isEqual:@""]
           && [normalized[1][@"created"] isKindOfClass:NSDate.class], @"empty or wrong-typed fields get defaults");
-    check(ELFaiPlayWriteCredentialList(dirty, &why), @"writing a dirty list normalizes it");
+    check(ELFairPlayWriteCredentialList(dirty, &why), @"writing a dirty list normalizes it");
     NSArray<NSDictionary *> *afterDirty = ELFairPlayReadCredentialList();
     check(afterDirty.count == 2 && [afterDirty[1][@"credential"] isEqualToData:second], @"normalized list reads back");
 
     // Removing the last credential writes an empty list, which hides the legacy file for good.
-    check(ELFaiPlayWriteCredentialList(@[], &why), @"write an empty list");
-    check(ELFaiPlayReadCredentialList().count == 0, @"empty list reads as zero, not nil");
-    check(ELFaiPlayCredentials().count == 0, @"empty list hides the legacy credential");
-    check(!ELFaiPlayHasCredentials(), @"removing every credential sticks");
-    check(ELFaiPlayLegacyCredentials().count == 1, @"legacy helper still exists before the old file is deleted");
+    check(ELFairPlayWriteCredentialList(@[], &why), @"write an empty list");
+    check(ELFairPlayReadCredentialList().count == 0, @"empty list reads as zero, not nil");
+    check(ELFairPlayCredentials().count == 0, @"empty list hides the legacy credential");
+    check(!ELFairPlayHasCredentials(), @"removing every credential sticks");
+    check(ELFairPlayLegacyCredentials().count == 1, @"legacy helper still exists before the old file is deleted");
 
     // A damaged list is authoritative too: it must not resurrect the old credential.
-    check([@"not a plist" writeToFile:ELFaiPlayCredentialListPath() atomically:YES encoding:NSUTF8StringEncoding error:nil],
+    check([@"not a plist" writeToFile:ELFairPlayCredentialListPath() atomically:YES encoding:NSUTF8StringEncoding error:nil],
           @"write a damaged credentials.plist");
-    check(ELFaiPlayReadCredentialList().count == 0, @"damaged list reads as zero");
-    check(ELFaiPlayCredentials().count == 0, @"damaged list hides the legacy credential");
+    check(ELFairPlayReadCredentialList().count == 0, @"damaged list reads as zero");
+    check(ELFairPlayCredentials().count == 0, @"damaged list hides the legacy credential");
 
         [fm removeItemAtPath:folder error:nil];
         printf("%d failure%s\n", failures, failures == 1 ? "" : "s");

@@ -134,7 +134,7 @@ static inline BOOL ELFairPlayEnsureFolder(NSString **error) {
 }
 
 // Writes the list atomically with owner-only permissions. The returned error is a short UI string.
-static inline BOOL ELFairPlayWriteCredentialList(NSArray<NSDictionary *> *entries, NSString **error) {
+static inline BOOL ELFairPlayWriteCredentialList(NSArray *entries, NSString **error) {
     if (!ELFairPlayEnsureFolder(error)) return NO;
     NSArray<NSDictionary *> *normalized = ELFairPlayNormalizeCredentials(entries ?: @[]);
     NSError *why = nil;

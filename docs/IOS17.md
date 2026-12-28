@@ -92,6 +92,13 @@ which were not backported may still be missing.
 - **Patching an iOS 26 app decrypts and patches it automatically.** After installing one, use Patch in Encore Lite as before: the
   daemon decrypts it with the saved credential, rewrites and signs it, and the app then opens. No separate manual decryption step is
   needed. `Apps You Can Update` also lists updates whose minimum is iOS 26 or later while compatibility is on and a credential is saved.
+- **ChatGPT 1.2026.342 text crash fixed.** OpenAIXPlat's Valdi text engine calls
+  `+[NSAttributedString attributedStringWithAttachment:attributes:]`, an iOS 18 API, when a reply contains an inline attachment.
+  On iOS 17.0 the missing selector was answered with `nil` by the generic selector-gap forwarder, and the following
+  `-appendAttributedString:` threw `NSInvalidArgumentException` during layout. [TextAttachment17.c](../tweak/ios17/compat/TextAttachment17.c)
+  now installs the existing implementation in [Traits.h](../shims/uikit/Traits.h) (the one-argument iOS 17 constructor plus the
+  caller's attributes). Re-Patch ChatGPT after installing this package to embed the new library. The full analysis is in
+  `local/audit/chatgpt-crash-deep.md`; this still needs a device test with an image/attachment reply.
 - **The two Swift 6.2 conformances Antigravity still imported are supplied** (from upstream 0.5.7): `EnumeratedSequence: Collection`
   ([Enumerated26.swift](../tweak/ios17/compat/Enumerated26.swift)) and `AsyncThrowingStream.Continuation: Equatable`
   ([Swift26.swift](../tweak/ios17/compat/Swift26.swift)), built with `-module-abi-name Swift`. To avoid a duplicate conformance,
