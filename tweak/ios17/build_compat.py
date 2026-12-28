@@ -291,7 +291,9 @@ if IOS26:
     ])
     CSOURCES.append('../tweak/ios17/compat/SymbolTransition26.m')
     MODULES.append(('EncoreLocalChecks17', ['../tweak/ios17/compat/LocalChecks17.swift',
-                                             '../tweak/ios17/compat/CheckPanel17.swift'], None, []))
+                                             '../tweak/ios17/compat/DatabaseChecks17.swift',
+                                             '../tweak/ios17/compat/CheckPanel17.swift'], None,
+                    ['-import-objc-header', str(HERE / 'compat/ContainerAccess17.h')]))
     SALVAGED.append(('EncoreGlass26', ['../tweak/ios17/compat/LiquidGlass26.swift',
                                       '../tweak/ios17/compat/GlassSurface17.swift'], 'SwiftUI', []))
     SALVAGED.append(('EncoreUIKit26', ['../tweak/ios17/compat/UIKit26.swift', 'modern/swift/UIKit/Gaps_Layout.swift'], 'UIKit', []))
@@ -303,7 +305,8 @@ if IOS26:
         files = folder('modern/swift/' + mod)
         if files:
             SALVAGED.append(('Encore' + mod + 'Seam26', files, abi, []))
-    for csrc in ('../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/CheckWindow17.m',
+    for csrc in ('../tweak/ios17/compat/ContainerAccess17.c',
+                 '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/CheckWindow17.m',
                  'mobile/SymbolTransforms.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m', 'modern/uikit/Controls_Glass.m', 'modern/uikit/Controls_Selectors.m'):
         CSOURCES.append(csrc)
         ALWAYS.append(csrc)
@@ -452,7 +455,7 @@ def main():
             jobs.append(pool.submit(ios26_runtime, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreLocalChecks17', '../tweak/ios17/compat/CheckWindow17.m',
+        if name in ('EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
                     'modern/uikit/Controls_Glass.m', 'EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m'):
             sys.exit(name + ' compilation failed\n' + error[-4000:])
@@ -626,7 +629,7 @@ def main():
             '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
             '-Xlinker', '-dead_strip', '-Xlinker', '-dead_strip_dylibs', '-lc++', '-licucore', *(f for n in frameworks for f in ('-Xlinker', '-weak_framework', '-Xlinker', n))]
     if IOS26:
-        link.extend(['-lsqlite3', '-framework', 'CoreTelephony'])
+        link.extend(['-lsqlite3', '-framework', 'CoreTelephony', '-framework', 'OSLog'])
     _, code, error = run('link', link)
     print('linked' if not code else 'LINK FAILED\n' + error[-6000:], len(have), 'names from', len(use), 'sources')
     if not code:            # a hidden one is not exported although it is asked for, and an app would get NULL

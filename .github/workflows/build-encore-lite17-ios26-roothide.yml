@@ -67,7 +67,12 @@ jobs:
           xcrun clang tests/mobile/CheckCancellation17.c -o "$RUNNER_TEMP/check-cancel"
           "$RUNNER_TEMP/check-cancel"
           src=tweak/ios17/compat
-          xcrun swiftc -parse-as-library "$src/LocalChecks17.swift" "$src/GlassSurface17.swift" \
+          xcrun clang -Wall -Werror -c "$src/ContainerAccess17.c" -o "$RUNNER_TEMP/container.o"
+          xcrun clang tests/mobile/ContainerAccess17.c "$RUNNER_TEMP/container.o" -o "$RUNNER_TEMP/check-container"
+          "$RUNNER_TEMP/check-container"
+          xcrun swiftc -parse-as-library -import-objc-header "$src/ContainerAccess17.h" \
+            "$src/DatabaseChecks17.swift" "$RUNNER_TEMP/container.o" \
+            "$src/LocalChecks17.swift" "$src/GlassSurface17.swift" \
             tests/mobile/CheckLocal17.swift -o "$RUNNER_TEMP/check-local"
           "$RUNNER_TEMP/check-local"
 
@@ -138,7 +143,7 @@ jobs:
         run: python3 -u tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
 
       - name: Sign the standalone iOS 17 runtime
-        if: contains(github.event.head_commit.message, '[compat-only]')
+        if: contains(github.event.head_commit.message, '[compat-only]') || contains(github.event.head_commit.message, '[runtime-only]')
         run: |
           set -euo pipefail
           mkdir -p standalone
@@ -149,7 +154,7 @@ jobs:
           shasum -a 256 "$lib"
 
       - name: Upload standalone compatibility library
-        if: contains(github.event.head_commit.message, '[compat-only]')
+        if: contains(github.event.head_commit.message, '[compat-only]') || contains(github.event.head_commit.message, '[runtime-only]')
         uses: actions/upload-artifact@v4
         with:
           name: encore-ios17-compat
@@ -157,9 +162,11 @@ jobs:
           if-no-files-found: error
 
       - name: Package Dopamine-RootHide .deb (iphoneos-arm64e, iOS 26 Extended)
+        if: "!contains(github.event.head_commit.message, '[runtime-only]')"
         run: python3 tweak/ios17/package.py --roothide --release --ios26 17.0
 
       - name: Inspect built .deb package
+        if: "!contains(github.event.head_commit.message, '[runtime-only]')"
         run: |
           set -euo pipefail
           DEB=$(ls build/ios17/*.deb | head -n 1)
@@ -168,6 +175,7 @@ jobs:
           ar t "$DEB"
 
       - name: Upload RootHide .deb artifact
+        if: "!contains(github.event.head_commit.message, '[runtime-only]')"
         uses: actions/upload-artifact@v4
         with:
           name: encore-lite17-ios26-roothide-deb
