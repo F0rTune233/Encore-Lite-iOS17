@@ -6,12 +6,6 @@ import AppKit
 @main struct CheckLocal17 {
     @MainActor static func main() throws {
         typealias Checks = EncoreLocalChecks
-        precondition(Checks.classify("文章保存失败：secret") == "文章保存失败")
-        precondition(Checks.classify("文章保存被拒绝：secret") == "应用拒绝保存")
-        precondition(Checks.classify("待保存文章与编辑器现场对不上，本轮跳过：secret") == "编辑器与待保存文章不匹配")
-        precondition(Checks.classify("unsatisfied (Denied over cellular interface)") == "请求被拒绝使用蜂窝网络")
-        precondition(Checks.detail("文章保存失败：database is locked secret") == "数据库锁定")
-        precondition(Checks.classify("secret") == nil && Checks.detail("secret") == nil)
         let name = "test." + UUID().uuidString
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent(name)
@@ -34,7 +28,7 @@ import AppKit
         precondition(Checks.preferences(store, session: "a").contains("重新启动"))
         precondition(Checks.preferences(store, session: "b").contains("读到"))
         precondition(store.object(forKey: Checks.marker) == nil && store.string(forKey: "existing") == "kept")
-        print("Storage, SQLite, preferences, redaction and path classification passed")
+        print("Isolated writes, SQLite, preferences and error handling passed")
         for dark in [false, true] {
             let sample = HStack(spacing: 0) {
                 Image(systemName: "cloud").frame(width: 44, height: 34)

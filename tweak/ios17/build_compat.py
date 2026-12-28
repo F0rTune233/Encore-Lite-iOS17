@@ -266,6 +266,9 @@ IOS26_EXTRA_WANTED = [
     *sorted(REQUIRED_UI),
     *IOS26_FORCE_LOAD_MARKERS,
     '_swift_getFixedArrayTypeMetadata',
+    # The newer compiler can emit this as a weak import even when the SDK
+    # omits it from its stubs. TaskEntries forwards to iOS 17 cancellation.
+    '_swift_task_isCancelledWithFlags',
     '_OBJC_CLASS_$_UIGlassEffect', '_OBJC_METACLASS_$_UIGlassEffect',
     '_OBJC_CLASS_$_UIGlassContainerEffect', '_OBJC_METACLASS_$_UIGlassContainerEffect',
     '_OBJC_CLASS_$_UIScrollEdgeEffect', '_OBJC_METACLASS_$_UIScrollEdgeEffect',
@@ -623,7 +626,7 @@ def main():
             '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
             '-Xlinker', '-dead_strip', '-Xlinker', '-dead_strip_dylibs', '-lc++', '-licucore', *(f for n in frameworks for f in ('-Xlinker', '-weak_framework', '-Xlinker', n))]
     if IOS26:
-        link.extend(['-lsqlite3', '-framework', 'OSLog'])
+        link.extend(['-lsqlite3', '-framework', 'CoreTelephony'])
     _, code, error = run('link', link)
     print('linked' if not code else 'LINK FAILED\n' + error[-6000:], len(have), 'names from', len(use), 'sources')
     if not code:            # a hidden one is not exported although it is asked for, and an app would get NULL
@@ -641,6 +644,8 @@ def main():
                 sys.exit('Missing iOS 17 TipKit fallback')
             if TIP_CONTROLLER_17 not in imports or TIP_CONTROLLER_17 not in have17:
                 sys.exit('The TipKit controller must use the native generic iOS 17 initializer')
+            if '_swift_task_isCancelledWithFlags' not in real | have17:
+                sys.exit('Missing task cancellation fallback')
             missing = REQUIRED_UI - have17 - real
             print('UI symbols supplied by the OS:', sorted(REQUIRED_UI & have17))
             if missing:

@@ -5,8 +5,9 @@
 extern void encoreEnableLocalChecks(void);
 __attribute__((constructor)) static void registerLocalChecks(void) {
     @autoreleasepool {
-        NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
-        if (![@[@"com.google.Antigravity", @"com.google.gemini", @"com.drakeet.writer"] containsObject:bundle]) return;
+        NSBundle *bundle = NSBundle.mainBundle;
+        if (![bundle.bundleURL.pathExtension isEqualToString:@"app"] ||
+            bundle.infoDictionary[@"NSExtension"]) return;
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
                 encoreEnableLocalChecks();

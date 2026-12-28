@@ -64,6 +64,8 @@ jobs:
       - name: Test local storage checks and toolbar surfaces
         run: |
           set -euo pipefail
+          xcrun clang tests/mobile/CheckCancellation17.c -o "$RUNNER_TEMP/check-cancel"
+          "$RUNNER_TEMP/check-cancel"
           src=tweak/ios17/compat
           xcrun swiftc -parse-as-library "$src/LocalChecks17.swift" "$src/GlassSurface17.swift" \
             tests/mobile/CheckLocal17.swift -o "$RUNNER_TEMP/check-local"
@@ -135,12 +137,23 @@ jobs:
         timeout-minutes: 20
         run: python3 -u tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
 
+      - name: Sign the standalone iOS 17 runtime
+        if: contains(github.event.head_commit.message, '[compat-only]')
+        run: |
+          set -euo pipefail
+          mkdir -p standalone
+          lib=standalone/EncoreApps16.dylib
+          cp build/ios17/ref/17.0/compat/EncoreApps17.dylib "$lib"
+          codesign --remove-signature "$lib" || true
+          ldid -S "$lib"
+          shasum -a 256 "$lib"
+
       - name: Upload standalone compatibility library
         if: contains(github.event.head_commit.message, '[compat-only]')
         uses: actions/upload-artifact@v4
         with:
           name: encore-ios17-compat
-          path: build/ios17/ref/17.0/compat/EncoreApps17.dylib
+          path: standalone/EncoreApps16.dylib
           if-no-files-found: error
 
       - name: Package Dopamine-RootHide .deb (iphoneos-arm64e, iOS 26 Extended)
