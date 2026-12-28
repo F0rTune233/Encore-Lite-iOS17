@@ -46,9 +46,11 @@ Apps that require iOS 26 cannot run.
   launchd only tells of new folders, not of what lands in one later. An app whose Info.plist asks for a newer iOS than its program does is
   listed too, as one that needs no patch.
 - **UIKit gives up earlier on icon names it does not list**, before it asks the catalog, so `SymbolNames.m` also answers in `_UIAssetManager`.
-- **iOS 17 normally applies SVG transforms itself.** The extended build enables the transform hook only in Pure Writer,
-  for single-group Markdown and plain-text glyphs, without the iOS 16 vertical offset. Other apps use the system renderer.
+- **iOS 17 normally applies SVG transforms itself.** The extended build flattens a compact single-group symbol only
+  when its raw coordinates extend outside the canvas and its matrix fits the coordinate envelope to the viewBox.
+  This works across apps without the iOS 16 vertical offset. Nested, padded and already normalized images pass through.
   The newer TipKit popover falls back to the iOS 17 presentation API, which manages its own visibility and anchor.
+  Bottom tab accessories use a bottom safe-area inset and do not collapse into the tab bar.
   Native version overrides leave WebKit's user agent, page scripts and cookie settings alone.
 - **Other iOS 16 fixes are omitted.** `OpusAudio.m`, `SceneIdentifier.m`, `DataSourceInvalidation.m`, `WeakReferences.c` and `missing/runtime/ClassNames.cpp`
   repair what iOS 17.0 does right by itself.
@@ -84,3 +86,8 @@ encore-patch needs > needs.tsv                      on the phone: every name the
 python3 tweak/ios17/needs.py needs.tsv 17.0 17.1    those that neither the system nor the library has, most wanted first
 python3 tweak/ios17/coverage.py 17.0                how much of shims/missing/wanted.txt is covered
 ```
+
+The extended build produces a separate, short-lived platform index for local import checks. Each sorted
+12-byte record is the first 12 bytes of SHA-256 of a UTF-8 iOS 17.0 export name, including its leading underscore.
+Compare an app's imports with the index and the built library's exports. Unmatched names are candidates for
+review. Weak imports, app frameworks and re-exports still need checking. A match cannot verify runtime behavior.

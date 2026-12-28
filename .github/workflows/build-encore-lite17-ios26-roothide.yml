@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           for system in 16 17; do
-            xcrun clang -fobjc-arc -framework Foundation -DENCORE_SYSTEM=$system tests/mobile/WriterSymbols.m -o "$RUNNER_TEMP/check-symbols"
+            xcrun clang -fobjc-arc -framework Foundation -DENCORE_SYSTEM=$system tests/mobile/CompactSymbols.m -o "$RUNNER_TEMP/check-symbols"
             "$RUNNER_TEMP/check-symbols"
           done
 
@@ -87,11 +87,30 @@ jobs:
           print('SDK:', base.name, len(sdk), 'symbols')
           PY
 
+      - name: Index platform exports for offline import checks
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          ref = Path('build/ios17/ref/17.0/have.txt').read_text().splitlines()
+          print('Native tip overloads:', sorted(n for n in ref if 'P6TipKitE07popover' in n))
+          print('Native subtitles:', sorted(n for n in ref if 'navigationSubtitle' in n))
+          Path('ios17.0.idx').write_bytes(b''.join(sorted(hashlib.sha256(n.encode()).digest()[:12] for n in ref if n)))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios17-platform-index
+          path: ios17.0.idx
+          retention-days: 3
+          compression-level: 0
+
       - name: Fetch open-source Swift 6.4.2 runtime sources
         run: bash scripts/modern/swiftrt/fetch_sources.sh
 
       - name: Build EncoreApps17.dylib (17.0 + iOS 26 & Liquid Glass)
-        run: python3 tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
+        timeout-minutes: 20
+        run: python3 -u tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
 
       - name: Package Dopamine-RootHide .deb (iphoneos-arm64e, iOS 26 Extended)
         run: python3 tweak/ios17/package.py --roothide --release --ios26 17.0

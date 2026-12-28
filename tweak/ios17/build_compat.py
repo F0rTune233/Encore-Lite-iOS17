@@ -217,10 +217,11 @@ UTF8SPAN_INTERNAL = (
 # salvage pass can drop them silently if a newer SDK changes the overloads.
 TIP_POPOVER = ('_$s7SwiftUI4ViewP6TipKitE07popoverD0_11isPresented16attachmentAnchor9arrowEdge6action'
                'QrAD0D0_pSg_AA7BindingVySbGSgAA017PopoverAttachmentJ0OAA0L0OSgyAD4TipsO6ActionVctF')
-WRITER_REQUIRED = {TIP_POPOVER, TIP_POPOVER + 'QOMQ', '_$s7SwiftUI23_GeometryActionModifierVMn',
+SUBTITLE = '_$s7SwiftUI4ViewPAAE18navigationSubtitleyQrAA4TextVF'
+REQUIRED_UI = {SUBTITLE, SUBTITLE + 'QOMQ', TIP_POPOVER, TIP_POPOVER + 'QOMQ', '_$s7SwiftUI23_GeometryActionModifierVMn',
                    '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc'}
 IOS26_EXTRA_WANTED = [
-    *sorted(WRITER_REQUIRED),
+    *sorted(REQUIRED_UI),
     *IOS26_FORCE_LOAD_MARKERS,
     '_swift_getFixedArrayTypeMetadata',
     '_OBJC_CLASS_$_UIGlassEffect', '_OBJC_METACLASS_$_UIGlassEffect',
@@ -566,15 +567,15 @@ def main():
         if IOS26:
             # Verify the fallback actually calls an overload present on the
             # target system. An SDK-only overload would fail at presentation.
-            imports = subprocess.check_output(['nm', '-uj', OUT / 'EncoreApps17.dylib'], text=True).splitlines()
+            imports = subprocess.check_output(['nm', '-u', OUT / 'EncoreApps17.dylib'], text=True, timeout=60).split()
             native_tips = {s for s in imports if 'P6TipKitE07popover' in s}
             print('Native TipKit fallback:', sorted(native_tips))
             if not native_tips or native_tips - have17:
                 sys.exit('Missing iOS 17 TipKit fallback')
-            missing = WRITER_REQUIRED - have17 - real
-            print('Pure Writer symbols supplied by the OS:', sorted(WRITER_REQUIRED & have17))
+            missing = REQUIRED_UI - have17 - real
+            print('UI symbols supplied by the OS:', sorted(REQUIRED_UI & have17))
             if missing:
-                sys.exit('Missing Pure Writer symbols: ' + ', '.join(sorted(missing)))
+                sys.exit('Missing UI symbols: ' + ', '.join(sorted(missing)))
             if 'mobile/SymbolTransforms.m' not in use or 'mobile/OSVersion.m' not in use:
                 sys.exit('Missing SVG or native version compatibility code')
     # iOS 18 split these off libswiftDarwin, which iOS 17.0 has whole.

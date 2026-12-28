@@ -113,8 +113,16 @@ extension View {
     nonisolated public func tabBarMinimizeBehavior(_ behavior: TabBarMinimizeBehavior) -> some View {
         self
     }
+    // Keep controls reachable on iOS 17 even without the collapsing tab bar.
     nonisolated public func tabViewBottomAccessory<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        self
+        self.safeAreaInset(edge: .bottom, spacing: 0, content: content)
+    }
+    nonisolated public func tabViewBottomAccessory<Content: View>(
+        isEnabled: Bool, @ViewBuilder content: () -> Content
+    ) -> some View {
+        self.safeAreaInset(edge: .bottom, spacing: 0) {
+            if isEnabled { content() }
+        }
     }
     nonisolated public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View {
         self
