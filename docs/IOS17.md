@@ -79,6 +79,11 @@ which were not backported may still be missing.
 - **Diagnostics for update routing.** A `buy-route` line records the App Store app ID, bundle ID, latest minimum, chosen
   version and the plist keys of each `buyProduct` request; `download-version` records what `appstored` received.
 
+Released as [ios26.35](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.35)
+(CI [`52440969898`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52440969898) passed; not yet tested on a device).
+
+## Changes since 0.4.15-ios17.0-ios26.33
+
 - **The compatibility switch is effective again.** `.33` turned compatibility on automatically when a credential was saved,
   which overrode turning the switch off and made the App Store keep seeing iOS 27.2.1. `.34` removes those automatic
   switch changes: with the switch off the App Store sees the real iOS version again. The `.33` update changes remain:
