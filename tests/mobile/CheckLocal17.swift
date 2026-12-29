@@ -156,19 +156,24 @@ import AppKit
             try rep.representation(using: .png, properties: [:])!.write(to: output)
 
             // Verify rounded glass never leaks a square gradient fill into outer corners.
+            let probeBg = Color(red: 0.0, green: 0.8, blue: 0.2)
             let cornerProbe = EncoreGlassSurface(shape: Capsule(), clear: false, tint: .blue)
-                .frame(width: 100, height: 44)
-                .background(Color.green)
+                .frame(width: 120, height: 60)
+                .background(probeBg)
                 .environment(\.colorScheme, dark ? .dark : .light)
             let cornerRenderer = ImageRenderer(content: cornerProbe)
             cornerRenderer.scale = 1
             guard let cornerCG = cornerRenderer.cgImage else { fatalError("no corner probe") }
             let cornerRep = NSBitmapImageRep(cgImage: cornerCG)
-            let refGreen = ImageRenderer(content: Color.green.frame(width: 4, height: 4))
+            let refGreen = ImageRenderer(content: probeBg.frame(width: 4, height: 4).environment(\.colorScheme, dark ? .dark : .light))
             refGreen.scale = 1
-            let expectedBg = NSBitmapImageRep(cgImage: refGreen.cgImage!).colorAt(x: 1, y: 1)!
+            let expectedBg = NSBitmapImageRep(cgImage: refGreen.cgImage!).colorAt(x: 1, y: 1)!.usingColorSpace(.sRGB)!
             for (cx, cy) in [(0, 0), (cornerRep.pixelsWide - 1, 0), (0, cornerRep.pixelsHigh - 1), (cornerRep.pixelsWide - 1, cornerRep.pixelsHigh - 1)] {
-                precondition(cornerRep.colorAt(x: cx, y: cy) == expectedBg, "glass gradient leaked square corner at (\(cx), \(cy))")
+                let got = cornerRep.colorAt(x: cx, y: cy)!.usingColorSpace(.sRGB)!
+                let diff = max(abs(got.redComponent - expectedBg.redComponent),
+                               max(abs(got.greenComponent - expectedBg.greenComponent),
+                                   abs(got.blueComponent - expectedBg.blueComponent)))
+                precondition(diff < 0.02, "glass gradient leaked square corner at (\(cx), \(cy)): diff=\(diff)")
             }
 
             // Use the same geometry for every state. A press must change
