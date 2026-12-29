@@ -29,7 +29,6 @@ import UIKit
     public var body: some View {
         Text("List")
             .tabViewBottomAccessory { Accessory() }
-            .tabViewBottomAccessory(isEnabled: true) { Text("On") }
             .safeAreaBar(edge: .top) { Text("Toolbar") }
             .safeAreaBar(edge: .leading) { Text("Side") }
             .scrollEdgeEffectStyle(.soft, for: .top)
@@ -45,6 +44,11 @@ import UIKit
                 DefaultToolbarItem(kind: .search)
             }
     }
+}
+
+@available(iOS 26.1, *)
+@MainActor public func accessoryEnabledSample() -> some View {
+    Text("List").tabViewBottomAccessory(isEnabled: true) { Text("On") }
 }
 
 @MainActor public func glassButtons() -> [UIButton.Configuration] {
