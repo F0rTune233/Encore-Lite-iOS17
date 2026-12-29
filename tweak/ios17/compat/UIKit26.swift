@@ -105,7 +105,53 @@ public struct UICornerConfiguration: Hashable, Sendable {
 
 private var cornerConfigKey: UInt8 = 0
 
+@_silgen_name("encoreEnableCornerLayout17")
+private func encoreEnableCornerLayout17()
+
 extension UIView {
+    fileprivate func encoreApplyCornerConfiguration(_ newValue: UICornerConfiguration) {
+        if layer.cornerCurve != .continuous { layer.cornerCurve = .continuous }
+        if newValue.isCapsule {
+            let half = min(bounds.width, bounds.height) * 0.5
+            let raw = half > 0 ? half : 18.0
+            let radius: CGFloat
+            if let maxR = newValue.maxCapsuleRadius {
+                radius = CGFloat(max(0, min(Double(raw), maxR)))
+            } else {
+                radius = raw
+            }
+            let all: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+            if layer.cornerRadius != radius { layer.cornerRadius = radius }
+            if layer.maskedCorners != all { layer.maskedCorners = all }
+            return
+        }
+        // CALayer supports a corner mask but only one radius. Honor
+        // the largest requested minimum without clipping app content.
+        var mask: CACornerMask = []
+        var largest: CGFloat = 0
+        let inherited = superview?.layer.cornerRadius ?? 0
+        let outer = superview?.bounds ?? frame
+        let left = frame.minX - outer.minX, right = outer.maxX - frame.maxX
+        let top = frame.minY - outer.minY, bottom = outer.maxY - frame.maxY
+        func apply(_ corner: UICornerRadius?, _ bit: CACornerMask, _ inset: CGFloat) {
+            guard let corner else { return }
+            var radius = CGFloat(corner.value)
+            if corner.isConcentric {
+                radius = max(radius, inherited > 0 ? inherited - max(0, inset) : 12)
+            }
+            if radius > 0 {
+                mask.insert(bit)
+                largest = max(largest, radius)
+            }
+        }
+        apply(newValue.topLeft, .layerMinXMinYCorner, min(top, left))
+        apply(newValue.topRight, .layerMaxXMinYCorner, min(top, right))
+        apply(newValue.bottomLeft, .layerMinXMaxYCorner, min(bottom, left))
+        apply(newValue.bottomRight, .layerMaxXMaxYCorner, min(bottom, right))
+        if layer.cornerRadius != largest { layer.cornerRadius = largest }
+        if layer.maskedCorners != mask { layer.maskedCorners = mask }
+    }
+
     public var cornerConfiguration: UICornerConfiguration {
         get {
             (objc_getAssociatedObject(self, &cornerConfigKey) as? UICornerConfiguration)
@@ -113,45 +159,16 @@ extension UIView {
         }
         set {
             objc_setAssociatedObject(self, &cornerConfigKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-            layer.cornerCurve = .continuous
-            if newValue.isCapsule {
-                let half = min(bounds.width, bounds.height) * 0.5
-                let r = half > 0 ? half : 18.0
-                if let maxR = newValue.maxCapsuleRadius {
-                    layer.cornerRadius = CGFloat(max(0, min(Double(r), maxR)))
-                } else {
-                    layer.cornerRadius = r
-                }
-                layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-                return
-            }
-            // CALayer supports a corner mask but only one radius. Honor
-            // the largest requested minimum without clipping app content.
-            var mask: CACornerMask = []
-            var largest: CGFloat = 0
-            let inherited = superview?.layer.cornerRadius ?? 0
-            let outer = superview?.bounds ?? frame
-            let left = frame.minX - outer.minX, right = outer.maxX - frame.maxX
-            let top = frame.minY - outer.minY, bottom = outer.maxY - frame.maxY
-            func apply(_ corner: UICornerRadius?, _ bit: CACornerMask, _ inset: CGFloat) {
-                guard let corner else { return }
-                var radius = CGFloat(corner.value)
-                if corner.isConcentric {
-                    radius = max(radius, inherited > 0 ? inherited - max(0, inset) : 12)
-                }
-                if radius > 0 {
-                    mask.insert(bit)
-                    largest = max(largest, radius)
-                }
-            }
-            apply(newValue.topLeft, .layerMinXMinYCorner, min(top, left))
-            apply(newValue.topRight, .layerMaxXMinYCorner, min(top, right))
-            apply(newValue.bottomLeft, .layerMinXMaxYCorner, min(bottom, left))
-            apply(newValue.bottomRight, .layerMaxXMaxYCorner, min(bottom, right))
-            layer.cornerRadius = largest
-            layer.maskedCorners = mask
+            encoreEnableCornerLayout17()
+            encoreApplyCornerConfiguration(newValue)
         }
     }
+}
+
+@_cdecl("encoreReapplyCornerConfiguration17")
+public func encoreReapplyCornerConfiguration17(_ view: UIView) {
+    guard let config = objc_getAssociatedObject(view, &cornerConfigKey) as? UICornerConfiguration else { return }
+    view.encoreApplyCornerConfiguration(config)
 }
 
 // Older text views expose a single UTF-16 selection. Avoid applying stale
@@ -181,6 +198,47 @@ extension UITextView {
 // on iOS 17. Keep its image, title and actions intact. UIKit changes the
 // image immediately, so there is no pending animation to report.
 extension UIButton.Configuration {
+    // Construct glass button configurations through the public iOS 17 Swift
+    // API rather than assuming an internal wrapper-object field offset.
+    private static func encoreGlassConfiguration(
+        _ base: UIButton.Configuration, clear: Bool, prominent: Bool
+    ) -> UIButton.Configuration {
+        var config = base
+        config.cornerStyle = .capsule
+        var background = config.background
+        background.visualEffect = UIBlurEffect(style: clear ? .systemUltraThinMaterial : .systemThinMaterial)
+        if !prominent { background.backgroundColor = .clear }
+        background.strokeWidth = 1
+        background.strokeColor = UIColor { traits in
+            let dark = traits.userInterfaceStyle == .dark
+            let high = traits.accessibilityContrast == .increased
+            let ink: UIColor = (dark || prominent) ? .white : .black
+            return ink.withAlphaComponent(high ? 0.65 : ((dark || prominent) ? 0.38 : 0.18))
+        }
+        config.background = background
+        return config
+    }
+
+    @_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV5glassAEyFZ")
+    public static func encoreGlass() -> UIButton.Configuration {
+        encoreGlassConfiguration(.gray(), clear: false, prominent: false)
+    }
+
+    @_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ")
+    public static func encoreProminentGlass() -> UIButton.Configuration {
+        encoreGlassConfiguration(.filled(), clear: false, prominent: true)
+    }
+
+    @_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV10clearGlassAEyFZ")
+    public static func encoreClearGlass() -> UIButton.Configuration {
+        encoreGlassConfiguration(.plain(), clear: true, prominent: false)
+    }
+
+    @_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV19prominentClearGlassAEyFZ")
+    public static func encoreProminentClearGlass() -> UIButton.Configuration {
+        encoreGlassConfiguration(.tinted(), clear: true, prominent: true)
+    }
+
     // An extension in a separate module gets an extra module qualifier
     // for this nested UIKit type. Pin both accessors to the SDK spelling.
     public var encoreSymbolContentTransition: UISymbolContentTransition? {

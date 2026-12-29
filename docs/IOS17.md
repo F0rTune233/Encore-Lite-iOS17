@@ -17,8 +17,8 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.42_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 42. GitHub Actions artifacts are separate from tagged releases.
+The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.43_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 43. GitHub Actions artifacts are separate from tagged releases.
 
 The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37)
 (CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513)). It is the RootHide package
@@ -34,15 +34,24 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
-### UIKit bars in ios26.41 and ios26.42
+### UIKit bars, corners and glass buttons in ios26.41 through ios26.43
 
 - Both bottom accessory setters show the supplied content in a rounded material above the standard
-  iOS 17 tab bar. The shelf reserves space in the child controllers and releases it on removal.
-  A custom iOS 17 trait reports regular placement inside the shelf and none outside.
-  Automatic minimization and inline placement are unavailable. Check rotation, tab changes, repeated
-  replacement, removal and pre-existing safe area insets on a device.
-- Toolbar badges support numbers, text, dots and styling. A badge is drawn on a custom view already
-  present when it is set. Standard system items store the badge for readback and retain their actions.
+  iOS 17 tab bar. The shelf reserves space in the child controllers, releases it on removal, and
+  tracks `tabBar.hidden` / `alpha` so pushed screens that hide the tab bar also hide the accessory
+  and release its bottom inset. A custom iOS 17 trait reports regular placement inside the shelf
+  and none outside. Automatic minimization and inline placement are unavailable. Check rotation,
+  tab changes, pushed full-screen views, repeated replacement, removal and pre-existing safe area
+  insets on a device.
+- Toolbar badges support numbers, text, dots and styling. A badge is drawn on `customView` whether
+  `customView` is assigned before or after `badge`, and moves cleanly if `customView` is replaced.
+  Standard system items store the badge for readback and retain their actions.
+- On iOS 17.0, the four Swift `UIButton.Configuration` glass factories (`glass`, `prominentGlass`,
+  `clearGlass`, `prominentClearGlass`) are built directly with public Swift APIs in `UIKit26.swift`
+  instead of assuming an internal wrapper-object field offset.
+- `UIView.cornerConfiguration` re-evaluates capsule and container-concentric radii during
+  `layoutSubviews` (lazily hooked only after a view uses `cornerConfiguration`) so Auto Layout and
+  rotation keep corners current.
 
 ### iOS 17 baseline in ios26.40
 

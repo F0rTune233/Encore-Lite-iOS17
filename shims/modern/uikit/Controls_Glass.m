@@ -61,6 +61,7 @@ static void installGlassButtonFactories(void) {
 }
 #endif
 
+#if !(ENCORE_SYSTEM >= 17 && defined(ENCORE_IOS26))
 typedef void (*EncoreConfigurationFactory)(void *__attribute__((swift_indirect_result)) result) __attribute__((swiftcall));
 
 static void encoreCapsuleConfiguration(void *result, const char *overlaySymbol, BOOL clear, BOOL prominent) {
@@ -77,11 +78,7 @@ static void encoreCapsuleConfiguration(void *result, const char *overlaySymbol, 
     id impl = (__bridge id)*(void **)((char *)wrapper + 16);
     if (![impl isKindOfClass:[UIButtonConfiguration class]]) return;
     UIButtonConfiguration *config = impl;
-#if ENCORE_SYSTEM >= 17 && defined(ENCORE_IOS26)
-    decorateGlass(config, clear, prominent);
-#else
     config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-#endif
 }
 
 #define ENCORE_GLASS_FACTORY(function, mangledName, overlaySymbol, clear, prominent)                            \
@@ -101,3 +98,4 @@ ENCORE_GLASS_FACTORY(encoreConfigurationClearGlass, "$sSo8UIButtonC5UIKitE13Conf
                      "$sSo8UIButtonC5UIKitE13ConfigurationV5plainAEyFZ", YES, NO)
 ENCORE_GLASS_FACTORY(encoreConfigurationProminentClearGlass, "$sSo8UIButtonC5UIKitE13ConfigurationV19prominentClearGlassAEyFZ",
                      "$sSo8UIButtonC5UIKitE13ConfigurationV6tintedAEyFZ", YES, YES)
+#endif

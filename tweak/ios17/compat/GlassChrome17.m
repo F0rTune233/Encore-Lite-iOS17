@@ -5,7 +5,37 @@
 // GlassSurface17.swift owns the shared control / panel / cover policy.
 extern int32_t encoreGlassBacking17(double width, double height);
 extern void encoreMarkTabShelf17(UIView *shelf);
+extern void encoreReapplyCornerConfiguration17(UIView *view);
+extern void encoreRefreshBarBadge17(UIBarButtonItem *item);
 enum { EncoreGlassControl = 0, EncoreGlassCover = 2 };
+
+static void (*origViewLayoutSubviews17)(id, SEL);
+static void encoreViewLayoutSubviews17(id self, SEL _cmd) {
+    origViewLayoutSubviews17(self, _cmd);
+    encoreReapplyCornerConfiguration17((UIView *)self);
+}
+
+void encoreEnableCornerLayout17(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Method m = class_getInstanceMethod(UIView.class, @selector(layoutSubviews));
+        if (m) origViewLayoutSubviews17 = (void *)method_setImplementation(m, (IMP)encoreViewLayoutSubviews17);
+    });
+}
+
+static void (*origBarItemSetCustomView17)(id, SEL, UIView *);
+static void encoreBarItemSetCustomView17(id self, SEL _cmd, UIView *view) {
+    origBarItemSetCustomView17(self, _cmd, view);
+    encoreRefreshBarBadge17((UIBarButtonItem *)self);
+}
+
+void encoreEnableBarBadge17(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Method m = class_getInstanceMethod(UIBarButtonItem.class, @selector(setCustomView:));
+        if (m) origBarItemSetCustomView17 = (void *)method_setImplementation(m, (IMP)encoreBarItemSetCustomView17);
+    });
+}
 
 UIVisualEffect *encoreGlassBlur(BOOL clear) {
     return [UIBlurEffect effectWithStyle:clear ? UIBlurEffectStyleSystemUltraThinMaterial : UIBlurEffectStyleSystemThinMaterial];
@@ -160,10 +190,13 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
     [rim setNeedsLayout];
 }
 
+static void *EncoreTabBarVisibilityContext = &EncoreTabBarVisibilityContext;
+
 // Keep the tab bar in its native position. Reserve space in its children
 // only, without observing or replacing UITabBarController's layout methods.
 @interface EncoreTabShelf17 : UIView
 @property (nonatomic, weak) UITabBarController *tabs;
+@property (nonatomic, strong) UITabBar *observedBar;
 @property (nonatomic, strong) UIView *content;
 @property (nonatomic) BOOL translates;
 // CGPoint stores (original bottom, bottom we applied). If the app replaces
@@ -172,6 +205,22 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
 @end
 
 @implementation EncoreTabShelf17
+- (void)stopObservingBar {
+    if (!self.observedBar) return;
+    [self.observedBar removeObserver:self forKeyPath:@"hidden" context:EncoreTabBarVisibilityContext];
+    [self.observedBar removeObserver:self forKeyPath:@"alpha" context:EncoreTabBarVisibilityContext];
+    self.observedBar = nil;
+}
+- (void)startObservingBar:(UITabBar *)bar {
+    [self stopObservingBar];
+    if (!bar) return;
+    self.observedBar = bar;
+    [bar addObserver:self forKeyPath:@"hidden" options:0 context:EncoreTabBarVisibilityContext];
+    [bar addObserver:self forKeyPath:@"alpha" options:0 context:EncoreTabBarVisibilityContext];
+}
+- (void)dealloc {
+    [self stopObservingBar];
+}
 - (void)reserve:(CGFloat)height {
     NSArray *children = height > 0 ? self.tabs.viewControllers : nil;
     for (UIViewController *child in self.insets.keyEnumerator.allObjects) {
@@ -194,11 +243,26 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
         child.additionalSafeAreaInsets = value;
     }
 }
+- (void)syncBarVisibility {
+    UITabBar *bar = self.tabs.tabBar;
+    BOOL barHidden = !bar || bar.hidden || bar.alpha < 0.01;
+    if (self.hidden != barHidden) self.hidden = barHidden;
+    if (self.superview) [self reserve:barHidden ? 0 : CGRectGetHeight(self.bounds) + 12];
+}
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change context:(void *)context {
+    if (context == EncoreTabBarVisibilityContext) {
+        [self syncBarVisibility];
+        return;
+    }
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+}
 - (void)layoutSubviews {
     [super layoutSubviews];
-    if (self.superview) [self reserve:CGRectGetHeight(self.bounds) + 12];
+    [self syncBarVisibility];
 }
 - (void)detach {
+    [self stopObservingBar];
     [self removeFromSuperview];
     [self reserve:0];
     if ([self.content isDescendantOfView:self]) {
@@ -261,7 +325,9 @@ void encoreDisplayTabAccessory(UITabBarController *tabs, UIView *content, BOOL a
         NSLayoutConstraint *width = [content.widthAnchor constraintEqualToAnchor:shelf.widthAnchor constant:-24];
         width.priority = 999;
         width.active = YES;
-        if (animated && !UIAccessibilityIsReduceMotionEnabled()) {
+        [shelf startObservingBar:bar];
+        [shelf syncBarVisibility];
+        if (animated && !UIAccessibilityIsReduceMotionEnabled() && !shelf.hidden) {
             shelf.transform = CGAffineTransformMakeTranslation(0, 8);
             [UIView animateWithDuration:0.22 animations:^{ shelf.transform = CGAffineTransformIdentity; }];
         }
