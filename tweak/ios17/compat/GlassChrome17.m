@@ -69,6 +69,8 @@ static char encoreGlassRimKey;
 @property (nonatomic) BOOL isContainer;
 @property (nonatomic) CGFloat containerSpacing;
 @property (nonatomic) BOOL suppressedContainerBlur;
+@property (nonatomic) BOOL appliedDefaultCorner;
+@property (nonatomic) CGFloat appliedCornerRadius;
 @property (nonatomic, weak) UIVisualEffectView *host;
 @property (nonatomic, strong) CAGradientLayer *edge;
 @property (nonatomic, strong) CALayer *outline;
@@ -185,12 +187,36 @@ static BOOL encoreHasGlassChild(UIView *view, int depth) {
     UIColor *tint = [self.wash resolvedColorWithTraitCollection:self.traitCollection];
     CGFloat amount = self.clearGlass ? 0.14 : 0.24;
     CAGradientLayer *wash = (CAGradientLayer *)self.layer;
-    CALayer *corners = host.layer.cornerRadius > 0 ? host.layer : self.superview.layer;
+    if (self.appliedDefaultCorner && host && fabs(host.layer.cornerRadius - self.appliedCornerRadius) > 0.5) {
+        self.appliedDefaultCorner = NO;
+    }
+    CALayer *corners = host.layer.cornerRadius > 0 ? host.layer
+        : (host.superview.layer.cornerRadius > 0 ? host.superview.layer : self.superview.layer);
+    CGFloat radius = cover ? 0 : corners.cornerRadius;
+    CACornerMask masked = corners.maskedCorners;
+    CALayerCornerCurve curve = corners.cornerCurve;
+    if (!cover && (radius <= 0 || self.appliedDefaultCorner) && host && host.layer.mask == nil && !CGRectIsEmpty(self.bounds)) {
+        CGFloat half = MIN(self.bounds.size.width, self.bounds.size.height) * 0.5;
+        radius = (backing == EncoreGlassControl) ? half : MIN(24.0, half);
+        masked = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+        curve = kCACornerCurveContinuous;
+        self.appliedDefaultCorner = YES;
+        self.appliedCornerRadius = radius;
+    }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    wash.cornerRadius = self.outline.cornerRadius = cover ? 0 : corners.cornerRadius;
-    wash.maskedCorners = self.outline.maskedCorners = corners.maskedCorners;
-    wash.cornerCurve = self.outline.cornerCurve = corners.cornerCurve;
+    if (host && !cover && radius > 0) {
+        if (self.appliedDefaultCorner || host.layer.cornerRadius <= 0) {
+            host.layer.cornerRadius = radius;
+            host.layer.maskedCorners = masked;
+            host.layer.cornerCurve = curve;
+        }
+        if (!host.clipsToBounds) host.clipsToBounds = YES;
+    }
+    wash.masksToBounds = YES;
+    wash.cornerRadius = self.outline.cornerRadius = radius;
+    wash.maskedCorners = self.outline.maskedCorners = masked;
+    wash.cornerCurve = self.outline.cornerCurve = curve;
     self.edge.frame = self.outline.frame = self.highlight.frame = self.bounds;
     self.outline.borderWidth = high ? 1.5 : 1;
     wash.startPoint = CGPointMake(0.5, 0);
@@ -232,6 +258,10 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
     }
     if (!enabled) {
         if (rim) {
+            if (rim.appliedDefaultCorner && fabs(host.layer.cornerRadius - rim.appliedCornerRadius) <= 0.5) {
+                host.layer.cornerRadius = 0;
+                host.clipsToBounds = NO;
+            }
             [rim removeFromSuperview];
             objc_setAssociatedObject(host, &encoreGlassRimKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }

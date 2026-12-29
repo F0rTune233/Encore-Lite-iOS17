@@ -71,6 +71,21 @@ replaces the separate package. Keep only one installed.
     preserved, `MeshGradient` dark mode & background fallback, `UIViewRepresentableContext.animate`,
     live `Stopwatch` at `Date()`, 120Hz `UIUpdateLink`, and `Glyph17` `hash`/`isEqual:` consistency.
 
+### Real-device glass clipping & toolbar layout fixes in ios26.47
+
+- **Clipped glass gradient fill** (`GlassSurface17.swift`, `GlassChrome17.m`, `UIKit26.swift`):
+  wrapped the entire SwiftUI `EncoreGlassSurface` fill stack (material, wash, tint, and specular
+  `LinearGradient`) in `.clipShape(shape)` so the gradient sheen never renders as a square on iOS 17.0,
+  verified with outer-corner pixel assertions in `CheckLocal17`. In UIKit, `EncoreGlassRim17` and
+  `UIVisualEffectView.cornerConfiguration` now enforce `masksToBounds` / `clipsToBounds` and inherit
+  continuous capsule/panel radii when `UIGlassEffect` is used without an explicit `layer.cornerRadius`.
+- **Prevent overlapping toolbar & glass container items** (`Modifiers.swift`, `LiquidGlass26.swift`):
+  `LimitedAvailabilityToolbarContent` now lays out multi-child `ToolbarItemGroup` / `ToolbarItem`
+  `TupleView`s in an `HStack(spacing: 12)` before erasing to `AnyView`; `GlassEffectContainer` wraps
+  direct multi-child `TupleView`s in `HStack(spacing: spacing)` instead of collapsing them into an
+  implicit `ZStack`; `ToolbarSpacer(.flexible)` uses `EncoreToolbarGap(fixed: false)` (`minLength: 8`)
+  and `EncoreGlassModifier` stops leaking `encoreGlassID` into nested children.
+
 ### Full-stack UI wave 2 in ios26.46
 
 - **EncoreLite.app control app UI & performance** (`tweak/app/EncoreLite.m`): cell reuse across all

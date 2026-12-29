@@ -121,7 +121,9 @@ private struct EncoreGlassModifier<S: Shape>: ViewModifier {
 
     func body(content: Content) -> some View {
         let interactive = enabled && glass.interactiveFlag && glass.kind != 2
-        content.background {
+        content
+            .environment(\.encoreGlassID, nil)
+            .background {
             if glass.kind != 2 {
                 if inContainer, let union {
                     Color.clear.allowsHitTesting(false)
@@ -215,6 +217,19 @@ private struct EncoreGlassGroup: Identifiable {
     }
 }
 
+private struct EncoreGlassContainerLayout: _VariadicView_UnaryViewRoot {
+    let spacing: CGFloat
+    func body(children: _VariadicView.Children) -> some View {
+        if children.count <= 1 {
+            ForEach(children) { $0 }
+        } else {
+            HStack(spacing: spacing) {
+                ForEach(children) { $0 }
+            }
+        }
+    }
+}
+
 public struct GlassEffectContainer<Content: View>: View {
     private let content: Content
     private let spacing: CGFloat
@@ -225,7 +240,7 @@ public struct GlassEffectContainer<Content: View>: View {
     }
 
     public var body: some View {
-        content
+        _VariadicView.Tree(EncoreGlassContainerLayout(spacing: spacing)) { content }
             .environment(\.encoreGlassContainer, true)
             .backgroundPreferenceValue(EncoreGlassMembers.self) { members in
                 if !members.isEmpty {
@@ -727,11 +742,7 @@ public struct ToolbarSpacer: ToolbarContent, CustomizableToolbarContent {
 
     @ToolbarContentBuilder public var body: some CustomizableToolbarContent {
         ToolbarItem(id: "encore.spacer.\(placement).\(sizing == .fixed ? "fixed" : "flexible")", placement: placement) {
-            if sizing == .fixed {
-                EncoreToolbarGap(fixed: true)
-            } else {
-                Spacer()
-            }
+            EncoreToolbarGap(fixed: sizing == .fixed)
         }
     }
 }

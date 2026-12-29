@@ -131,6 +131,7 @@ extension UIView {
             var changed = false
             if layer.cornerRadius != radius { layer.cornerRadius = radius; changed = true }
             if layer.maskedCorners != all { layer.maskedCorners = all; changed = true }
+            if self is UIVisualEffectView && radius > 0 && !clipsToBounds { clipsToBounds = true }
             if changed { encoreNudgeGlassRim17(Unmanaged.passUnretained(self).toOpaque()) }
             return
         }
@@ -173,6 +174,7 @@ extension UIView {
         var changed = false
         if layer.cornerRadius != largest { layer.cornerRadius = largest; changed = true }
         if layer.maskedCorners != mask { layer.maskedCorners = mask; changed = true }
+        if self is UIVisualEffectView && largest > 0 && !clipsToBounds { clipsToBounds = true }
         if changed { encoreNudgeGlassRim17(Unmanaged.passUnretained(self).toOpaque()) }
     }
 

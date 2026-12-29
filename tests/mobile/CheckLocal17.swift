@@ -155,6 +155,22 @@ import AppKit
             let output = URL(fileURLWithPath: dark ? "glass-dark.png" : "glass-light.png")
             try rep.representation(using: .png, properties: [:])!.write(to: output)
 
+            // Verify rounded glass never leaks a square gradient fill into outer corners.
+            let cornerProbe = EncoreGlassSurface(shape: Capsule(), clear: false, tint: .blue)
+                .frame(width: 100, height: 44)
+                .background(Color.green)
+                .environment(\.colorScheme, dark ? .dark : .light)
+            let cornerRenderer = ImageRenderer(content: cornerProbe)
+            cornerRenderer.scale = 1
+            guard let cornerCG = cornerRenderer.cgImage else { fatalError("no corner probe") }
+            let cornerRep = NSBitmapImageRep(cgImage: cornerCG)
+            let refGreen = ImageRenderer(content: Color.green.frame(width: 4, height: 4))
+            refGreen.scale = 1
+            let expectedBg = NSBitmapImageRep(cgImage: refGreen.cgImage!).colorAt(x: 1, y: 1)!
+            for (cx, cy) in [(0, 0), (cornerRep.pixelsWide - 1, 0), (0, cornerRep.pixelsHigh - 1), (cornerRep.pixelsWide - 1, cornerRep.pixelsHigh - 1)] {
+                precondition(cornerRep.colorAt(x: cx, y: cy) == expectedBg, "glass gradient leaked square corner at (\(cx), \(cy))")
+            }
+
             // Use the same geometry for every state. A press must change
             // pixels without resizing the surrounding toolbar.
             var samples: [Data] = []

@@ -87,28 +87,34 @@ struct EncoreGlassSurface<S: Shape>: View {
         let caustic = Color.white.opacity(pressed ? 0.56 : (dark ? 0.28 : 0.48))
         let shade = edge.opacity(high ? 0.72 : (dark ? 0.24 : 0.20))
         ZStack {
-            if opaque {
-                shape.fill(base)
-            } else {
-                shape.fill(material)
-                shape.fill(base.opacity(clear ? 0.035 : (high ? 0.42 : 0.14)))
+            // Clip every fill layer — material, wash, tint, and specular gradient —
+            // with .clipShape(shape) so custom shapes and LinearGradient fills on
+            // iOS 17 never bleed into a square bounding box.
+            ZStack {
+                if opaque {
+                    base
+                } else {
+                    Rectangle().fill(material)
+                    base.opacity(clear ? 0.035 : (high ? 0.42 : 0.14))
+                }
+                if prominent {
+                    Rectangle().fill(.tint.opacity(opaque ? 1 : 0.90))
+                } else if let tint {
+                    tint.opacity(clear ? 0.15 : 0.25)
+                }
+                // Overhead specular sheen tapering into a subtle bottom caustic bounce.
+                if !opaque {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(pressed ? 0.42 : (clear ? 0.14 : 0.24)), location: 0.0),
+                            .init(color: .white.opacity(pressed ? 0.14 : (clear ? 0.02 : 0.05)), location: 0.36),
+                            .init(color: .black.opacity(dark ? 0.10 : 0.04), location: 0.74),
+                            .init(color: .white.opacity(pressed ? 0.22 : (dark ? 0.10 : 0.16)), location: 1.0),
+                        ],
+                        startPoint: .top, endPoint: .bottom)
+                }
             }
-            if prominent {
-                shape.fill(.tint.opacity(opaque ? 1 : 0.90))
-            } else if let tint {
-                shape.fill(tint.opacity(clear ? 0.15 : 0.25))
-            }
-            // Overhead specular sheen tapering into a subtle bottom caustic bounce.
-            if !opaque {
-                shape.fill(LinearGradient(
-                    stops: [
-                        .init(color: .white.opacity(pressed ? 0.42 : (clear ? 0.14 : 0.24)), location: 0.0),
-                        .init(color: .white.opacity(pressed ? 0.14 : (clear ? 0.02 : 0.05)), location: 0.36),
-                        .init(color: .black.opacity(dark ? 0.10 : 0.04), location: 0.74),
-                        .init(color: .white.opacity(pressed ? 0.22 : (dark ? 0.10 : 0.16)), location: 1.0),
-                    ],
-                    startPoint: .top, endPoint: .bottom))
-            }
+            .clipShape(shape)
             // Keep shadows off the material itself so it can sample the backdrop.
             shape.stroke(LinearGradient(
                 colors: [glint, shade, caustic, shade],

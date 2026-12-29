@@ -32,6 +32,19 @@ final class EncoreToolbarItems {
     init(_ items: [Item]) { self.items = items }
 }
 
+@available(iOS 17.0, *)
+private struct EncoreToolbarRowRoot: _VariadicView_UnaryViewRoot {
+    func body(children: _VariadicView.Children) -> some View {
+        if children.count <= 1 {
+            ForEach(children) { $0 }
+        } else {
+            HStack(spacing: 12) {
+                ForEach(children) { $0 }
+            }
+        }
+    }
+}
+
 // Apple's is frozen with a single class reference, and clients copy it on that assumption.
 @available(iOS 17.0, *)
 @frozen public struct LimitedAvailabilityToolbarContent: ToolbarContent, CustomizableToolbarContent {
@@ -43,6 +56,12 @@ final class EncoreToolbarItems {
         storage = EncoreToolbarItems(found)
     }
 
+    // Wrap multi-child TupleViews in an HStack BEFORE erasing to AnyView so
+    // ToolbarItemGroup buttons lay out side-by-side instead of overlapping.
+    private static func erase<V: View>(_ view: V) -> AnyView {
+        AnyView(_VariadicView.Tree(EncoreToolbarRowRoot()) { view })
+    }
+
     private static func collect(_ value: Any, into items: inout [EncoreToolbarItems.Item], depth: Int) {
         guard depth < 24 else { return }
         let typeName = String(describing: type(of: value))
@@ -50,14 +69,14 @@ final class EncoreToolbarItems {
         if typeName.hasPrefix("ToolbarItem<") {
             let placement = children.lazy.compactMap { $0.value as? ToolbarItemPlacement }.first ?? .automatic
             if let view = children.lazy.compactMap({ $0.value as? any View }).first {
-                items.append(EncoreToolbarItems.Item(id: children.lazy.compactMap { $0.value as? String }.first ?? "encore.\(items.count)", placement: placement, view: AnyView(view)))
+                items.append(EncoreToolbarItems.Item(id: children.lazy.compactMap { $0.value as? String }.first ?? "encore.\(items.count)", placement: placement, view: Self.erase(view)))
                 return
             }
         }
         if typeName.hasPrefix("ToolbarItemGroup<") {
             let placement = children.lazy.compactMap { $0.value as? ToolbarItemPlacement }.first ?? .automatic
             if let view = children.lazy.compactMap({ $0.value as? any View }).first {
-                items.append(EncoreToolbarItems.Item(id: "encore.group.\(items.count)", placement: placement, view: AnyView(view)))
+                items.append(EncoreToolbarItems.Item(id: "encore.group.\(items.count)", placement: placement, view: Self.erase(view)))
                 return
             }
         }
