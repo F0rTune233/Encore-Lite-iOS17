@@ -1810,8 +1810,8 @@ static void collectDiagnostics(void) {
                 if (!gemini) continue;
                 [section appendFormat:@"\n===== Gemini store files: %@ =====\n", identifier];
                 NSMutableArray<NSString *> *found = [NSMutableArray array];
-                for (NSString *relative in @[@"Library/Application Support", @"Library/Caches", @"Library/Preferences", @"Documents"]) {
-                    NSString *dir = [base stringByAppendingPathComponent:relative];
+                {
+                    NSString *dir = base;
                     for (NSString *sub in [fm enumeratorAtPath:dir]) {
                         NSString *lower = sub.lowercaseString;
                         if (![lower containsString:@"keyvaluepersistencestore"] && ![lower containsString:@"onboarding"] &&
@@ -1831,7 +1831,7 @@ static void collectDiagnostics(void) {
                             else if (digits) [parts addObject:[NSString stringWithFormat:@"id-%016llx", (unsigned long long)hashOf(part)]];
                             else [parts addObject:part];
                         }
-                        [found addObject:[NSString stringWithFormat:@"%@/%@ %@ bytes", relative, [parts componentsJoinedByString:@"/"], size ?: @"?"]];
+                        [found addObject:[NSString stringWithFormat:@"%@ %@ bytes", [parts componentsJoinedByString:@"/"], size ?: @"?"]];
                     }
                 }
                 NSArray<NSString *> *top = [[fm contentsOfDirectoryAtPath:[base stringByAppendingPathComponent:@"Library/Application Support"] error:nil]

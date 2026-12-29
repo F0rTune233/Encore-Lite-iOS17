@@ -59,8 +59,9 @@ static NSString *accountTag(id account) {
         if ([value isKindOfClass:NSString.class] && [value length]) identifier = value;
     }
     if (!identifier.length) return [NSString stringWithFormat:@"class=%@ id=none", className];
-    BOOL noAccount = [className rangeOfString:@"NoAccount"].location != NSNotFound ||
-        [identifier rangeOfString:@"NoAccount"].location != NSNotFound || [identifier rangeOfString:@"no_account"].location != NSNotFound;
+    BOOL noAccount = [className rangeOfString:@"NoAccount" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+        [identifier rangeOfString:@"NO_ACCOUNT" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+        [identifier rangeOfString:@"NoAccount" options:NSCaseInsensitiveSearch].location != NSNotFound;
     if (noAccount) return [NSString stringWithFormat:@"class=%@ id=%@", className, identifier];
     return [NSString stringWithFormat:@"class=%@ idLen=%lu fnv=%016llx", className, (unsigned long)identifier.length,
             (unsigned long long)fingerprint(identifier)];
@@ -144,6 +145,17 @@ ENC_BOOL_SETTER(stSetServerAccepted, "storage.setTermsOfServiceAcceptedOnServer"
 ENC_BOOL_SETTER(stSetSessionAccepted, "storage.setDidAcceptTosInCurrentSession")
 ENC_BOOL_SETTER(stSetBlockingEnabled, "storage.setEnableBlockingOOBEInterstitial")
 ENC_BOOL_SETTER(stSetNonFastTrack, "storage.setEnableNonFastTrackBlockingOOBE")
+static IMP g_stLiveVersion;
+static int stLiveVersion(id self, SEL _cmd) {
+    int value = g_stLiveVersion ? ((int (*)(id, SEL))g_stLiveVersion)(self, _cmd) : 0;
+    diagLog(@"storage.liveTermsVersionAcceptedOnServer self=%p -> %d", self, value);
+    return value;
+}
+static IMP g_stSetLiveVersion;
+static void stSetLiveVersion(id self, SEL _cmd, int value) {
+    diagLog(@"storage.setLiveTermsVersionAcceptedOnServer self=%p arg=%d", self, value);
+    if (g_stSetLiveVersion) ((void (*)(id, SEL, int))g_stSetLiveVersion)(self, _cmd, value);
+}
 static IMP g_stInit;
 static id stInit(id self, SEL _cmd, id accountID) {
     diagLog(@"storage.init account=%@ self=%p", accountTag(accountID), self);
@@ -155,7 +167,13 @@ static id stInit(id self, SEL _cmd, id accountID) {
 // GEMTermsOfServiceManagerImpl: the gate and the TOS presentation/accept objects.
 ENC_BOOL_GETTER(tosAccepted, "manager.isTermsOfServiceAccepted")
 ENC_BOOL_GETTER(tosFastTrack, "manager.isEligibleForFastTrack")
-ENC_ENTRY_1_BOOL(tosPresent, "manager.presentZeroStateTermsOfServiceIfNeeded")
+static IMP g_tosPresent;
+static BOOL tosPresent(id self, SEL _cmd, id host, BOOL first) {
+    diagLog(@"manager.presentZeroStateTermsOfServiceIfNeeded self=%p host=%p first=%d", self, host, (int)first);
+    BOOL value = g_tosPresent ? ((BOOL (*)(id, SEL, id, BOOL))g_tosPresent)(self, _cmd, host, first) : NO;
+    diagLog(@"manager.presentZeroStateTermsOfServiceIfNeeded -> %d", (int)value);
+    return value;
+}
 ENC_ENTRY_1(tosStartOnboarding, "manager.startZeroStateStartupOnboardingIfNeeded")
 ENC_ENTRY_2(tosSendAccept, "manager.sendAcceptTermsOfServiceRPC")
 ENC_ENTRY_2(tosAcceptComplete, "manager.acceptTermsOfServiceAndCompleteOnboarding")
@@ -168,7 +186,25 @@ static NSInteger tosDialogType(id self, SEL _cmd) {
     diagLog(@"manager.requiredTermsOfServiceDialogType self=%p -> %ld", self, (long)value);
     return value;
 }
+static IMP g_tosBlockingReason;
+static NSInteger tosBlockingReason(id self, SEL _cmd) {
+    NSInteger value = g_tosBlockingReason ? ((NSInteger (*)(id, SEL))g_tosBlockingReason)(self, _cmd) : 0;
+    diagLog(@"manager.blockingOOBEEvaluationReason self=%p -> %ld", self, (long)value);
+    return value;
+}
 ENC_ENTRY_2(oobeCoordinatorStart, "blockingOOBE.startInWindow")
+
+// ASTOnboardingManagerImpl (signed in, Gaia account) and ASTOnboardingManagerSignedOutImpl (NO_ACCOUNT).
+static IMP g_mgrInit;
+static id mgrInit(id self, SEL _cmd, id gaiaID, id storage) {
+    diagLog(@"onboardingManager.init gaia=%@ storage=%p self=%p", accountTag(gaiaID), storage, self);
+    return g_mgrInit ? ((id (*)(id, SEL, id, id))g_mgrInit)(self, _cmd, gaiaID, storage) : nil;
+}
+static IMP g_signedOutInit;
+static id signedOutInit(id self, SEL _cmd, id noAccountID) {
+    diagLog(@"onboardingManager.signedOut.init noAccount=%@ self=%p", accountTag(noAccountID), self);
+    return g_signedOutInit ? ((id (*)(id, SEL, id))g_signedOutInit)(self, _cmd, noAccountID) : nil;
+}
 
 // ROBWorkspaceServiceImpl / ROBWorkspaceStorageServiceImpl / ROBFlagsServiceImpl: the OOBE-update and dev overrides.
 ENC_BOOL_GETTER(wsOobeUpdate, "workspace.isOOBEUpdateRequired")
@@ -210,6 +246,8 @@ static void installHooks(void) {
         hookMethod(storage, "isEnableServerDrivenOnboarding", (IMP)stServerDriven, &g_stServerDriven, "storage.isEnableServerDrivenOnboarding");
         hookMethod(storage, "isServerDrivenOnboardingComplete", (IMP)stServerDrivenDone, &g_stServerDrivenDone, "storage.isServerDrivenOnboardingComplete");
         hookMethod(storage, "isEnableOobeV7Copy", (IMP)stOobeV7, &g_stOobeV7, "storage.isEnableOobeV7Copy");
+        hookMethod(storage, "liveTermsVersionAcceptedOnServer", (IMP)stLiveVersion, &g_stLiveVersion, "storage.liveTermsVersionAcceptedOnServer");
+        hookMethod(storage, "setLiveTermsVersionAcceptedOnServer:", (IMP)stSetLiveVersion, &g_stSetLiveVersion, "storage.setLiveTermsVersionAcceptedOnServer");
     } else diagLog(@"missing class ASTOnboardingStorageImpl");
 
     Class manager = objc_getClass("GEMTermsOfServiceManagerImpl");
@@ -224,7 +262,17 @@ static void installHooks(void) {
         hookMethod(manager, "getTermsOfServiceVersion", (IMP)tosGetVersion, &g_tosGetVersion, "manager.getTermsOfServiceVersion");
         hookMethod(manager, "logBlockingOOBEEvaluationReason", (IMP)tosLogBlockingReason, &g_tosLogBlockingReason, "manager.logBlockingOOBEEvaluationReason");
         hookMethod(manager, "requiredTermsOfServiceDialogType", (IMP)tosDialogType, &g_tosDialogType, "manager.requiredTermsOfServiceDialogType");
+        hookMethod(manager, "blockingOOBEEvaluationReason", (IMP)tosBlockingReason, &g_tosBlockingReason, "manager.blockingOOBEEvaluationReason");
     } else diagLog(@"missing class GEMTermsOfServiceManagerImpl");
+
+    Class onboardingManager = objc_getClass("ASTOnboardingManagerImpl");
+    if (onboardingManager)
+        hookMethod(onboardingManager, "initWithGaiaAccountID:onboardingStorage:", (IMP)mgrInit, &g_mgrInit, "onboardingManager.init");
+    else diagLog(@"missing class ASTOnboardingManagerImpl");
+    Class signedOutManager = objc_getClass("ASTOnboardingManagerSignedOutImpl");
+    if (signedOutManager)
+        hookMethod(signedOutManager, "initWithNoAccountID:", (IMP)signedOutInit, &g_signedOutInit, "onboardingManager.signedOut.init");
+    else diagLog(@"missing class ASTOnboardingManagerSignedOutImpl");
 
     Class blockingOOBE = objc_getClass("GEMBlockingOOBEInterstitialCoordinator");
     if (blockingOOBE)
