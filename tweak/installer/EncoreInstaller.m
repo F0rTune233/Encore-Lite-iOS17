@@ -332,14 +332,19 @@ static void hookPages(void) {
 }
 
 // What the App Store's processes were actually given. The control app includes this file in Export Logs.
-static void reportState(const char *where) {
-    NSString *line = [NSString stringWithFormat:@"%@ %s enabled=%d credentials=%d marker=%d page=%@ store=%@ pagesHook=%d storeHook=%d\n",
-        NSDate.date, where, enabled(), ELFairPlayHasCredentials(), ELFairPlayReadyForInstaller(), pageVersion() ?: @"-", storeVersion() ?: @"-",
-        sPagesHooked, sStoreHooked];
-    os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
-    int fd = open("/private/var/tmp/encore-installer-status.log", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);
+// App Store/appstored/installd may not be allowed to write /private/var/tmp, so also write to the process's own
+// caches/container (the root daemon collects those for Export Logs), and to the shared stores it might have.
+static NSString *installerStatusName(void) {
+    const char *process = getprogname(); NSMutableString *name = [NSMutableString string];
+    for (const char *p = process ?: "process"; *p; p++)
+        if ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '.' || *p == '_') [name appendFormat:@"%c", *p];
+        else [name appendString:@"_"];
+    return [NSString stringWithFormat:@"encore-installer-status-%@.log", name];
+}
+static void appendInstallerStatus(NSString *line, NSString *path) {
+    int fd = open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);
     if (fd < 0) return;
-    fchmod(fd, 0666);
+    fchmod(fd, 0644);
     const char *text = line.UTF8String; size_t left = strlen(text);
     while (left) {
         ssize_t n = write(fd, text, left);
@@ -347,6 +352,36 @@ static void reportState(const char *where) {
         text += n; left -= (size_t)n;
     }
     close(fd);
+}
+static void reportState(const char *where) {
+    NSString *marker = ELFairPlayReadyMarkerPath(), *list = ELFairPlayCredentialListPath();
+    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d credentials=%d marker=%d markerRead=%d listRead=%d page=%@ store=%@ pagesHook=%d storeHook=%d os=%@\n",
+        NSDate.date, where, (int)getuid(), enabled(), ELFairPlayHasCredentials(), ELFairPlayReadyForInstaller(),
+        access(marker.fileSystemRepresentation, R_OK) == 0, access(list.fileSystemRepresentation, R_OK) == 0,
+        pageVersion() ?: @"-", storeVersion() ?: @"-", sPagesHooked, sStoreHooked, NSProcessInfo.processInfo.operatingSystemVersionString];
+    os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
+    NSString *name = installerStatusName();
+    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:[@"/private/var/tmp" stringByAppendingPathComponent:name]];
+    NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    if (caches.length) [paths addObject:[caches stringByAppendingPathComponent:name]];
+    NSString *tmp = NSTemporaryDirectory();
+    if (tmp.length) [paths addObject:[tmp stringByAppendingPathComponent:name]];
+    for (NSString *dir in @[@"/private/var/mobile/Library/Caches", @"/private/var/mobile/Library/Logs",
+                            @"/private/var/installd/Library/Caches", @"/private/var/installd/Library/Logs",
+                            @"/private/var/root/Library/Caches", @"/private/var/root/Library/Logs",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd/Library/Caches",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.ondemandresources/Library/Caches",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.osanalytics/Library/Caches"])
+        [paths addObject:[dir stringByAppendingPathComponent:name]];
+    for (NSString *group in @[@"group.com.apple.AppStore", @"group.com.apple.appstore", @"group.com.apple.StoreKit",
+                              @"group.com.apple.storekit", @"group.com.apple.MobileStore", @"group.com.apple.AppStore.Today",
+                              @"group.com.apple.installcoordinationd", @"group.com.apple.osanalytics"]) {
+        NSURL *url = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
+        if (url.path.length) [paths addObject:[url.path stringByAppendingPathComponent:name]];
+    }
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    for (NSString *path in paths) if (![seen containsObject:path]) { [seen addObject:path]; appendInstallerStatus(line, path); }
 }
 
 // ------------------------------------------------------------------------------------------------- TestFlight

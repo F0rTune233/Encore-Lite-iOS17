@@ -65,7 +65,7 @@ static BOOL openApp(NSString *identifier) {
     return ((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, NSSelectorFromString(@"openApplicationWithBundleID:"), identifier);
 }
 static NSString *stateFile(NSString *name) { return [stateFolder() stringByAppendingPathComponent:name]; }
-static NSArray<NSString *> *logFiles(void) { return @[jailbreakPath(@"/var/log/encore-patch.log"), jailbreakPath(@"/var/log/encore-decrypt.log"), @"/private/var/tmp/encore-installer-status.log"]; }
+static NSArray<NSString *> *logFiles(void) { return @[jailbreakPath(@"/var/log/encore-patch.log"), jailbreakPath(@"/var/log/encore-decrypt.log"), @"/private/var/tmp/encore-installer-status.log", @"/private/var/tmp/encore-gemini-diag.log"]; }
 
 static NSString *packageVersion(void) {
     static NSString *version; static dispatch_once_t once;
@@ -336,11 +336,31 @@ static NSData *failedInstalls(void) {
 // ---- logs, exported ---------------------------------------------------------
 
 static NSString *const kZip = @"EncoreLite-logs-";
+// Ask the root daemon to gather what App Store/appstored/installd and Gemini wrote into their own containers. They
+// may not be allowed to write /private/var/tmp; the daemon is root and writes the combined files there.
+static void collectDiagnostics(void) {
+    NSString *const paths[2] = {@"/private/var/tmp/encore-installer-status.log", @"/private/var/tmp/encore-gemini-diag.log"};
+    struct stat before[2]; BOOL had[2];
+    for (int i = 0; i < 2; i++) had[i] = !stat(paths[i].fileSystemRepresentation, &before[i]);
+    if (ask(@"encore-status", @"collect-logs")) return;
+    for (int round = 0; round < 80; round++) {
+        BOOL changed = NO;
+        for (int i = 0; i < 2; i++) {
+            struct stat now;
+            if (!stat(paths[i].fileSystemRepresentation, &now) &&
+                (!had[i] || now.st_ino != before[i].st_ino || now.st_mtime != before[i].st_mtime || now.st_size != before[i].st_size))
+                changed = YES;
+        }
+        if (changed) return;
+        usleep(100000);
+    }
+}
 static void removeZips(void) {
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:NSTemporaryDirectory() error:nil])
         if ([name hasPrefix:kZip] && [name.pathExtension isEqual:@"zip"]) unlink([NSTemporaryDirectory() stringByAppendingPathComponent:name].fileSystemRepresentation);
 }
 static NSURL *exportLogs(void) {
+    collectDiagnostics();
     Zip *zip = [Zip new]; NSArray *apps = appList(); struct utsname machine; uname(&machine);
     NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\nAutomatic updates: %@\nJailbreak: %@\nNetwork: %@\n",
         packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", updatesByItself() ? @"on" : @"off", jailbreakName(), networkState()];

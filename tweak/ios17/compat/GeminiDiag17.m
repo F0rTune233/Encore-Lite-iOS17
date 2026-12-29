@@ -1,0 +1,238 @@
+// Temporary runtime diagnostics for Gemini's repeated onboarding/TOS dialog. This only observes ObjC-visible methods
+// of Gemini's own onboarding classes; it does not change their behaviour or consent state. Enabled only in the main
+// com.google.gemini app. The log is collected by the root daemon into /private/var/tmp/encore-gemini-diag.log for
+// Export Logs. No full account identifier or credential is written: only a FNV-1a fingerprint of the account ID.
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/param.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static BOOL gEnabled;
+static char gLogPath[PATH_MAX];
+static NSObject *gLock;
+
+static void diagLog(NSString *format, ...) {
+    if (!gEnabled || !gLogPath[0]) return;
+    va_list args; va_start(args, format);
+    NSString *message = [[NSString alloc] initWithFormat:format arguments:args]; va_end(args);
+    @synchronized (gLock) {
+        NSString *line = [message stringByAppendingString:@"\n"];
+        NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
+        int fd = open(gLogPath, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+        if (fd >= 0) { write(fd, data.bytes, data.length); close(fd); }
+    }
+}
+
+static uint64_t fingerprint(NSString *text) {
+    const unsigned char *bytes = (const unsigned char *)text.UTF8String; size_t length = strlen((const char *)bytes);
+    uint64_t hash = 1469598103934665603ULL;
+    for (size_t i = 0; i < length; i++) { hash ^= bytes[i]; hash *= 1099511628211ULL; }
+    return hash;
+}
+static NSString *accountTag(id account) {
+    if (!account) return @"nil";
+    if (![account isKindOfClass:NSString.class]) return [NSString stringWithFormat:@"class=%@", NSStringFromClass([account class])];
+    NSString *value = account;
+    if (!value.length) return @"empty";
+    if ([value rangeOfString:@"NoAccountID"].location != NSNotFound) return value;
+    return [NSString stringWithFormat:@"len=%lu fnv=%016llx", (unsigned long)value.length, (unsigned long long)fingerprint(value)];
+}
+
+static BOOL openDiagLog(void) {
+    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:@"/private/var/tmp/encore-gemini-diag-gemini.log"];
+    NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *temporary = NSTemporaryDirectory();
+    NSArray<NSString *> *dirs = [NSArray arrayWithObjects:caches ?: @"", documents ?: @"", temporary ?: @"", nil];
+    for (NSString *dir in dirs)
+        if (dir.length) [paths addObject:[dir stringByAppendingPathComponent:@"encore-gemini-diag-gemini.log"]];
+    for (NSString *path in paths) {
+        int fd = open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+        if (fd >= 0) { close(fd); snprintf(gLogPath, sizeof gLogPath, "%s", path.fileSystemRepresentation); return YES; }
+    }
+    return NO;
+}
+
+static void hookMethod(Class cls, const char *selector, IMP replacement, IMP *original, const char *label) {
+    Method method = cls ? class_getInstanceMethod(cls, sel_registerName(selector)) : NULL;
+    if (!method) { diagLog(@"missing %s -%s", cls ? class_getName(cls) : "?", selector); return; }
+    *original = method_setImplementation(method, replacement);
+    diagLog(@"hooked %s -%s (%s)", class_getName(cls), selector, label);
+}
+
+#define ENC_BOOL_GETTER(tag, label) \
+    static IMP g_##tag; \
+    static BOOL tag(id self, SEL _cmd) { \
+        BOOL value = g_##tag ? ((BOOL (*)(id, SEL))g_##tag)(self, _cmd) : NO; \
+        diagLog(@"%s self=%p -> %d", label, self, (int)value); \
+        return value; \
+    }
+#define ENC_BOOL_SETTER(tag, label) \
+    static IMP g_##tag; \
+    static void tag(id self, SEL _cmd, BOOL value) { \
+        diagLog(@"%s self=%p arg=%d", label, self, (int)value); \
+        if (g_##tag) ((void (*)(id, SEL, BOOL))g_##tag)(self, _cmd, value); \
+    }
+#define ENC_ENTRY_0(tag, label) \
+    static IMP g_##tag; \
+    static id tag(id self, SEL _cmd) { \
+        diagLog(@"%s self=%p", label, self); \
+        return g_##tag ? ((id (*)(id, SEL))g_##tag)(self, _cmd) : nil; \
+    }
+#define ENC_ENTRY_1(tag, label) \
+    static IMP g_##tag; \
+    static id tag(id self, SEL _cmd, id first) { \
+        diagLog(@"%s self=%p arg=%p", label, self, first); \
+        return g_##tag ? ((id (*)(id, SEL, id))g_##tag)(self, _cmd, first) : nil; \
+    }
+#define ENC_ENTRY_2(tag, label) \
+    static IMP g_##tag; \
+    static id tag(id self, SEL _cmd, id first, id second) { \
+        diagLog(@"%s self=%p arg=%p arg2=%p", label, self, first, second); \
+        return g_##tag ? ((id (*)(id, SEL, id, id))g_##tag)(self, _cmd, first, second) : nil; \
+    }
+#define ENC_ENTRY_1_BOOL(tag, label) \
+    static IMP g_##tag; \
+    static id tag(id self, SEL _cmd, id first, BOOL second) { \
+        diagLog(@"%s self=%p arg=%p arg2=%d", label, self, first, (int)second); \
+        return g_##tag ? ((id (*)(id, SEL, id, BOOL))g_##tag)(self, _cmd, first, second) : nil; \
+    }
+
+// ASTOnboardingStorageImpl: the persisted TOS/onboarding flags and their setters.
+ENC_BOOL_GETTER(stAccepted, "storage.isTermsOfServiceAccepted")
+ENC_BOOL_GETTER(stCompleted, "storage.isOnboardingCompleted")
+ENC_BOOL_GETTER(stShown, "storage.hasShownBlockingOOBEInterstitial")
+ENC_BOOL_GETTER(stServerAccepted, "storage.isTermsOfServiceAcceptedOnServer")
+ENC_BOOL_GETTER(stSessionAccepted, "storage.didAcceptTosInCurrentSession")
+ENC_BOOL_GETTER(stBlockingEnabled, "storage.isEnableBlockingOOBEInterstitial")
+ENC_BOOL_GETTER(stNonFastTrack, "storage.isEnableNonFastTrackBlockingOOBE")
+ENC_BOOL_GETTER(stServerDriven, "storage.isEnableServerDrivenOnboarding")
+ENC_BOOL_GETTER(stServerDrivenDone, "storage.isServerDrivenOnboardingComplete")
+ENC_BOOL_GETTER(stOobeV7, "storage.isEnableOobeV7Copy")
+ENC_BOOL_SETTER(stSetAccepted, "storage.setTermsOfServiceAccepted")
+ENC_BOOL_SETTER(stSetCompleted, "storage.setOnboardingCompleted")
+ENC_BOOL_SETTER(stSetShown, "storage.setShownBlockingOOBEInterstitial")
+ENC_BOOL_SETTER(stSetServerAccepted, "storage.setTermsOfServiceAcceptedOnServer")
+ENC_BOOL_SETTER(stSetSessionAccepted, "storage.setDidAcceptTosInCurrentSession")
+ENC_BOOL_SETTER(stSetBlockingEnabled, "storage.setEnableBlockingOOBEInterstitial")
+ENC_BOOL_SETTER(stSetNonFastTrack, "storage.setEnableNonFastTrackBlockingOOBE")
+static IMP g_stInit;
+static id stInit(id self, SEL _cmd, id accountID) {
+    diagLog(@"storage.init account=%@ self=%p", accountTag(accountID), self);
+    id result = g_stInit ? ((id (*)(id, SEL, id))g_stInit)(self, _cmd, accountID) : nil;
+    diagLog(@"storage.init done self=%p result=%p", self, result);
+    return result;
+}
+
+// GEMTermsOfServiceManagerImpl: the gate and the TOS presentation/accept objects.
+ENC_BOOL_GETTER(tosAccepted, "manager.isTermsOfServiceAccepted")
+ENC_BOOL_GETTER(tosFastTrack, "manager.isEligibleForFastTrack")
+ENC_ENTRY_1_BOOL(tosPresent, "manager.presentZeroStateTermsOfServiceIfNeeded")
+ENC_ENTRY_1(tosStartOnboarding, "manager.startZeroStateStartupOnboardingIfNeeded")
+ENC_ENTRY_2(tosSendAccept, "manager.sendAcceptTermsOfServiceRPC")
+ENC_ENTRY_2(tosAcceptComplete, "manager.acceptTermsOfServiceAndCompleteOnboarding")
+ENC_ENTRY_0(tosCompleteIfServer, "manager.completeOnboardingIfTermsOfServiceAcceptedOnServer")
+
+// ROBWorkspaceServiceImpl / ROBWorkspaceStorageServiceImpl / ROBFlagsServiceImpl: the OOBE-update and dev overrides.
+ENC_BOOL_GETTER(wsOobeUpdate, "workspace.isOOBEUpdateRequired")
+ENC_BOOL_GETTER(wsWorkspaceUser, "workspace.isWorkspaceUser")
+ENC_BOOL_GETTER(wsDataProtected, "workspace.showDataProtectedOOBE")
+ENC_BOOL_GETTER(wsDataProtectedUser, "workspace.isDataProtectedUser")
+ENC_ENTRY_0(wsResetOobeUpdate, "workspace.resetOOBEUpdateRequired")
+ENC_BOOL_GETTER(wsStorageEssOobe, "workspaceStorage.essOOBEUpdateRequired")
+ENC_BOOL_SETTER(wsStorageSetEssOobe, "workspaceStorage.setEssOOBEUpdateRequired")
+ENC_BOOL_GETTER(flagsForcedOnboarding, "flags.isForcedOnboardingForDevEnabled")
+
+// ROBOnboardingUtilsServiceImpl: the accept entry points.
+static IMP g_obInit;
+static id obInit(id self, SEL _cmd, id accountID) {
+    diagLog(@"onboardingUtils.init account=%@ self=%p", accountTag(accountID), self);
+    return g_obInit ? ((id (*)(id, SEL, id))g_obInit)(self, _cmd, accountID) : nil;
+}
+ENC_ENTRY_2(obAcceptFastTrack, "onboardingUtils.acceptFastTrackTermsOfService")
+ENC_ENTRY_2(obAcceptFastTrackRPC, "onboardingUtils.acceptFastTrackTermsOfServiceRPC")
+
+static void installHooks(void) {
+    Class storage = objc_getClass("ASTOnboardingStorageImpl");
+    if (storage) {
+        hookMethod(storage, "initWithAccountID:", (IMP)stInit, &g_stInit, "storage.init");
+        hookMethod(storage, "isTermsOfServiceAccepted", (IMP)stAccepted, &g_stAccepted, "storage.isTermsOfServiceAccepted");
+        hookMethod(storage, "setTermsOfServiceAccepted:", (IMP)stSetAccepted, &g_stSetAccepted, "storage.setTermsOfServiceAccepted");
+        hookMethod(storage, "isOnboardingCompleted", (IMP)stCompleted, &g_stCompleted, "storage.isOnboardingCompleted");
+        hookMethod(storage, "setOnboardingCompleted:", (IMP)stSetCompleted, &g_stSetCompleted, "storage.setOnboardingCompleted");
+        hookMethod(storage, "hasShownBlockingOOBEInterstitial", (IMP)stShown, &g_stShown, "storage.hasShownBlockingOOBEInterstitial");
+        hookMethod(storage, "setShownBlockingOOBEInterstitial:", (IMP)stSetShown, &g_stSetShown, "storage.setShownBlockingOOBEInterstitial");
+        hookMethod(storage, "isTermsOfServiceAcceptedOnServer", (IMP)stServerAccepted, &g_stServerAccepted, "storage.isTermsOfServiceAcceptedOnServer");
+        hookMethod(storage, "setTermsOfServiceAcceptedOnServer:", (IMP)stSetServerAccepted, &g_stSetServerAccepted, "storage.setTermsOfServiceAcceptedOnServer");
+        hookMethod(storage, "didAcceptTosInCurrentSession", (IMP)stSessionAccepted, &g_stSessionAccepted, "storage.didAcceptTosInCurrentSession");
+        hookMethod(storage, "setDidAcceptTosInCurrentSession:", (IMP)stSetSessionAccepted, &g_stSetSessionAccepted, "storage.setDidAcceptTosInCurrentSession");
+        hookMethod(storage, "isEnableBlockingOOBEInterstitial", (IMP)stBlockingEnabled, &g_stBlockingEnabled, "storage.isEnableBlockingOOBEInterstitial");
+        hookMethod(storage, "setEnableBlockingOOBEInterstitial:", (IMP)stSetBlockingEnabled, &g_stSetBlockingEnabled, "storage.setEnableBlockingOOBEInterstitial");
+        hookMethod(storage, "isEnableNonFastTrackBlockingOOBE", (IMP)stNonFastTrack, &g_stNonFastTrack, "storage.isEnableNonFastTrackBlockingOOBE");
+        hookMethod(storage, "setEnableNonFastTrackBlockingOOBE:", (IMP)stSetNonFastTrack, &g_stSetNonFastTrack, "storage.setEnableNonFastTrackBlockingOOBE");
+        hookMethod(storage, "isEnableServerDrivenOnboarding", (IMP)stServerDriven, &g_stServerDriven, "storage.isEnableServerDrivenOnboarding");
+        hookMethod(storage, "isServerDrivenOnboardingComplete", (IMP)stServerDrivenDone, &g_stServerDrivenDone, "storage.isServerDrivenOnboardingComplete");
+        hookMethod(storage, "isEnableOobeV7Copy", (IMP)stOobeV7, &g_stOobeV7, "storage.isEnableOobeV7Copy");
+    } else diagLog(@"missing class ASTOnboardingStorageImpl");
+
+    Class manager = objc_getClass("GEMTermsOfServiceManagerImpl");
+    if (manager) {
+        hookMethod(manager, "isTermsOfServiceAccepted", (IMP)tosAccepted, &g_tosAccepted, "manager.isTermsOfServiceAccepted");
+        hookMethod(manager, "isEligibleForFastTrack", (IMP)tosFastTrack, &g_tosFastTrack, "manager.isEligibleForFastTrack");
+        hookMethod(manager, "presentZeroStateTermsOfServiceIfNeededFromHost:isFirstViewAppearance:", (IMP)tosPresent, &g_tosPresent, "manager.presentZeroStateTermsOfServiceIfNeeded");
+        hookMethod(manager, "startZeroStateStartupOnboardingIfNeededFromHost:", (IMP)tosStartOnboarding, &g_tosStartOnboarding, "manager.startZeroStateStartupOnboardingIfNeeded");
+        hookMethod(manager, "sendAcceptTermsOfServiceRPCWithDisclaimerInfo:completion:", (IMP)tosSendAccept, &g_tosSendAccept, "manager.sendAcceptTermsOfServiceRPC");
+        hookMethod(manager, "acceptTermsOfServiceAndCompleteOnboardingWithDisclaimerInfo:completion:", (IMP)tosAcceptComplete, &g_tosAcceptComplete, "manager.acceptTermsOfServiceAndCompleteOnboarding");
+        hookMethod(manager, "completeOnboardingIfTermsOfServiceAcceptedOnServer", (IMP)tosCompleteIfServer, &g_tosCompleteIfServer, "manager.completeOnboardingIfTermsOfServiceAcceptedOnServer");
+    } else diagLog(@"missing class GEMTermsOfServiceManagerImpl");
+
+    Class workspace = objc_getClass("ROBWorkspaceServiceImpl");
+    if (workspace) {
+        hookMethod(workspace, "isOOBEUpdateRequired", (IMP)wsOobeUpdate, &g_wsOobeUpdate, "workspace.isOOBEUpdateRequired");
+        hookMethod(workspace, "isWorkspaceUser", (IMP)wsWorkspaceUser, &g_wsWorkspaceUser, "workspace.isWorkspaceUser");
+        hookMethod(workspace, "showDataProtectedOOBE", (IMP)wsDataProtected, &g_wsDataProtected, "workspace.showDataProtectedOOBE");
+        hookMethod(workspace, "isDataProtectedUser", (IMP)wsDataProtectedUser, &g_wsDataProtectedUser, "workspace.isDataProtectedUser");
+        hookMethod(workspace, "resetOOBEUpdateRequired", (IMP)wsResetOobeUpdate, &g_wsResetOobeUpdate, "workspace.resetOOBEUpdateRequired");
+    } else diagLog(@"missing class ROBWorkspaceServiceImpl");
+
+    Class workspaceStorage = objc_getClass("ROBWorkspaceStorageServiceImpl");
+    if (workspaceStorage) {
+        hookMethod(workspaceStorage, "essOOBEUpdateRequired", (IMP)wsStorageEssOobe, &g_wsStorageEssOobe, "workspaceStorage.essOOBEUpdateRequired");
+        hookMethod(workspaceStorage, "setEssOOBEUpdateRequired:", (IMP)wsStorageSetEssOobe, &g_wsStorageSetEssOobe, "workspaceStorage.setEssOOBEUpdateRequired");
+    } else diagLog(@"missing class ROBWorkspaceStorageServiceImpl");
+
+    Class flags = objc_getClass("ROBFlagsServiceImpl");
+    if (flags) hookMethod(flags, "isForcedOnboardingForDevEnabled", (IMP)flagsForcedOnboarding, &g_flagsForcedOnboarding, "flags.isForcedOnboardingForDevEnabled");
+    else diagLog(@"missing class ROBFlagsServiceImpl");
+
+    Class onboarding = objc_getClass("ROBOnboardingUtilsServiceImpl");
+    if (onboarding) {
+        hookMethod(onboarding, "initWithAccountID:", (IMP)obInit, &g_obInit, "onboardingUtils.init");
+        hookMethod(onboarding, "acceptFastTrackTermsOfServiceWithDisclaimerInfo:completion:", (IMP)obAcceptFastTrack, &g_obAcceptFastTrack, "onboardingUtils.acceptFastTrackTermsOfService");
+        hookMethod(onboarding, "acceptFastTrackTermsOfServiceRPCWithDisclaimerInfo:completion:", (IMP)obAcceptFastTrackRPC, &g_obAcceptFastTrackRPC, "onboardingUtils.acceptFastTrackTermsOfServiceRPC");
+    } else diagLog(@"missing class ROBOnboardingUtilsServiceImpl");
+}
+
+__attribute__((constructor))
+static void installGeminiDiagnostics(void) {
+    @autoreleasepool {
+        NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
+        if (![bundle isEqualToString:@"com.google.gemini"]) return;
+        gLock = [NSObject new];
+        if (!openDiagLog()) return;
+        gEnabled = YES;
+        diagLog(@"=== Gemini diagnostics %@ bundle=%@ pid=%d uid=%d path=%s ===", NSDate.date, bundle, (int)getpid(), (int)getuid(), gLogPath);
+        installHooks();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            diagLog(@"later ProcessInfo=%@ UIDevice=%@", NSProcessInfo.processInfo.operatingSystemVersionString, UIDevice.currentDevice.systemVersion);
+        });
+    }
+}

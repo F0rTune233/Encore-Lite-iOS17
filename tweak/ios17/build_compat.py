@@ -177,14 +177,14 @@ CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNa
 # Standalone UI fixes from px86-dev/Encore-Lite 0.5.5. Both languages
 # expose the list trait, so applications can register for either form.
 CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m',
-                 '../tweak/ios17/compat/TextAttachment17.c'])
+                 '../tweak/ios17/compat/TextAttachment17.c', '../tweak/ios17/compat/GeminiDiag17.m'])
 # Linked whatever is wanted: they work by themselves.
 ALWAYS = ['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/HostHitTest.m', 'mobile/ControlTaps.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
           '../tweak/ios17/compat/Period17.c',
-          '../tweak/ios17/compat/Encore17.c']
+          '../tweak/ios17/compat/Encore17.c', '../tweak/ios17/compat/GeminiDiag17.m']
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
 FORCED = ['_swift_getAssociatedTypeWitness', '_swift_getAssociatedConformanceWitness', '_swift_getTypeByMangledNameInContext',
           '_swift_getTypeByMangledNameInContextInMetadataState', '_$sSa10FoundationE19_bridgeToObjectiveCSo7NSArrayCyF']

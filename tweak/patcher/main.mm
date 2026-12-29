@@ -1708,10 +1708,57 @@ static void forgetFailure(NSString *identifier) {
     NSMutableDictionary *failures = [NSMutableDictionary dictionaryWithContentsOfFile:file];
     [failures removeObjectForKey:identifier]; [failures writeToFile:file atomically:YES];
 }
+// The App Store and appstored may not be allowed to write /private/var/tmp. They write their diagnostics into their own
+// caches/containers; as root, this daemon copies those files (and Gemini's own diagnostic log) into a file the control
+// app can read and include in Export Logs.
+static void collectDiagnostics(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableData *installer = [NSMutableData data], *gemini = [NSMutableData data];
+    __block int files = 0;
+    void (^take)(NSString *) = ^(NSString *dir) {
+        if (!dir.length) return;
+        for (NSString *name in [fm contentsOfDirectoryAtPath:dir error:nil]) {
+            BOOL installerFile = [name hasPrefix:@"encore-installer-status-"] && [name hasSuffix:@".log"];
+            BOOL geminiFile = [name hasPrefix:@"encore-gemini-diag-"] && [name hasSuffix:@".log"];
+            if (!installerFile && !geminiFile) continue;
+            NSString *file = [dir stringByAppendingPathComponent:name];
+            NSData *data = [NSData dataWithContentsOfFile:file options:NSDataReadingMappedIfSafe error:nil];
+            if (!data.length) continue;
+            NSMutableData *out = installerFile ? installer : gemini;
+            [out appendData:[[NSString stringWithFormat:@"\n===== %@ =====\n", file] dataUsingEncoding:NSUTF8StringEncoding]];
+            [out appendData:data]; files++;
+        }
+    };
+    for (NSString *dir in @[@"/private/var/tmp", @"/private/tmp", @"/tmp",
+                            @"/private/var/mobile/Library/Caches", @"/private/var/mobile/Library/Logs",
+                            @"/private/var/root/Library/Caches", @"/private/var/root/Library/Logs",
+                            @"/private/var/installd/Library/Caches", @"/private/var/installd/Library/Logs"])
+        take(dir);
+    for (NSString *root in @[@"/private/var/mobile/Containers/Data/Application",
+                             @"/private/var/mobile/Containers/Shared/AppGroup",
+                             @"/private/var/containers/Shared/SystemGroup"]) {
+        for (NSString *name in [fm contentsOfDirectoryAtPath:root error:nil]) {
+            NSString *base = [root stringByAppendingPathComponent:name];
+            take(base);
+            for (NSString *sub in @[@"Library/Caches", @"Library/Logs", @"Documents", @"tmp"])
+                take([base stringByAppendingPathComponent:sub]);
+        }
+    }
+    NSString *note = files ? @"" : @"\n(no diagnostic files found)\n";
+    if (!installer.length) [installer appendData:[note dataUsingEncoding:NSUTF8StringEncoding]];
+    if (!gemini.length) [gemini appendData:[note dataUsingEncoding:NSUTF8StringEncoding]];
+    for (NSString *name in @[@"encore-installer-status.log", @"encore-gemini-diag.log"]) {
+        NSString *path = [@"/private/var/tmp" stringByAppendingPathComponent:name];
+        NSData *data = [name isEqual:@"encore-installer-status.log"] ? installer : gemini;
+        if ([data writeToFile:path atomically:YES]) chmod(path.fileSystemRepresentation, 0644);
+    }
+    say(@"diagnostics: collected %d files", files);
+}
 // Returns the file it made, if it made one.
 static NSString *serve(NSString *identifier, NSString *action) {
     if ([action isEqual:@"clean"]) return nil;
     if ([action isEqual:@"clear-logs"]) { clearLogs(); return nil; }
+    if ([action isEqual:@"collect-logs"]) { collectDiagnostics(); return nil; }
     if ([action isEqual:@"fairplay-ipa"]) return decryptRequestedIpa();
     App a = findApp(identifier); NSDictionary *record = recordOf(identifier);
     if ([action isEqual:@"leave"]) {
@@ -1777,7 +1824,7 @@ static bool serveRequests() {
         if (fd >= 0) { if (fstat(fd, &st) || !S_ISREG(st.st_mode) || read(fd, what, sizeof what - 1) < 0) what[0] = 0; close(fd); }
         remove(path);                       // first, so that a request that ends badly is not repeated
         NSString *action = [@(what) ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"export", @"fairplay-ipa", @"fairplay-decrypt"] containsObject:action]) continue;
+        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"collect-logs", @"export", @"fairplay-ipa", @"fairplay-decrypt"] containsObject:action]) continue;
         say(@"%@: asked for: %@", identifier, action);
         NSString *error = @"", *file = nil; any = true;
         try { file = serve(identifier, action); } catch (const std::exception &e) { error = @(e.what()) ?: @"unknown error"; say(@"%@: %@", identifier, error); }
