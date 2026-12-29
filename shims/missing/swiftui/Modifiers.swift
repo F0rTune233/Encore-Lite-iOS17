@@ -44,12 +44,20 @@ final class EncoreToolbarItems {
     }
 
     private static func collect(_ value: Any, into items: inout [EncoreToolbarItems.Item], depth: Int) {
-        guard depth < 8 else { return }
+        guard depth < 24 else { return }
+        let typeName = String(describing: type(of: value))
         let children = Array(Mirror(reflecting: value).children)
-        if String(describing: type(of: value)).hasPrefix("ToolbarItem") {
+        if typeName.hasPrefix("ToolbarItem<") {
             let placement = children.lazy.compactMap { $0.value as? ToolbarItemPlacement }.first ?? .automatic
             if let view = children.lazy.compactMap({ $0.value as? any View }).first {
                 items.append(EncoreToolbarItems.Item(id: children.lazy.compactMap { $0.value as? String }.first ?? "encore.\(items.count)", placement: placement, view: AnyView(view)))
+                return
+            }
+        }
+        if typeName.hasPrefix("ToolbarItemGroup<") {
+            let placement = children.lazy.compactMap { $0.value as? ToolbarItemPlacement }.first ?? .automatic
+            if let view = children.lazy.compactMap({ $0.value as? any View }).first {
+                items.append(EncoreToolbarItems.Item(id: "encore.group.\(items.count)", placement: placement, view: AnyView(view)))
                 return
             }
         }
@@ -62,6 +70,12 @@ final class EncoreToolbarItems {
         if items.count > 1 { ToolbarItem(id: items[1].id, placement: items[1].placement) { items[1].view } }
         if items.count > 2 { ToolbarItem(id: items[2].id, placement: items[2].placement) { items[2].view } }
         if items.count > 3 { ToolbarItem(id: items[3].id, placement: items[3].placement) { items[3].view } }
+        if items.count > 4 { ToolbarItem(id: items[4].id, placement: items[4].placement) { items[4].view } }
+        if items.count > 5 { ToolbarItem(id: items[5].id, placement: items[5].placement) { items[5].view } }
+        if items.count > 6 { ToolbarItem(id: items[6].id, placement: items[6].placement) { items[6].view } }
+        if items.count > 7 { ToolbarItem(id: items[7].id, placement: items[7].placement) { items[7].view } }
+        if items.count > 8 { ToolbarItem(id: items[8].id, placement: items[8].placement) { items[8].view } }
+        if items.count > 9 { ToolbarItem(id: items[9].id, placement: items[9].placement) { items[9].view } }
     }
 }
 

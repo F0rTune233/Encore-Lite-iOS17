@@ -24,8 +24,8 @@ extension Text {
         let now = Date()
         if source.read() is Date, let timer = format as? SystemFormatStyle.Timer {
             self.init(timerInterval: timer.interval.lowerBound...timer.interval.upperBound, countsDown: timer.down, showsHours: timer.showsHours)
-        } else if source.read() is Date, let watch = format as? SystemFormatStyle.Stopwatch, watch.start < now {
-            self.init(timerInterval: watch.start...now.addingTimeInterval(86400 * 30), countsDown: false, showsHours: watch.showsHours)
+        } else if source.read() is Date, let watch = format as? SystemFormatStyle.Stopwatch, watch.start <= now {
+            self.init(timerInterval: watch.start...max(watch.start, now).addingTimeInterval(86400 * 30), countsDown: false, showsHours: watch.showsHours)
         } else { self.init(format.format(source.read())) }
     }
     @_disfavoredOverload

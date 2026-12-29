@@ -34,7 +34,7 @@ public struct MeshGradient: ShapeStyle, Equatable, @unchecked Sendable {
         self.colorSpace = colorSpace
     }
     public static func == (a: Self, b: Self) -> Bool {
-        a.width == b.width && a.height == b.height && a.locations == b.locations && a.colors == b.colors && a.background == b.background && a.smoothsColors == b.smoothsColors
+        a.width == b.width && a.height == b.height && a.locations == b.locations && a.colors == b.colors && a.background == b.background && a.smoothsColors == b.smoothsColors && a.colorSpace == b.colorSpace
     }
 
     fileprivate var points: [SIMD2<Float>] {
@@ -47,15 +47,30 @@ public struct MeshGradient: ShapeStyle, Equatable, @unchecked Sendable {
         }
     }
 
-    /// Top to bottom or side to side, whichever differs more.
+    /// Top to bottom or side to side, whichever differs more, resolving light/dark colors dynamically.
     private var straight: LinearGradient {
-        let all = rgba(false)
-        guard width > 0, height > 0, all.count >= width * height else { return LinearGradient(colors: [background], startPoint: .top, endPoint: .bottom) }
-        func mean(_ picked: [Int]) -> SIMD4<Float> { picked.map { all[$0] }.reduce(SIMD4(repeating: 0), +) / Float(picked.count) }
-        let rows = (0..<height).map { y in mean((0..<width).map { y * width + $0 }) }, columns = (0..<width).map { x in mean((0..<height).map { $0 * width + x }) }
+        let light = rgba(false), dark = rgba(true)
+        guard width > 0, height > 0, light.count >= width * height, dark.count >= width * height else {
+            return LinearGradient(colors: [background], startPoint: .top, endPoint: .bottom)
+        }
+        func mean(_ source: [SIMD4<Float>], _ picked: [Int]) -> SIMD4<Float> {
+            picked.map { source[$0] }.reduce(SIMD4(repeating: 0), +) / Float(picked.count)
+        }
+        let rowsL = (0..<height).map { y in mean(light, (0..<width).map { y * width + $0 }) }
+        let colsL = (0..<width).map { x in mean(light, (0..<height).map { $0 * width + x }) }
         func spread(_ line: [SIMD4<Float>]) -> Float { zip(line, line.dropFirst()).map { let d = $0 - $1; return (d * d).sum() }.reduce(0, +) }
-        let down = spread(rows) >= spread(columns), line = down ? rows : columns
-        return LinearGradient(colors: line.map { Color(.sRGB, red: Double($0.x), green: Double($0.y), blue: Double($0.z), opacity: Double($0.w)) }, startPoint: down ? .top : .leading, endPoint: down ? .bottom : .trailing)
+        let down = spread(rowsL) >= spread(colsL)
+        let lineL = down ? rowsL : colsL
+        let lineD = down
+            ? (0..<height).map { y in mean(dark, (0..<width).map { y * width + $0 }) }
+            : (0..<width).map { x in mean(dark, (0..<height).map { $0 * width + x }) }
+        let colors = zip(lineL, lineD).map { l, d in
+            Color(uiColor: UIColor { traits in
+                let c = traits.userInterfaceStyle == .dark ? d : l
+                return UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: CGFloat(c.w))
+            })
+        }
+        return LinearGradient(colors: colors, startPoint: down ? .top : .leading, endPoint: down ? .bottom : .trailing)
     }
     public func _apply(to shape: inout _ShapeStyle_Shape) { AnyShapeStyle(straight)._apply(to: &shape) }
     public static func _apply(to type: inout _ShapeStyle_ShapeType) { AnyShapeStyle._apply(to: &type) }
@@ -108,7 +123,8 @@ private struct EncoreMeshPicture: View, Animatable {
     }
     var body: some View {
         // The layout is a Rectangle's: all the space there is.
-        Rectangle().fill(Color.clear).overlay {
+        let fallback = Color(.sRGB, red: Double(back.x), green: Double(back.y), blue: Double(back.z), opacity: Double(back.w))
+        Rectangle().fill(fallback).overlay {
             if let picture = paint() { Image(decorative: picture, scale: 1).resizable().interpolation(.high) }
         }.clipped()
     }

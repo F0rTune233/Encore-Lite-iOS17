@@ -19,11 +19,14 @@ public final class TipGroup: Observation.Observable, @unchecked Sendable {
         tips = builder()
         watching = tips.map { tip in Task { @MainActor [weak self] in await follow(tip) { self?.look() } } }
     }
-    deinit { watching.forEach { $0.cancel() } }
+    deinit {
+        watching.forEach { $0.cancel() }
+        listeners.finishAll()
+    }
 
     /// The tip on screen stays until it is invalidated: to have been shown counts against its own limits.
     private func next() -> (any Tip)? {
-        if let current, !isOver(current) { return current }
+        if let active = lock.withLock({ current }), !isOver(active) { return active }
         switch priority {
         case .firstAvailable: return tips.first { $0.shouldDisplay }
         case .ordered: return tips.first { if case .invalidated = $0.status { false } else { true } }.flatMap { $0.shouldDisplay ? $0 : nil }
@@ -58,7 +61,7 @@ public final class TipGroup: Observation.Observable, @unchecked Sendable {
                 last = now.id
                 continuation.yield(now)
             }
-            let number = listeners.add(report)
+            let number = listeners.add(report, finish: { continuation.finish() })
             continuation.onTermination = { [listeners] _ in listeners.remove(number) }
             DispatchQueue.main.async(execute: report)
         }
@@ -86,10 +89,16 @@ private func follow(_ tip: some Tip, _ changed: () -> Void) async { for await _ 
 
 private final class Listeners: @unchecked Sendable {
     private let lock = NSLock()
-    private var all: [Int: () -> Void] = [:], last = 0
-    func add(_ listener: @escaping () -> Void) -> Int { lock.withLock { last += 1; all[last] = listener; return last } }
+    private var all: [Int: (notify: () -> Void, finish: () -> Void)] = [:], last = 0
+    func add(_ listener: @escaping () -> Void, finish: @escaping () -> Void) -> Int {
+        lock.withLock { last += 1; all[last] = (listener, finish); return last }
+    }
     func remove(_ number: Int) { lock.withLock { all[number] = nil } }
-    func tell() { for listener in lock.withLock({ Array(all.values) }) { DispatchQueue.main.async(execute: listener) } }
+    func tell() { for entry in lock.withLock({ Array(all.values) }) { DispatchQueue.main.async(execute: entry.notify) } }
+    func finishAll() {
+        let entries = lock.withLock { let copy = Array(all.values); all.removeAll(); return copy }
+        for entry in entries { entry.finish() }
+    }
 }
 
 // Only the generic popoverTip<T: Tip> exists on 17.0. Open the existential
@@ -105,23 +114,82 @@ private func watchTipDisplay(_ tip: some Tip, onChange: @escaping @MainActor (Bo
     }
 }
 
-private struct EncoreTipPopoverModifier: ViewModifier {
-    let tip: (any Tip)?
-    let isPresented: Binding<Bool>?
+private struct EncoreTipAnchorView: View {
+    let tip: any Tip
+    let anchor: PopoverAttachmentAnchor
     let arrowEdge: Edge
     let action: (Tips.Action) -> Void
 
-    func body(content: Content) -> some View {
-        let allowDisplay = isPresented?.wrappedValue ?? true
-        content.background {
-            if let tip, allowDisplay {
+    var body: some View {
+        switch anchor {
+        case .rect(.bounds):
+            nativePopover(Color.clear.allowsHitTesting(false), tip, edge: arrowEdge, action: action)
+        case .rect(.rect(let rect)):
+            GeometryReader { _ in
                 nativePopover(Color.clear.allowsHitTesting(false), tip, edge: arrowEdge, action: action)
-                    .task(id: tip.id) {
-                        guard let binding = isPresented else { return }
-                        await watchTipDisplay(tip) { shown in
-                            if !shown && binding.wrappedValue { binding.wrappedValue = false }
+                    .frame(width: max(1, rect.width), height: max(1, rect.height))
+                    .position(x: rect.midX, y: rect.midY)
+            }
+            .allowsHitTesting(false)
+        case .point(let unit):
+            GeometryReader { proxy in
+                nativePopover(Color.clear.allowsHitTesting(false), tip, edge: arrowEdge, action: action)
+                    .frame(width: 1, height: 1)
+                    .position(x: proxy.size.width * unit.x, y: proxy.size.height * unit.y)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct EncoreBoundTipHost: View {
+    let tip: any Tip
+    @Binding var isPresented: Bool
+    let anchor: PopoverAttachmentAnchor
+    let arrowEdge: Edge
+    let action: (Tips.Action) -> Void
+
+    var body: some View {
+        if isPresented {
+            EncoreTipAnchorView(tip: tip, anchor: anchor, arrowEdge: arrowEdge, action: action)
+                .task(id: tip.id) {
+                    var wasShown = tip.shouldDisplay
+                    await watchTipDisplay(tip) { shown in
+                        if shown {
+                            wasShown = true
+                        } else if (wasShown || isOver(tip)) && isPresented {
+                            isPresented = false
                         }
                     }
+                }
+        }
+    }
+}
+
+private struct EncoreTipPopoverModifier: ViewModifier {
+    let tip: (any Tip)?
+    let isPresented: Binding<Bool>?
+    let anchor: PopoverAttachmentAnchor
+    let arrowEdge: Edge
+    let action: (Tips.Action) -> Void
+
+    nonisolated init(tip: (any Tip)?, isPresented: Binding<Bool>?, anchor: PopoverAttachmentAnchor,
+                     arrowEdge: Edge, action: @escaping (Tips.Action) -> Void) {
+        self.tip = tip
+        self.isPresented = isPresented
+        self.anchor = anchor
+        self.arrowEdge = arrowEdge
+        self.action = action
+    }
+
+    func body(content: Content) -> some View {
+        content.background {
+            if let tip {
+                if let binding = isPresented {
+                    EncoreBoundTipHost(tip: tip, isPresented: binding, anchor: anchor, arrowEdge: arrowEdge, action: action)
+                } else {
+                    EncoreTipAnchorView(tip: tip, anchor: anchor, arrowEdge: arrowEdge, action: action)
+                }
             }
         }
     }
@@ -138,7 +206,19 @@ extension View {
         // Keep the underlying view's identity stable when a tip becomes nil
         // or isPresented toggles, and sync dismissal back to isPresented.
         modifier(EncoreTipPopoverModifier(
-            tip: tip, isPresented: isPresented, arrowEdge: arrowEdge ?? .top, action: action
+            tip: tip, isPresented: isPresented, anchor: attachmentAnchor,
+            arrowEdge: arrowEdge ?? .top, action: action
+        ))
+    }
+
+    nonisolated public func popoverTip(
+        _ tip: (any Tip)?,
+        arrowEdge: Edge = .top,
+        action: @escaping (Tips.Action) -> Void = { _ in }
+    ) -> some View {
+        modifier(EncoreTipPopoverModifier(
+            tip: tip, isPresented: nil, anchor: .rect(.bounds),
+            arrowEdge: arrowEdge, action: action
         ))
     }
 }

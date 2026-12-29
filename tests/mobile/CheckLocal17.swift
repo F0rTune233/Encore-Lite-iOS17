@@ -17,7 +17,10 @@ import AppKit
             return NSBitmapImageRep(cgImage: image)
         }
         precondition(encoreGlassBacking17(44, 44) == 0 && encoreGlassBacking17(320, 52) == 0)
+        precondition(encoreGlassBacking17(71, 71) == 0 && encoreGlassBacking17(72, 72) == 1)
+        precondition(encoreGlassBacking17(199, 320) == 1 && encoreGlassBacking17(200, 319) == 1)
         precondition(encoreGlassBacking17(196, 130) == 1 && encoreGlassBacking17(0, 0) == 2)
+        precondition(encoreGlassBacking17(Double.nan, 100) == 2 && encoreGlassBacking17(-1, 50) == 2)
         for size in [CGSize(width: 320, height: 480), CGSize(width: 480, height: 320),
                      CGSize(width: 768, height: 1024)] {
             precondition(encoreGlassBacking17(size.width, size.height) == 2)
@@ -67,14 +70,25 @@ import AppKit
         let plain = render(content)
         let soft = render(content.modifier(EncoreScrollEdgeStyleModifier(kind: 2, edges: .top)))
         let hard = render(content.modifier(EncoreScrollEdgeStyleModifier(kind: 1, edges: .top)))
-        let hidden = render(content
+        let hiddenOuter = render(content
             .modifier(EncoreScrollEdgeStyleModifier(kind: 2, edges: .top))
+            .modifier(EncoreScrollEdgeHideModifier(hidden: true, edges: .top)))
+        let hiddenInner = render(content
+            .modifier(EncoreScrollEdgeHideModifier(hidden: true, edges: .top))
+            .modifier(EncoreScrollEdgeStyleModifier(kind: 2, edges: .top)))
+        let bothEdges = render(content.modifier(EncoreScrollEdgeStyleModifier(kind: 2, edges: [.top, .bottom])))
+        let partialHidden = render(content
+            .modifier(EncoreScrollEdgeStyleModifier(kind: 2, edges: [.top, .bottom]))
             .modifier(EncoreScrollEdgeHideModifier(hidden: true, edges: .top)))
         precondition(soft != plain, "soft scroll edge effect rendered identically to plain")
         precondition(hard != plain, "hard scroll edge effect rendered identically to plain")
         precondition(soft != hard, "soft and hard scroll edge effects rendered identically")
-        precondition(hidden == plain, "scrollEdgeEffectHidden(true) did not suppress edge effect")
-        print("Verified scroll edge effects (soft/hard/hidden), dark:", dark)
+        precondition(hiddenOuter == plain, "outer scrollEdgeEffectHidden(true) did not suppress edge effect")
+        precondition(hiddenInner == plain, "inner scrollEdgeEffectHidden(true) did not suppress edge effect")
+        precondition(partialHidden != plain && partialHidden != bothEdges, "partial edge hide failed")
+        try soft.write(to: URL(fileURLWithPath: "glass-\(dark ? "dark" : "light")-scroll-soft.png"))
+        try hard.write(to: URL(fileURLWithPath: "glass-\(dark ? "dark" : "light")-scroll-hard.png"))
+        print("Verified scroll edge effects (soft/hard/bidirectional-hide/partial), dark:", dark)
     }
 
     @MainActor static func main() throws {

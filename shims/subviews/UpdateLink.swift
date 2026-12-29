@@ -21,17 +21,27 @@ import UIKit
 }
 
 @objc(UIUpdateInfo) public final class EncoreUpdateInfo: NSObject {
-    @objc public let modelTime = CACurrentMediaTime()
-    @objc public var estimatedPresentationTime: Double { modelTime + 1.0 / 60 }
+    @objc public let modelTime: Double
+    @objc public let estimatedPresentationTime: Double
     @objc public var completionDeadlineTime: Double { estimatedPresentationTime }
     @objc public var isImmediatePresentationExpected: Bool { false }
     @objc public var isLowLatencyEventDispatchConfirmed: Bool { false }
     @objc public var isPerformingLowLatencyPhases: Bool { false }
+
+    init(modelTime: Double? = nil, targetTime: Double? = nil) {
+        let now = modelTime ?? CACurrentMediaTime()
+        let fps = Double(max(60, UIScreen.main.maximumFramesPerSecond))
+        self.modelTime = now
+        self.estimatedPresentationTime = targetTime ?? (now + 1.0 / fps)
+        super.init()
+    }
 }
 
 private final class FrameTarget: NSObject {
     weak var owner: EncoreUpdateLink?
-    @objc func tick(_ sender: CADisplayLink) { owner?.fire() }
+    @objc func tick(_ sender: CADisplayLink) {
+        owner?.fire(modelTime: sender.timestamp, targetTime: sender.targetTimestamp)
+    }
 }
 
 @objc(UIUpdateLink) public final class EncoreUpdateLink: NSObject {
@@ -109,11 +119,11 @@ private final class FrameTarget: NSObject {
     }
 
     private var delivering = false
-    fileprivate func fire() {
+    fileprivate func fire(modelTime: Double? = nil, targetTime: Double? = nil) {
         guard !delivering, isEnabled, currentUpdateInfo == nil, view?.window != nil || scene != nil else { return }
         delivering = true
         defer { delivering = false }
-        let info = EncoreUpdateInfo()
+        let info = EncoreUpdateInfo(modelTime: modelTime, targetTime: targetTime)
         currentUpdateInfo = info
         let snapshot = handlers
         completions = snapshot.compactMap { phase, handler in

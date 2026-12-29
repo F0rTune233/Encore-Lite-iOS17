@@ -101,12 +101,19 @@ public struct UICornerConfiguration: Hashable, Sendable {
                                           bottomLeftRadius: UICornerRadius? = nil) -> Self {
         Self(topLeft: topLeftRadius, topRight: radius, bottomLeft: bottomLeftRadius, bottomRight: radius)
     }
+    fileprivate var hasConcentric: Bool {
+        [topLeft, topRight, bottomLeft, bottomRight].contains { $0?.isConcentric == true }
+    }
+    fileprivate var needsDynamicLayout: Bool { isCapsule || hasConcentric }
 }
 
 private var cornerConfigKey: UInt8 = 0
 
-@_silgen_name("encoreEnableCornerLayout17")
-private func encoreEnableCornerLayout17()
+@_silgen_name("encoreTrackCornerView17")
+private func encoreTrackCornerView17(_ view: UnsafeRawPointer, _ dynamic: Bool)
+
+@_silgen_name("encoreNudgeGlassRim17")
+private func encoreNudgeGlassRim17(_ view: UnsafeRawPointer)
 
 extension UIView {
     fileprivate func encoreApplyCornerConfiguration(_ newValue: UICornerConfiguration) {
@@ -121,23 +128,38 @@ extension UIView {
                 radius = raw
             }
             let all: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-            if layer.cornerRadius != radius { layer.cornerRadius = radius }
-            if layer.maskedCorners != all { layer.maskedCorners = all }
+            var changed = false
+            if layer.cornerRadius != radius { layer.cornerRadius = radius; changed = true }
+            if layer.maskedCorners != all { layer.maskedCorners = all; changed = true }
+            if changed { encoreNudgeGlassRim17(Unmanaged.passUnretained(self).toOpaque()) }
             return
         }
-        // CALayer supports a corner mask but only one radius. Honor
-        // the largest requested minimum without clipping app content.
+        // CALayer supports a corner mask but only one radius. Walk up to 3
+        // ancestors to skip transparent contentView wrappers and read the
+        // real outer card radius for containerConcentric corners.
         var mask: CACornerMask = []
         var largest: CGFloat = 0
-        let inherited = superview?.layer.cornerRadius ?? 0
-        let outer = superview?.bounds ?? frame
-        let left = frame.minX - outer.minX, right = outer.maxX - frame.maxX
-        let top = frame.minY - outer.minY, bottom = outer.maxY - frame.maxY
+        var inherited: CGFloat = 0
+        var ancestor: UIView? = superview
+        var relFrame = frame
+        var outerBounds = superview?.bounds ?? frame
+        for _ in 0..<3 {
+            guard let parent = ancestor else { break }
+            if parent.layer.cornerRadius > 0 {
+                inherited = parent.layer.cornerRadius
+                outerBounds = parent.bounds
+                relFrame = convert(bounds, to: parent)
+                break
+            }
+            ancestor = parent.superview
+        }
+        let left = relFrame.minX - outerBounds.minX, right = outerBounds.maxX - relFrame.maxX
+        let top = relFrame.minY - outerBounds.minY, bottom = outerBounds.maxY - relFrame.maxY
         func apply(_ corner: UICornerRadius?, _ bit: CACornerMask, _ inset: CGFloat) {
             guard let corner else { return }
             var radius = CGFloat(corner.value)
             if corner.isConcentric {
-                radius = max(radius, inherited > 0 ? inherited - max(0, inset) : 12)
+                radius = max(radius, inherited > 0 ? max(0, inherited - max(0, inset)) : 12)
             }
             if radius > 0 {
                 mask.insert(bit)
@@ -148,8 +170,10 @@ extension UIView {
         apply(newValue.topRight, .layerMaxXMinYCorner, min(top, right))
         apply(newValue.bottomLeft, .layerMinXMaxYCorner, min(bottom, left))
         apply(newValue.bottomRight, .layerMaxXMaxYCorner, min(bottom, right))
-        if layer.cornerRadius != largest { layer.cornerRadius = largest }
-        if layer.maskedCorners != mask { layer.maskedCorners = mask }
+        var changed = false
+        if layer.cornerRadius != largest { layer.cornerRadius = largest; changed = true }
+        if layer.maskedCorners != mask { layer.maskedCorners = mask; changed = true }
+        if changed { encoreNudgeGlassRim17(Unmanaged.passUnretained(self).toOpaque()) }
     }
 
     public var cornerConfiguration: UICornerConfiguration {
@@ -159,7 +183,7 @@ extension UIView {
         }
         set {
             objc_setAssociatedObject(self, &cornerConfigKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-            encoreEnableCornerLayout17()
+            encoreTrackCornerView17(Unmanaged.passUnretained(self).toOpaque(), newValue.needsDynamicLayout)
             encoreApplyCornerConfiguration(newValue)
         }
     }
@@ -207,11 +231,17 @@ extension UIButton.Configuration {
         config.cornerStyle = .capsule
         var background = config.background
         background.visualEffect = UIBlurEffect(style: clear ? .systemUltraThinMaterial : .systemThinMaterial)
-        if !prominent { background.backgroundColor = .clear }
+        if !prominent {
+            background.backgroundColor = .clear
+        } else {
+            background.backgroundColorTransformer = UIConfigurationColorTransformer { color in
+                UIAccessibility.isReduceTransparencyEnabled ? color : color.withAlphaComponent(0.86)
+            }
+        }
         background.strokeWidth = 1
         background.strokeColor = UIColor { traits in
             let dark = traits.userInterfaceStyle == .dark
-            let high = traits.accessibilityContrast == .increased
+            let high = traits.accessibilityContrast == .high
             let ink: UIColor = (dark || prominent) ? .white : .black
             return ink.withAlphaComponent(high ? 0.65 : ((dark || prominent) ? 0.38 : 0.18))
         }

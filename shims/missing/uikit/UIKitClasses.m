@@ -314,10 +314,17 @@ static void installTabs(void) {
 }
 - (void)applyItem {
     if (!_viewController) return;
-    UITabBarItem *item = [[UITabBarItem alloc] initWithTitle:_title image:_image selectedImage:_selectedImage];
+    UITabBarItem *item = _viewController.tabBarItem;
+    if (!item) {
+        item = [[UITabBarItem alloc] initWithTitle:_title image:_image selectedImage:_selectedImage];
+        _viewController.tabBarItem = item;
+    } else {
+        item.title = _title;
+        item.image = _image;
+        item.selectedImage = _selectedImage;
+    }
     item.badgeValue = _badgeValue;
     item.enabled = _enabled;
-    _viewController.tabBarItem = item;
 }
 - (UIViewController *)viewController {
     if (!_viewController && _provider) {
@@ -340,8 +347,9 @@ static void installTabs(void) {
 - (void)setEnabled:(BOOL)enabled { _enabled = enabled; _viewController.tabBarItem.enabled = enabled; }
 @end
 
-// MARK: - UIFontTextStyleExtraLargeTitle answers with LargeTitle
+// MARK: - UIFontTextStyleExtraLargeTitle answers with LargeTitle (iOS 16 only; iOS 17 has it natively)
 
+#if !defined(ENCORE_SYSTEM) || ENCORE_SYSTEM < 17
 static NSString *supported(NSString *style) {
     return [style isEqualToString:@"UICTFontTextStyleExtraLargeTitle"] ? UIFontTextStyleLargeTitle : style;
 }
@@ -377,3 +385,4 @@ __attribute__((constructor)) static void installExtraLargeTitle(void) {
         }
     }
 }
+#endif

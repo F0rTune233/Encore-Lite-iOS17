@@ -21,39 +21,65 @@ extension ReplaceSymbolEffect {
     public func magic(fallback: ReplaceSymbolEffect) -> ReplaceSymbolEffect.EncoreSymbols17::MagicReplace { .init(fallback: fallback) }
 }
 
-// The effects iOS 18 added move like the nearest one iOS 17 has: SwiftUI and UIKit read only the configuration.
-private let bouncing: BounceSymbolEffect = .bounce, pulsing: PulseSymbolEffect = .pulse
-
+// The effects iOS 18 and 26 added move like the nearest one iOS 17 has, forwarding
+// layer/whole/direction choices that iOS 17's BounceSymbolEffect and PulseSymbolEffect support.
 public struct WiggleSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, DiscreteSymbolEffect {
+    private var base: BounceSymbolEffect = .bounce
     public init() {}
-    public var configuration: SymbolEffectConfiguration { bouncing.configuration }
+    public var configuration: SymbolEffectConfiguration { base.configuration }
     public var clockwise: Self { self }
     public var counterClockwise: Self { self }
     public var left: Self { self }
     public var right: Self { self }
-    public var up: Self { self }
-    public var down: Self { self }
+    public var up: Self { var c = self; c.base = base.up; return c }
+    public var down: Self { var c = self; c.base = base.down; return c }
     public var forward: Self { self }
     public var backward: Self { self }
     public func custom(angle: Double) -> Self { self }
-    public var byLayer: Self { self }
-    public var wholeSymbol: Self { self }
+    public var byLayer: Self { var c = self; c.base = base.byLayer; return c }
+    public var wholeSymbol: Self { var c = self; c.base = base.wholeSymbol; return c }
 }
 public struct RotateSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, DiscreteSymbolEffect {
+    private var base: PulseSymbolEffect = .pulse
     public init() {}
-    public var configuration: SymbolEffectConfiguration { pulsing.configuration }
+    public var configuration: SymbolEffectConfiguration { base.configuration }
     public var clockwise: Self { self }
     public var counterClockwise: Self { self }
-    public var byLayer: Self { self }
-    public var wholeSymbol: Self { self }
+    public var byLayer: Self { var c = self; c.base = base.byLayer; return c }
+    public var wholeSymbol: Self { var c = self; c.base = base.wholeSymbol; return c }
 }
 public struct BreatheSymbolEffect: SymbolEffect, IndefiniteSymbolEffect, DiscreteSymbolEffect {
+    private var base: PulseSymbolEffect = .pulse
     public init() {}
-    public var configuration: SymbolEffectConfiguration { pulsing.configuration }
-    public var plain: Self { self }
-    public var pulse: Self { self }
-    public var byLayer: Self { self }
-    public var wholeSymbol: Self { self }
+    public var configuration: SymbolEffectConfiguration { base.configuration }
+    public var plain: Self { var c = self; c.base = base.wholeSymbol; return c }
+    public var pulse: Self { var c = self; c.base = base.byLayer; return c }
+    public var byLayer: Self { var c = self; c.base = base.byLayer; return c }
+    public var wholeSymbol: Self { var c = self; c.base = base.wholeSymbol; return c }
+}
+public struct DrawOnSymbolEffect: SymbolEffect, TransitionSymbolEffect {
+    private var base: AppearSymbolEffect = .appear
+    public init() {}
+    public var configuration: SymbolEffectConfiguration { base.configuration }
+    public var byLayer: Self { var c = self; c.base = base.byLayer; return c }
+    public var wholeSymbol: Self { var c = self; c.base = base.wholeSymbol; return c }
+    public var individually: Self { var c = self; c.base = base.byLayer; return c }
+}
+public struct DrawOffSymbolEffect: SymbolEffect, TransitionSymbolEffect {
+    private var base: DisappearSymbolEffect = .disappear
+    public init() {}
+    public var configuration: SymbolEffectConfiguration { base.configuration }
+    public var byLayer: Self { var c = self; c.base = base.byLayer; return c }
+    public var wholeSymbol: Self { var c = self; c.base = base.wholeSymbol; return c }
+    public var individually: Self { var c = self; c.base = base.byLayer; return c }
+    public var nonReversed: Self { self }
+    public var reversed: Self { var c = self; c.base = base.down; return c }
+}
+extension SymbolEffect where Self == DrawOnSymbolEffect {
+    public static var drawOn: Self { Self() }
+}
+extension SymbolEffect where Self == DrawOffSymbolEffect {
+    public static var drawOff: Self { Self() }
 }
 extension SymbolEffectOptions {
     public struct RepeatBehavior: Sendable {

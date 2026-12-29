@@ -254,7 +254,7 @@ struct GeometryProbe<Value: Equatable>: UIViewRepresentable {
             }
             if Value.self == ScrollPhase.self {
                 state.endCheck?.cancel()
-                if scroll.isDragging || scroll.isDecelerating || scroll.isTracking {
+                if scroll.isDragging || scroll.isDecelerating || scroll.isTracking || (value as? ScrollPhase) == .animating {
                     let item = DispatchWorkItem { [weak view] in view?.requestSample() }
                     state.endCheck = item
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: item)

@@ -5,6 +5,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#include <stdatomic.h>
 
 @interface UIVisualEffect : NSObject <NSCopying, NSSecureCoding>
 @end
@@ -59,10 +60,20 @@ __attribute__((visibility("default")))
 - (id)copyWithZone:(NSZone *)zone { return self; }
 @end
 
+extern void encoreUpdateScrollEdge17(id scrollView, NSInteger edge, BOOL hidden, NSInteger styleKind);
+
+static NSInteger encoreScrollStyleKind(id style) {
+    if (style == UIScrollEdgeEffectStyle.hardStyle) return 1;
+    if (style == UIScrollEdgeEffectStyle.softStyle) return 2;
+    return 0;
+}
+
 __attribute__((visibility("default")))
 @interface UIScrollEdgeEffect : NSObject
 @property (nonatomic, getter=isHidden) BOOL hidden;
 @property (nonatomic, strong) UIScrollEdgeEffectStyle *style;
+@property (nonatomic, weak) id encoreOwner;
+@property (nonatomic) NSInteger encoreEdge;
 @end
 
 @implementation UIScrollEdgeEffect
@@ -70,10 +81,22 @@ __attribute__((visibility("default")))
     if ((self = [super init])) _style = UIScrollEdgeEffectStyle.automaticStyle;
     return self;
 }
+- (void)setHidden:(BOOL)hidden {
+    if (_hidden == hidden) return;
+    _hidden = hidden;
+    if (_encoreOwner) encoreUpdateScrollEdge17(_encoreOwner, _encoreEdge, _hidden, encoreScrollStyleKind(_style));
+}
+- (void)setStyle:(UIScrollEdgeEffectStyle *)style {
+    UIScrollEdgeEffectStyle *next = style ?: UIScrollEdgeEffectStyle.automaticStyle;
+    if (_style == next) return;
+    _style = next;
+    if (_encoreOwner) encoreUpdateScrollEdge17(_encoreOwner, _encoreEdge, _hidden, encoreScrollStyleKind(_style));
+}
 @end
 
+@protocol UIInteraction;
 __attribute__((visibility("default")))
-@interface UIScrollEdgeElementContainerInteraction : NSObject
+@interface UIScrollEdgeElementContainerInteraction : NSObject <UIInteraction>
 @property (nonatomic, weak, nullable) id scrollView;
 @property (nonatomic) NSUInteger edge;
 @property (nonatomic, weak, readonly, nullable) id view;
@@ -100,7 +123,8 @@ __attribute__((visibility("default")))
 // ---- UIVisualEffectView graceful fallback for UIGlassEffect / UIGlassContainerEffect ------------
 
 extern id encoreGlassBlur(BOOL clear);
-extern void encoreUpdateGlassRim(id host, BOOL enabled, id color, BOOL clear, BOOL interactive);
+extern void encoreUpdateGlassRim(id host, BOOL enabled, id color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing);
+extern void encoreRefreshTabMinimize17(id controller);
 
 static id encoreSanitizeEffect(id effect) {
     if ([effect isKindOfClass:UIGlassEffect.class]) {
@@ -115,54 +139,60 @@ static id encoreSanitizeEffect(id effect) {
 static void encoreApplyGlass(id host, id effect) {
     if ([effect isKindOfClass:UIGlassEffect.class]) {
         UIGlassEffect *glass = (UIGlassEffect *)effect;
-        encoreUpdateGlassRim(host, YES, glass.tintColor, glass.style == 1, glass.isInteractive);
+        encoreUpdateGlassRim(host, YES, glass.tintColor, glass.style == 1, glass.isInteractive, NO, 0);
+    } else if ([effect isKindOfClass:UIGlassContainerEffect.class]) {
+        UIGlassContainerEffect *container = (UIGlassContainerEffect *)effect;
+        encoreUpdateGlassRim(host, YES, nil, NO, NO, YES, container.spacing);
     } else {
-        // A container may be the only material behind a menu's action rows.
-        encoreUpdateGlassRim(host, [effect isKindOfClass:UIGlassContainerEffect.class], nil, NO, NO);
+        encoreUpdateGlassRim(host, NO, nil, NO, NO, NO, 0);
     }
 }
 
-static id (*origVisualInit)(id, SEL, id);
+static _Atomic(uintptr_t) origVisualInitPtr;
 static id encoreVisualInit(id self, SEL _cmd, id effect) {
-    id host = origVisualInit(self, _cmd, encoreSanitizeEffect(effect));
+    id (*orig)(id, SEL, id) = (id (*)(id, SEL, id))atomic_load_explicit(&origVisualInitPtr, memory_order_acquire);
+    id host = orig(self, _cmd, encoreSanitizeEffect(effect));
     encoreApplyGlass(host, effect);
     return host;
 }
 
-static void (*origVisualSetEffect)(id, SEL, id);
+static _Atomic(uintptr_t) origVisualSetEffectPtr;
 static void encoreVisualSetEffect(id self, SEL _cmd, id effect) {
-    origVisualSetEffect(self, _cmd, encoreSanitizeEffect(effect));
+    void (*orig)(id, SEL, id) = (void (*)(id, SEL, id))atomic_load_explicit(&origVisualSetEffectPtr, memory_order_acquire);
+    orig(self, _cmd, encoreSanitizeEffect(effect));
     encoreApplyGlass(self, effect);
 }
 
-static void addBoolProp(Class cls, const char *getterName, const char *setterName) {
-    if (!cls) return;
-    SEL g = sel_registerName(getterName), s = sel_registerName(setterName);
-    if (!class_getInstanceMethod(cls, g)) {
-        class_addMethod(cls, g, imp_implementationWithBlock(^BOOL(id self) {
-            return [objc_getAssociatedObject(self, g) boolValue];
-        }), "B@:");
-    }
-    if (!class_getInstanceMethod(cls, s)) {
-        class_addMethod(cls, s, imp_implementationWithBlock(^(id self, BOOL v) {
-            objc_setAssociatedObject(self, g, @(v), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }), "v@:B");
-    }
+void encoreSetVisualEffectRaw17(id host, id effect) {
+    void (*orig)(id, SEL, id) = (void (*)(id, SEL, id))atomic_load_explicit(&origVisualSetEffectPtr, memory_order_acquire);
+    if (orig) orig(host, sel_registerName("setEffect:"), effect);
 }
 
-static void addIntProp(Class cls, const char *getterName, const char *setterName) {
+static void installBoolProp(Class cls, const char *getterName, const char *setterName, BOOL defaultValue) {
     if (!cls) return;
     SEL g = sel_registerName(getterName), s = sel_registerName(setterName);
-    if (!class_getInstanceMethod(cls, g)) {
-        class_addMethod(cls, g, imp_implementationWithBlock(^NSInteger(id self) {
-            return [objc_getAssociatedObject(self, g) integerValue];
-        }), "q@:");
-    }
-    if (!class_getInstanceMethod(cls, s)) {
-        class_addMethod(cls, s, imp_implementationWithBlock(^(id self, NSInteger v) {
-            objc_setAssociatedObject(self, g, @(v), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }), "v@:q");
-    }
+    class_replaceMethod(cls, g, imp_implementationWithBlock(^BOOL(id self) {
+        NSNumber *v = objc_getAssociatedObject(self, g);
+        return v ? [v boolValue] : defaultValue;
+    }), "B@:");
+    class_replaceMethod(cls, s, imp_implementationWithBlock(^(id self, BOOL v) {
+        objc_setAssociatedObject(self, g, @(v), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }), "v@:B");
+}
+
+static void installLazyEdgeEffect(Class cls, const char *getterName, NSInteger edge) {
+    if (!cls) return;
+    SEL g = sel_registerName(getterName);
+    class_replaceMethod(cls, g, imp_implementationWithBlock(^id(id self) {
+        UIScrollEdgeEffect *e = objc_getAssociatedObject(self, g);
+        if (!e) {
+            e = [UIScrollEdgeEffect new];
+            e.encoreOwner = self;
+            e.encoreEdge = edge;
+            objc_setAssociatedObject(self, g, e, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return e;
+    }), "@@:");
 }
 
 extern void encoreDisplayTabAccessory(id controller, id content, BOOL animated);
@@ -174,63 +204,64 @@ static void setAccessory(id controller, UITabAccessory *item, BOOL animated) {
     encoreDisplayTabAccessory(controller, item.contentView, animated);
 }
 
-static void addLazyEdgeEffect(Class cls, const char *getterName) {
-    if (!cls) return;
-    SEL g = sel_registerName(getterName);
-    if (!class_getInstanceMethod(cls, g)) {
-        class_addMethod(cls, g, imp_implementationWithBlock(^id(id self) {
-            UIScrollEdgeEffect *e = objc_getAssociatedObject(self, g);
-            if (!e) {
-                e = [UIScrollEdgeEffect new];
-                objc_setAssociatedObject(self, g, e, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            }
-            return e;
-        }), "@@:");
-    }
-}
-
-__attribute__((constructor))
+__attribute__((constructor(200)))
 static void installLiquidGlassUIKit26(void) {
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26) return;
+
     Class vev = objc_getClass("UIVisualEffectView");
     if (vev) {
         Method mInit = class_getInstanceMethod(vev, sel_registerName("initWithEffect:"));
-        if (mInit) origVisualInit = (void *)method_setImplementation(mInit, (IMP)encoreVisualInit);
+        if (mInit) {
+            atomic_store_explicit(&origVisualInitPtr, (uintptr_t)method_getImplementation(mInit), memory_order_release);
+            method_setImplementation(mInit, (IMP)encoreVisualInit);
+        }
         Method mSet = class_getInstanceMethod(vev, sel_registerName("setEffect:"));
-        if (mSet) origVisualSetEffect = (void *)method_setImplementation(mSet, (IMP)encoreVisualSetEffect);
+        if (mSet) {
+            atomic_store_explicit(&origVisualSetEffectPtr, (uintptr_t)method_getImplementation(mSet), memory_order_release);
+            method_setImplementation(mSet, (IMP)encoreVisualSetEffect);
+        }
     }
 
     Class sv = objc_getClass("UIScrollView");
-    addLazyEdgeEffect(sv, "topEdgeEffect");
-    addLazyEdgeEffect(sv, "bottomEdgeEffect");
-    addLazyEdgeEffect(sv, "leftEdgeEffect");
-    addLazyEdgeEffect(sv, "rightEdgeEffect");
+    installLazyEdgeEffect(sv, "topEdgeEffect", 0);
+    installLazyEdgeEffect(sv, "bottomEdgeEffect", 1);
+    installLazyEdgeEffect(sv, "leftEdgeEffect", 2);
+    installLazyEdgeEffect(sv, "rightEdgeEffect", 3);
 
     Class bbi = objc_getClass("UIBarButtonItem");
-    addBoolProp(bbi, "hidesSharedBackground", "setHidesSharedBackground:");
-    addBoolProp(bbi, "sharesBackground", "setSharesBackground:");
+    installBoolProp(bbi, "hidesSharedBackground", "setHidesSharedBackground:", NO);
+    installBoolProp(bbi, "sharesBackground", "setSharesBackground:", YES);
 
     Class traits = objc_getClass("UITraitCollection");
     SEL environment = sel_registerName("tabAccessoryEnvironment");
-    if (traits && !class_getInstanceMethod(traits, environment)) {
-        class_addMethod(traits, environment, imp_implementationWithBlock(^NSInteger(id self) {
+    if (traits) {
+        class_replaceMethod(traits, environment, imp_implementationWithBlock(^NSInteger(id self) {
             return encoreTabEnvironment17(self);
         }), "q@:");
     }
 
     Class tbc = objc_getClass("UITabBarController");
-    addIntProp(tbc, "tabBarMinimizeBehavior", "setTabBarMinimizeBehavior:");
+    if (!tbc) return;
+    SEL minGet = sel_registerName("tabBarMinimizeBehavior");
+    SEL minSet = sel_registerName("setTabBarMinimizeBehavior:");
+    class_replaceMethod(tbc, minGet, imp_implementationWithBlock(^NSInteger(id self) {
+        return [objc_getAssociatedObject(self, minGet) integerValue];
+    }), "q@:");
+    class_replaceMethod(tbc, minSet, imp_implementationWithBlock(^(id self, NSInteger v) {
+        objc_setAssociatedObject(self, minGet, @(v), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        encoreRefreshTabMinimize17(self);
+    }), "v@:q");
+
     SEL key = sel_registerName("bottomAccessory");
     SEL setter = sel_registerName("setBottomAccessory:");
     SEL setAnim = sel_registerName("setBottomAccessory:animated:");
-    if (!tbc || class_getInstanceMethod(tbc, key) || class_getInstanceMethod(tbc, setter)
-             || class_getInstanceMethod(tbc, setAnim)) return;
-    class_addMethod(tbc, key, imp_implementationWithBlock(^id(id self) {
+    class_replaceMethod(tbc, key, imp_implementationWithBlock(^id(id self) {
         return objc_getAssociatedObject(self, key);
     }), "@@:");
-    class_addMethod(tbc, setter, imp_implementationWithBlock(^(id self, id v) {
+    class_replaceMethod(tbc, setter, imp_implementationWithBlock(^(id self, id v) {
         setAccessory(self, v, NO);
     }), "v@:@");
-    class_addMethod(tbc, setAnim, imp_implementationWithBlock(^(id self, id v, BOOL animated) {
+    class_replaceMethod(tbc, setAnim, imp_implementationWithBlock(^(id self, id v, BOOL animated) {
         setAccessory(self, v, animated);
     }), "v@:@B");
 }

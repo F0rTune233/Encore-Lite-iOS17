@@ -790,7 +790,13 @@ extension MatchedTransitionSourceConfiguration {
 extension View {
     @_silgen_name("$s7SwiftUI4ViewPAAE20navigationTransitionyQrqd__AA010NavigationE0Rd__lF")
     public func encoreNavigationTransition<T: NavigationTransition>(_ transition: T) -> some View {
-        background(GalleryHeaderProbe().allowsHitTesting(false))
+        Group {
+            if #available(iOS 17.0, *) {
+                self
+            } else {
+                background(GalleryHeaderProbe().allowsHitTesting(false))
+            }
+        }
     }
 
     @_silgen_name("$s7SwiftUI4ViewPAAE23matchedTransitionSource2id2in13configurationQrqd___AA9NamespaceV2IDVqd_0_AA012EmptyMatchedeF13ConfigurationVXEtSHRd__AA0mefN0Rd_0_r0_lF")

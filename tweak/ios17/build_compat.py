@@ -139,7 +139,7 @@ SALVAGED = [
     ('EncoreSwiftUIMissing', folder('missing/swiftui', 'Controls', 'IntentControls', 'Styles', 'MapKitContent', 'StoreKitSubscriptions'), 'SwiftUI', []),
     ('EncoreViews', folder('subviews', 'Concurrency', 'MobileModifiers', 'RepresentableTracking', 'ScrollTargets', 'MobileWindow', 'Window'), 'SwiftUI', ['-DENCORE_MOBILE']),
     ('CoreLocationSeam', ['location/LocationSessions.swift', 'location/Monitor.swift'], 'CoreLocation', ['-import-objc-header', str(SHIMS / 'location/LocationSessions.h')]),
-    ('EncoreChartsMissing', ['missing/frameworks/Charts.swift', 'missing/frameworks/ChartsScroll.swift'], 'Charts', []),
+    ('EncoreChartsMissing', ['missing/frameworks/Charts.swift', 'missing/frameworks/ChartsScroll.swift', 'missing/frameworks/ChartsPlots.swift'], 'Charts', []),
     ('EncoreStoreUI', folder('missing/storeui', 'StoreKitMore') + ['missing/swiftui/StoreKitSubscriptions.swift'], '_StoreKit_SwiftUI', []),
     ('EncoreStoreKitMore', ['missing/storeui/StoreKitMore.swift'], 'StoreKit', []),
     ('EncoreMapKitMissing', ['missing/swiftui/MapKitContent.swift'], '_MapKit_SwiftUI', []),
@@ -258,6 +258,11 @@ BAR_MODIFIERS = {
     '_$s7SwiftUI4ViewPAAE12buttonSizingyQrAA06ButtonE0VF',
     '_$s7SwiftUI4ViewPAAE03tabC15BottomAccessory7contentQrqd__yXE_tAaBRd__lF',
     '_$s7SwiftUI4ViewPAAE03tabC15BottomAccessory9isEnabled7contentQrSb_qd__yXEtAaBRd__lF',
+    '_$s7SwiftUI4ViewPAAE21scrollEdgeEffectStyle_3forQrAA06ScrollefG0VSg_AA0E0O3SetVtF',
+    '_$s7SwiftUI4ViewPAAE22scrollEdgeEffectHidden_3forQrSb_AA0E0O3SetVtF',
+    '_$s7SwiftUI4ViewPAAE22tabBarMinimizeBehavioryQrAA03TabefG0VF',
+    '_$s7SwiftUI4ViewPAAE26listSectionIndexVisibilityyQrAA0G0OF',
+    '_$s7SwiftUI4ViewPAAE21sliderThumbVisibilityyQrAA0F0OF',
 }
 for modifier in GLASS_MODIFIERS | BAR_MODIFIERS:
     REQUIRED_UI.update({modifier, modifier + 'QOMQ'})
@@ -795,7 +800,11 @@ def main():
             features = ('glass', 'buttonsizing', 'buttonrole', 'defaultc5label', 'bottomaccessory',
                         'labelreservediconwidth', 'labelicontotitlespacing', 'safeareabar',
                         'concentric', '4edgeo6corner', 'uicorner', 'cornerconfiguration',
-                        'uitabaccessory', 'uitraittabaccessoryenvironment', 'uibarbuttonitemc5uikite5badge')
+                        'uitabaccessory', 'uitraittabaccessoryenvironment', 'uibarbuttonitemc5uikite5badge',
+                        'scrolledgeeffect', 'tabbarminimize', 'listsectionindex', 'sliderthumb',
+                        'toolbarspacer', 'spacersizing', 'searchtoolbar', 'defaulttoolbaritem',
+                        'sharedbackgroundvisibility', 'axisbehavior', 'visibilitypriority',
+                        'backgroundextensioneffect', 'drawon', 'drawoff')
             glass = {n for n in names if n.startswith(('_$s', '_OBJC_')) and any(f in n.lower() for f in features)}
             print('iOS 26 SDK glass and bar imports:', len(glass))
             if GLASS_EFFECT not in glass or glass - real - have17:

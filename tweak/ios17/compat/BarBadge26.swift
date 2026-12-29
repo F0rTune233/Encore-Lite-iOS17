@@ -37,26 +37,38 @@ extension UIBarButtonItem {
         }
     }
 
+    @MainActor fileprivate func encoreBadgeHostView() -> UIView? {
+        if let customView { return customView }
+        let sel = NSSelectorFromString("view")
+        if responds(to: sel), let obj = perform(sel)?.takeUnretainedValue() as? UIView {
+            return obj
+        }
+        return nil
+    }
+
     @MainActor fileprivate func encoreAttachBadge(_ state: EncoreBadgeState, to view: UIView) {
         let value = state.badge
+        let text = value.stringValue
+        let isIndicator = text == nil || text?.isEmpty == true
         let label = UILabel()
         label.isUserInteractionEnabled = false
         label.isAccessibilityElement = false
-        label.text = value.stringValue
-        label.font = value.font ?? .boldSystemFont(ofSize: 11)
+        label.text = isIndicator ? nil : text
+        label.font = value.font ?? UIFontMetrics(forTextStyle: .caption2).scaledFont(for: .boldSystemFont(ofSize: 11))
         label.textAlignment = .center
         label.textColor = value.foregroundColor ?? .white
         label.backgroundColor = value.backgroundColor ?? .systemRed
         label.adjustsFontSizeToFitWidth = true
-        let height: CGFloat = label.text == nil ? 8 : max(16, ceil(label.font.lineHeight) + 2)
+        let height: CGFloat = isIndicator ? 8 : max(16, ceil(label.font.lineHeight) + 2)
         let width = max(height, min(64, ceil(label.intrinsicContentSize.width) + 8))
         label.layer.cornerRadius = height / 2
         label.clipsToBounds = true
         label.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(label)
+        let outward: CGFloat = view.clipsToBounds ? 0 : 2
         NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: view.topAnchor),
-            label.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            label.topAnchor.constraint(equalTo: view.topAnchor, constant: -outward),
+            label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: outward),
             label.heightAnchor.constraint(equalToConstant: height),
             label.widthAnchor.constraint(equalToConstant: width),
         ])
@@ -72,8 +84,14 @@ extension UIBarButtonItem {
             objc_setAssociatedObject(self, &badgeKey17, state, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             guard let state else { return }
             encoreEnableBarBadge17()
-            guard let view = customView else { return }
-            encoreAttachBadge(state, to: view)
+            if let view = encoreBadgeHostView() {
+                encoreAttachBadge(state, to: view)
+            } else {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    encoreRefreshBarBadge17(self)
+                }
+            }
         }
     }
 }
@@ -83,6 +101,6 @@ public func encoreRefreshBarBadge17(_ item: UIBarButtonItem) {
     guard let state = objc_getAssociatedObject(item, &badgeKey17) as? EncoreBadgeState else { return }
     state.label?.removeFromSuperview()
     state.label = nil
-    guard let view = item.customView else { return }
+    guard let view = item.encoreBadgeHostView() else { return }
     item.encoreAttachBadge(state, to: view)
 }

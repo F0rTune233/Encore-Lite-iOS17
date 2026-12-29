@@ -1,6 +1,7 @@
 // iOS 18's TabView { Tab(...) { ... } } on iOS 16's TabView. As in Apple's version, each piece of TabContent offers itself as
 // an ordinary view: for a Tab that is its content with a tab item and a tag, which is all the older TabView needs.
 import SwiftUI
+import UIKit
 
 @available(iOS 17.0, *)
 @MainActor @preconcurrency public protocol TabContent<TabValue> {
@@ -50,7 +51,9 @@ public struct DefaultTabLabel: View {
         }
     }
     static func plain(_ role: EncoreSwiftUIMissing::TabRole?) -> Self {
-        role == .search ? Self(title: Text("Search"), picture: .system("magnifyingglass")) : Self(title: nil, picture: .none)
+        guard role == .search else { return Self(title: nil, picture: .none) }
+        let title = Bundle(for: UIView.self).localizedString(forKey: "Search", value: "Search", table: nil)
+        return Self(title: Text(verbatim: title), picture: .system("magnifyingglass"))
     }
 }
 
@@ -349,7 +352,7 @@ extension EncoreSwiftUIMissing::TabContent {
     nonisolated public func disabled(_ disabled: Bool) -> some EncoreSwiftUIMissing::TabContent<TabValue> { with { $0.disabled(disabled) } }
     nonisolated public func customizationID(_ id: String) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
     nonisolated public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
-        with { $0.accessibilityIdentifier(isEnabled ? identifier : "") }
+        with { view in Group { if isEnabled { view.accessibilityIdentifier(identifier) } else { view } } }
     }
     nonisolated public func accessibilityLabel(_ label: Text, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
     nonisolated public func accessibilityLabel(_ label: LocalizedStringKey, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }

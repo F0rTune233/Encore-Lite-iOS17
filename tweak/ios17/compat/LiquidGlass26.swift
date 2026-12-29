@@ -129,11 +129,13 @@ private struct EncoreGlassModifier<S: Shape>: ViewModifier {
                             [EncoreGlassMember(id: union, bounds: bounds, shape: AnyShape(shape),
                                                glass: glass, pressed: interactive && pressing)]
                         }
+                        .preference(key: EncoreHasGlassChildren.self, value: true)
                 } else {
                     ZStack {
                         EncoreGlassBase(shape: shape)
                         surface
                     }
+                    .preference(key: EncoreHasGlassChildren.self, value: true)
                 }
             }
         }
@@ -143,6 +145,11 @@ private struct EncoreGlassModifier<S: Shape>: ViewModifier {
                 .updating($pressing) { down, state, _ in state = down },
             including: interactive ? .all : .subviews)
     }
+}
+
+private enum EncoreHasGlassChildren: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 private struct EncoreGlassMember {
@@ -193,8 +200,8 @@ private struct EncoreGlassGroup: Identifiable {
                 path = path.isEmpty ? element : path.union(element)
                 for other in previous {
                     let pair = local.union(other)
-                    let row = abs(local.midY - other.midY) < 1 && abs(local.height - other.height) < 1
-                    let column = abs(local.midX - other.midX) < 1 && abs(local.width - other.width) < 1
+                    let row = abs(local.midY - other.midY) < 4 && abs(local.height - other.height) < 4
+                    let column = abs(local.midX - other.midX) < 4 && abs(local.width - other.width) < 4
                     if (row && pair.width - local.width - other.width <= spacing) ||
                         (column && pair.height - local.height - other.height <= spacing) {
                         path = path.union(Capsule().path(in: pair))
@@ -234,10 +241,13 @@ public struct GlassEffectContainer<Content: View>: View {
                     .accessibilityHidden(true)
                 }
             }
-            .transformPreference(EncoreGlassMembers.self) { $0.removeAll() }
-            .background {
-                EncoreGlassBase(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), container: true)
+            .backgroundPreferenceValue(EncoreHasGlassChildren.self) { hasChildren in
+                if !hasChildren {
+                    EncoreGlassBase(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), container: true)
+                }
             }
+            .transformPreference(EncoreGlassMembers.self) { $0.removeAll() }
+            .transformPreference(EncoreHasGlassChildren.self) { $0 = false }
     }
 }
 
@@ -263,23 +273,30 @@ private struct EncoreGlassButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.controlSize) private var size
     @Environment(\.encoreButtonSizing) private var sizing
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let compact = size == .small || size == .mini
         let large = size == .large || size == .extraLarge
+        let destructive = configuration.role == .destructive
+        let foreground: AnyShapeStyle = prominent
+            ? AnyShapeStyle(.white)
+            : (destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+        let resolvedTint: Color? = destructive ? (glass.color ?? .red) : glass.color
         configuration.label
             .padding(.horizontal, compact ? 10 : (large ? 20 : 14))
             .padding(.vertical, compact ? 4 : (large ? 12 : 7))
             .frame(maxWidth: sizing == .flexible ? .infinity : nil)
-            .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+            .foregroundStyle(foreground)
             .contentShape(Capsule())
             .background {
                 if glass.kind != 2 {
-                    EncoreGlassSurface(shape: Capsule(), clear: glass.kind == 1, tint: glass.color,
+                    EncoreGlassSurface(shape: Capsule(), clear: glass.kind == 1, tint: resolvedTint,
                                        pressed: enabled && configuration.isPressed, prominent: prominent)
                 }
             }
-            .opacity(enabled ? (configuration.isPressed ? 0.88 : 1) : 0.48)
+            .opacity(enabled ? (configuration.isPressed ? 0.90 : 1) : 0.48)
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.70), value: configuration.isPressed)
     }
 }
 
@@ -346,9 +363,15 @@ private final class EncoreSliderThumbView: UIView {
         if window != nil { DispatchQueue.main.async { [weak self] in self?.apply() } }
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if window != nil && !bounds.isEmpty { apply() }
+    }
+
     func apply() {
-        guard window != nil else { return }
+        guard window != nil, !bounds.isEmpty else { return }
         let region = convert(bounds, to: nil)
+        guard !region.isEmpty else { return }
         var root: UIView? = superview
         for _ in 0..<4 {
             guard let host = root else { break }
@@ -358,8 +381,10 @@ private final class EncoreSliderThumbView: UIView {
                 let child = queue.removeFirst()
                 if let slider = child as? UISlider {
                     let frame = slider.convert(slider.bounds, to: nil)
-                    if region.isEmpty || region.intersects(frame) {
-                        slider.setThumbImage(hiddenThumb ? Self.emptyThumb : nil, for: .normal)
+                    if !frame.isEmpty && region.intersects(frame) {
+                        let thumb = hiddenThumb ? Self.emptyThumb : nil
+                        slider.setThumbImage(thumb, for: .normal)
+                        slider.setThumbImage(thumb, for: .highlighted)
                         found = true
                     }
                 } else {
@@ -374,6 +399,7 @@ private final class EncoreSliderThumbView: UIView {
 
 private struct EncoreSliderThumbProbe: UIViewRepresentable {
     let hiddenThumb: Bool
+    nonisolated init(hiddenThumb: Bool) { self.hiddenThumb = hiddenThumb }
     func makeUIView(context: Context) -> EncoreSliderThumbView {
         let view = EncoreSliderThumbView()
         view.isUserInteractionEnabled = false
@@ -394,9 +420,15 @@ private final class EncoreListIndexView: UIView {
         if window != nil { DispatchQueue.main.async { [weak self] in self?.apply() } }
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if window != nil && !bounds.isEmpty { apply() }
+    }
+
     func apply() {
-        guard window != nil else { return }
+        guard window != nil, !bounds.isEmpty else { return }
         let region = convert(bounds, to: nil)
+        guard !region.isEmpty else { return }
         var root: UIView? = superview
         for _ in 0..<5 {
             guard let host = root else { break }
@@ -406,7 +438,7 @@ private final class EncoreListIndexView: UIView {
                 let child = queue.removeFirst()
                 if let table = child as? UITableView {
                     let frame = table.convert(table.bounds, to: nil)
-                    if region.isEmpty || region.intersects(frame) {
+                    if !frame.isEmpty && region.intersects(frame) {
                         let target = hiddenIndex ? Int.max : 0
                         if table.sectionIndexMinimumDisplayRowCount != target {
                             table.sectionIndexMinimumDisplayRowCount = target
@@ -416,11 +448,12 @@ private final class EncoreListIndexView: UIView {
                     }
                 } else if let collection = child as? UICollectionView {
                     let frame = collection.convert(collection.bounds, to: nil)
-                    if region.isEmpty || region.intersects(frame) {
+                    if !frame.isEmpty && region.intersects(frame) {
                         for sub in collection.subviews {
                             let cls = NSStringFromClass(type(of: sub))
                             if cls.contains("IndexBar") || cls.contains("TableViewIndex") {
-                                sub.isHidden = hiddenIndex
+                                sub.alpha = hiddenIndex ? 0 : 1
+                                sub.isUserInteractionEnabled = !hiddenIndex
                                 found = true
                             }
                         }
@@ -436,6 +469,7 @@ private final class EncoreListIndexView: UIView {
 
 private struct EncoreListIndexProbe: UIViewRepresentable {
     let hiddenIndex: Bool
+    nonisolated init(hiddenIndex: Bool) { self.hiddenIndex = hiddenIndex }
     func makeUIView(context: Context) -> EncoreListIndexView {
         let view = EncoreListIndexView()
         view.isUserInteractionEnabled = false
@@ -450,16 +484,25 @@ private struct EncoreListIndexProbe: UIViewRepresentable {
 
 private final class EncoreTabMinimizeView: UIView {
     var behaviorKind: Int = 0
+    private func scheduleSync() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window != nil else { return }
+            encoreSetTabBarMinimize17(Unmanaged.passUnretained(self).toOpaque(), self.behaviorKind)
+        }
+    }
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        if superview != nil { scheduleSync() }
+    }
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil {
-            encoreSetTabBarMinimize17(Unmanaged.passUnretained(self).toOpaque(), behaviorKind)
-        }
+        if window != nil { scheduleSync() }
     }
 }
 
 private struct EncoreTabMinimizeProbe: UIViewRepresentable {
     let behaviorKind: Int
+    nonisolated init(behaviorKind: Int) { self.behaviorKind = behaviorKind }
     func makeUIView(context: Context) -> EncoreTabMinimizeView {
         let view = EncoreTabMinimizeView()
         view.isUserInteractionEnabled = false
@@ -468,8 +511,9 @@ private struct EncoreTabMinimizeProbe: UIViewRepresentable {
     }
     func updateUIView(_ view: EncoreTabMinimizeView, context: Context) {
         view.behaviorKind = behaviorKind
-        if view.window != nil {
-            encoreSetTabBarMinimize17(Unmanaged.passUnretained(view).toOpaque(), behaviorKind)
+        DispatchQueue.main.async {
+            guard view.window != nil else { return }
+            encoreSetTabBarMinimize17(Unmanaged.passUnretained(view).toOpaque(), view.behaviorKind)
         }
     }
 }
@@ -531,17 +575,31 @@ extension View {
     nonisolated public func tabBarMinimizeBehavior(_ behavior: TabBarMinimizeBehavior) -> some View {
         background(EncoreTabMinimizeProbe(behaviorKind: Int(behavior.kind)).allowsHitTesting(false))
     }
-    // Keep controls reachable on iOS 17 even without the collapsing tab bar.
+    // Present the accessory in a floating glass capsule above the tab bar.
     nonisolated public func tabViewBottomAccessory<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        self.safeAreaInset(edge: .bottom, spacing: 0) {
-            content().environment(\.encorePlacement, .expanded).background(.bar)
+        self.safeAreaInset(edge: .bottom, spacing: 6) {
+            content()
+                .environment(\.encorePlacement, .expanded)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(.horizontal, 12)
+                .background { EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil) }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
         }
     }
     nonisolated public func tabViewBottomAccessory<Content: View>(
         isEnabled: Bool, @ViewBuilder content: () -> Content
     ) -> some View {
-        self.safeAreaInset(edge: .bottom, spacing: 0) {
-            if isEnabled { content().environment(\.encorePlacement, .expanded).background(.bar) }
+        self.safeAreaInset(edge: .bottom, spacing: 6) {
+            if isEnabled {
+                content()
+                    .environment(\.encorePlacement, .expanded)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.horizontal, 12)
+                    .background { EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil) }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+            }
         }
     }
     nonisolated public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View {
@@ -602,7 +660,11 @@ public struct ToolbarSpacer: ToolbarContent, CustomizableToolbarContent {
 
     @ToolbarContentBuilder public var body: some CustomizableToolbarContent {
         ToolbarItem(id: "encore.spacer.\(placement).\(sizing == .fixed ? "fixed" : "flexible")", placement: placement) {
-            EncoreToolbarGap(fixed: sizing == .fixed)
+            if sizing == .fixed {
+                EncoreToolbarGap(fixed: true)
+            } else {
+                Spacer()
+            }
         }
     }
 }

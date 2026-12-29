@@ -7,7 +7,12 @@ __attribute__((objc_runtime_name("NSAdaptiveImageGlyph"))) @interface EncoreAdap
 @end
 @implementation EncoreAdaptiveGlyph
 - (instancetype)initWithImageContent:(NSData *)content {
-    if ((self = [super init])) { _imageContent = [content copy] ?: NSData.data; _contentIdentifier = NSUUID.UUID.UUIDString; _contentDescription = @""; }
+    if ((self = [super init])) {
+        _imageContent = [content copy] ?: NSData.data;
+        _contentIdentifier = [NSString stringWithFormat:@"encore-%lx-%lu",
+                              (unsigned long)_imageContent.hash, (unsigned long)_imageContent.length];
+        _contentDescription = @"";
+    }
     return self;
 }
 - (instancetype)initWithCoder:(NSCoder *)coder {
@@ -25,6 +30,6 @@ __attribute__((objc_runtime_name("NSAdaptiveImageGlyph"))) @interface EncoreAdap
 + (BOOL)supportsSecureCoding { return YES; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 + (id)contentType { return [NSClassFromString(@"UTType") performSelector:@selector(typeWithIdentifier:) withObject:@"public.heics"]; }
-- (NSUInteger)hash { return _contentIdentifier.hash; }
+- (NSUInteger)hash { return _imageContent.hash; }
 - (BOOL)isEqual:(id)other { return other == self || ([other isKindOfClass:EncoreAdaptiveGlyph.class] && [_imageContent isEqual:[other imageContent]]); }
 @end

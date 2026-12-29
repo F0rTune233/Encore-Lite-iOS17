@@ -67,8 +67,14 @@ static NSData *EncoreBakedSymbol(NSData *data) {
 #else
     if (![svg containsString:@"-sfsymbols-"]) return nil;
 #endif
-    NSRegularExpression *group = [NSRegularExpression regularExpressionWithPattern:
-        @"(<g id=\"s\")\\s+transform=\"matrix\\(([^)\"]+)\\)\"" options:0 error:NULL];
+    static NSRegularExpression *group;
+    static NSRegularExpression *paths;
+    static dispatch_once_t regexOnce;
+    dispatch_once(&regexOnce, ^{
+        group = [NSRegularExpression regularExpressionWithPattern:
+            @"(<g id=\"s\")\\s+transform=\"matrix\\(([^)\"]+)\\)\"" options:0 error:NULL];
+        paths = [NSRegularExpression regularExpressionWithPattern:@"\\sd=\"([^\"]*)\"" options:0 error:NULL];
+    });
     NSTextCheckingResult *match = [group firstMatchInString:svg options:0 range:NSMakeRange(0, svg.length)];
     if (!match) return nil;
     double m[6] = {0};
@@ -94,7 +100,6 @@ static NSData *EncoreBakedSymbol(NSData *data) {
     m[5] += 0.09 * height;
 #endif
     NSMutableString *result = [svg mutableCopy];
-    NSRegularExpression *paths = [NSRegularExpression regularExpressionWithPattern:@"\\sd=\"([^\"]*)\"" options:0 error:NULL];
     for (NSTextCheckingResult *path in [[paths matchesInString:svg options:0 range:NSMakeRange(0, svg.length)] reverseObjectEnumerator]) {
         if (path.range.location < match.range.location) continue;
         NSString *d = [svg substringWithRange:[path rangeAtIndex:1]];

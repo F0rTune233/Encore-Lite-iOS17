@@ -1,5 +1,6 @@
 // Values and small functions newer than iOS 16 that have a direct equivalent there.
 import SwiftUI
+import UIKit
 
 extension KeyEquivalent {
     @_silgen_name("$s7SwiftUI13KeyEquivalentV2eeoiySbAC_ACtFZ")
@@ -18,11 +19,14 @@ extension AccessibilityTraits {
 }
 
 extension UIViewRepresentableContext {
-    // The changes are made at once: a SwiftUI animation cannot drive UIKit on iOS 16.
     @MainActor @_silgen_name("$s7SwiftUI26UIViewRepresentableContextV7animate7changes10completionyyyXE_yycSgtF")
     public func encoreAnimate(changes: () -> Void, completion: (() -> Void)?) {
-        changes()
-        completion?()
+        if let animation = transaction.animation, !transaction.disablesAnimations {
+            UIView.animate(animation, changes: changes, completion: completion)
+        } else {
+            changes()
+            completion?()
+        }
     }
 }
 
@@ -76,7 +80,11 @@ extension Color {
 extension UIViewControllerRepresentableContext {
     @MainActor @_silgen_name("$s7SwiftUI36UIViewControllerRepresentableContextV7animate7changes10completionyyyXE_yycSgtF")
     public func encoreAnimate(changes: () -> Void, completion: (() -> Void)?) {
-        changes()
-        completion?()
+        if let animation = transaction.animation, !transaction.disablesAnimations {
+            UIView.animate(animation, changes: changes, completion: completion)
+        } else {
+            changes()
+            completion?()
+        }
     }
 }

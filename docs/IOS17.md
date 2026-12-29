@@ -17,8 +17,8 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.44_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 44. GitHub Actions artifacts are separate from tagged releases.
+The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.45_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 45. GitHub Actions artifacts are separate from tagged releases.
 
 The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37)
 (CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513)). It is the RootHide package
@@ -34,34 +34,42 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
-### UIKit bars, corners, glass buttons and UI modifiers in ios26.41 through ios26.44
+### UIKit bars, corners, glass buttons and UI modifiers in ios26.41 through ios26.45
 
 - Both bottom accessory setters show the supplied content in a rounded material above the standard
   iOS 17 tab bar. The shelf reserves space in the child controllers, releases it on removal, and
-  tracks `tabBar.hidden` / `alpha` so pushed screens that hide the tab bar also hide the accessory
-  and release its bottom inset. A custom iOS 17 trait reports regular placement inside the shelf
-  and none outside. `.tabBarMinimizeBehavior(.onScrollDown / .onScrollUp)` propagates to the
-  enclosing `UITabBarController` and smoothly collapses/restores the bottom accessory shelf during
-  vertical scroll pans while leaving the native `UITabBar` untouched.
-- Toolbar badges support numbers, text, dots and styling. A badge is drawn on `customView` whether
-  `customView` is assigned before or after `badge`, and moves cleanly if `customView` is replaced.
-  Standard system items store the badge for readback and retain their actions.
+  tracks tab-bar visibility via `UITabBarController.viewDidLayoutSubviews` (without KVO on `UITabBar`
+  or forcing premature `loadView`) so pushed screens that hide the tab bar also hide the accessory
+  and release its bottom inset. `.tabBarMinimizeBehavior(.onScrollDown / .onScrollUp)` propagates to
+  the enclosing `UITabBarController` and smoothly collapses/restores the bottom accessory shelf on
+  vertical scroll pans (requiring vertical dominance so horizontal swipes never trigger it, and
+  keeping `additionalSafeAreaInsets` stable during active drags).
+- Toolbar badges support numbers, text, dots and styling on `customView` (in either assignment order)
+  and fall back cleanly to standard bar item views when available.
 - On iOS 17.0, the four Swift `UIButton.Configuration` glass factories (`glass`, `prominentGlass`,
   `clearGlass`, `prominentClearGlass`) are built directly with public Swift APIs in `UIKit26.swift`
-  instead of assuming an internal wrapper-object field offset.
-- `UIView.cornerConfiguration` re-evaluates capsule and container-concentric radii during
-  `layoutSubviews` (lazily hooked only after a view uses `cornerConfiguration`) so Auto Layout and
-  rotation keep corners current.
-- Replaced formerly no-op UI and TipKit stubs with real iOS 17 behavior:
-  - `scrollEdgeEffectStyle(_:for:)` (`.soft` feathered gradient / `.hard` frosted hairline) and
-    `scrollEdgeEffectHidden(_:for:)` (verified pixel-by-pixel in `CheckLocal17`).
-  - `sliderThumbVisibility(_:)` hides/restores `UISlider` thumbs cleanly via `setThumbImage(_:for:)`.
-  - `listSectionIndexVisibility(_:)` toggles `UITableView.sectionIndexMinimumDisplayRowCount` and
-    `UICollectionView` index bar visibility.
-  - `View.popoverTip(_:isPresented:attachmentAnchor:arrowEdge:action:)` now honors `isPresented`
-    gating and synchronizes tip dismissal back to the `isPresented` binding.
-  - `EncoreGlassSurface` and `EncoreGlassRim17` add layered top specular sheen, bottom caustic
-    bounce and dual-contour rim highlights while keeping the app-lock solid-cover rules intact.
+  with translucent prominent tinting so the blur remains visible behind prominent glass buttons.
+- `UIView.cornerConfiguration` lazily tracks only dynamic `.capsule` / `.containerConcentric` views
+  during `layoutSubviews` (with an ObjC fast-path check and 3-level ancestor lookup for nested
+  `contentView`s), keeping static corners at zero runtime overhead.
+- Replaced no-op UI, TipKit, Symbols and shared-shim stubs with real iOS 17 behavior:
+  - Bidirectional `scrollEdgeEffectStyle(_:for:)` (frosted `.soft` material fade / `.hard` hairline)
+    and `scrollEdgeEffectHidden(_:for:)` in both SwiftUI and UIKit (`UIScrollView.frameLayoutGuide`),
+    verified pixel-by-pixel in `CheckLocal17` across both modifier orders and partial-edge hiding.
+  - `GlassEffectContainer` and `UIGlassContainerEffect` suppress redundant outer blur/slabs whenever
+    child glass controls are present while preserving solid/frosted backing for pure-container menus.
+  - `EncoreGlassButton` honors destructive roles and uses neutral `.primary` foreground; `ToolbarSpacer(.flexible)`
+    emits a real `Spacer()`; `tabViewBottomAccessory` uses a floating glass capsule.
+  - `sliderThumbVisibility(_:)` and `listSectionIndexVisibility(_:)` guard non-empty bounds and re-apply
+    on `layoutSubviews` without leaking across sibling views.
+  - `View.popoverTip` honors `isPresented` via a real `@Binding` host, supports `attachmentAnchor`,
+    and exports the iOS 18 non-`isPresented` existential overload.
+  - `Symbols17` forwards `.byLayer`/`.wholeSymbol`/`.up`/`.down` and adds `DrawOnSymbolEffect` /
+    `DrawOffSymbolEffect`; `ChartsPlots.swift` is linked for `LinePlot` / `AreaPlot`.
+  - Shared-shim fixes: `LimitedAvailabilityToolbarContent` (4 → 10 slots), localized `Tab(role: .search)`,
+    `ScrollPosition.==` + `ScrollGeometry` `.animating` phase completion, native iOS 17 `extraLargeTitle`
+    preserved, `MeshGradient` dark mode & background fallback, `UIViewRepresentableContext.animate`,
+    live `Stopwatch` at `Date()`, 120Hz `UIUpdateLink`, and `Glyph17` `hash`/`isEqual:` consistency.
 
 ### iOS 17 baseline in ios26.40
 

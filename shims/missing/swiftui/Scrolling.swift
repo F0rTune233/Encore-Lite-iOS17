@@ -71,7 +71,10 @@ public struct ScrollPosition: Equatable, @unchecked Sendable {
     }
 
     public static func == (lhs: ScrollPosition, rhs: ScrollPosition) -> Bool {
-        lhs.edgeValue == rhs.edgeValue && lhs.pointValue == rhs.pointValue && lhs.request == rhs.request && lhs.byUser == rhs.byUser
+        lhs.edgeValue == rhs.edgeValue && lhs.pointValue == rhs.pointValue
+            && lhs.xValue == rhs.xValue && lhs.yValue == rhs.yValue
+            && lhs.idAnchor == rhs.idAnchor
+            && lhs.request == rhs.request && lhs.byUser == rhs.byUser
             && lhs.identifier.map { AnyHashable($0) } == rhs.identifier.map { AnyHashable($0) }
     }
 }
@@ -202,6 +205,10 @@ private final class EncorePositionView: UIView {
 
     private func scroll(animated: Bool) {
         guard window != nil, let position, position != applied, !position.byUser, let scroll = findScrollView() else { return }
+        if scroll.contentSize == .zero && position.identifier == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.scroll(animated: animated) }
+            return
+        }
         let first = applied == nil
         applied = position
         let inset = scroll.adjustedContentInset

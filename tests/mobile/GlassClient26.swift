@@ -1,6 +1,7 @@
 // Compile against the real SDK, without importing any of the fallback sources.
 // Omitting 'in:' deliberately exercises the SDK's default shape and witnesses.
 import SwiftUI
+import Symbols
 import UIKit
 
 @MainActor public func glassSample(_ namespace: Namespace.ID) -> some View {
@@ -28,12 +29,21 @@ import UIKit
     public var body: some View {
         Text("List")
             .tabViewBottomAccessory { Accessory() }
+            .tabViewBottomAccessory(isEnabled: true) { Text("On") }
             .safeAreaBar(edge: .top) { Text("Toolbar") }
+            .safeAreaBar(edge: .leading) { Text("Side") }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollEdgeEffectHidden(false, for: .top)
             .tabBarMinimizeBehavior(.onScrollDown)
             .listSectionIndexVisibility(.hidden)
             .sliderThumbVisibility(.hidden)
+            .backgroundExtensionEffect()
+            .searchToolbarBehavior(.minimize)
+            .toolbar {
+                ToolbarSpacer(.fixed)
+                ToolbarSpacer(.flexible)
+                DefaultToolbarItem(kind: .search)
+            }
     }
 }
 
@@ -81,4 +91,14 @@ import UIKit
      .uniformEdges(topRadius: .fixed(20), bottomRadius: .fixed(8)),
      .uniformTopRadius(.fixed(18)), .uniformLeftRadius(.fixed(16)),
      .uniformBottomRadius(.fixed(12)), .uniformRightRadius(.fixed(8))]
+}
+
+@MainActor public func scrollAndSymbols(_ scroll: UIScrollView, _ view: UIView) -> some View {
+    scroll.topEdgeEffect.style = .soft
+    scroll.bottomEdgeEffect.isHidden = true
+    view.cornerConfiguration = .capsule(maximumRadius: 12)
+    let _ = [DrawOnSymbolEffect().wholeSymbol, DrawOnSymbolEffect().individually]
+    let _ = [DrawOffSymbolEffect().byLayer, DrawOffSymbolEffect().nonReversed, DrawOffSymbolEffect().reversed]
+    return Image(systemName: "star")
+        .transition(.symbolEffect(DrawOnSymbolEffect().byLayer))
 }
