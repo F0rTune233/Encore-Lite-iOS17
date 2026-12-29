@@ -69,6 +69,35 @@ the memory limit, and features that need a whole framework of iOS 18, such as Vi
 Apps that require iOS 26 can be downloaded, decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
 which were not backported may still be missing.
 
+## Changes since 0.4.15-ios17.0-ios26.31
+
+- **Gemini diagnostics refined again (observation only).** The temporary log now records which onboarding manager is
+  constructed (`ASTOnboardingManagerImpl -initWithGaiaAccountID:onboardingStorage:` versus
+  `ASTOnboardingManagerSignedOutImpl -initWithNoAccountID:`), prints `NO_ACCOUNT` literally for `GIPNoAccountID`
+  (Gaia IDs stay hashed), logs `blockingOOBEEvaluationReason` and the return value of
+  `presentZeroStateTermsOfServiceIfNeeded...`, and logs `liveTermsVersionAcceptedOnServer` reads/writes. Export Logs
+  now scans each Gemini/Google container's whole directory tree for `KeyValuePersistenceStore`/`onboarding`/`tagore`
+  files instead of only a few subdirectories. `.30`/`.31` App Store fixes and the update-holding explanation remain.
+- **Pure Writer (and any @2x-only app) icon fixed.** `iconOf` now reads the app's bundle icon first from
+  `CFBundleIcons`/`CFBundleIconName` (`@3x`, then `@2x`, then plain, then `imageNamed:inBundle:`), falling back to the
+  private `_applicationIconImageForBundleIdentifier:format:scale:` API at device/2x/1x scale and only then to
+  `app.dashed`. Pure Writer ships only `AppIcon60x60@2x.png`; on a 3x device the private API returned a blank icon
+  while the home screen scaled it. Icons in lists get an 8 pt corner radius.
+- **Previous Versions now only keeps updates that need a newer iOS.** `noteVersions` records an old version only when
+  the newly installed version's `MinimumOSVersion` is above the real system; the control app's `VersionsController`
+  applies the same filter (falling back to `status.plist` when a record has no minimum). Normal App Store updates such
+  as 拦截猫 and Sorted are no longer piled into Previous Versions; the installer already only holds updates whose new
+  version is not compatible with the real iOS.
+- **`.30` device logs confirmed the App Store fix.** `AppStore` read the new readiness marker, reported
+  `27.2.1/24B156` (`pagesHook=1 storeHook=1 uaHook=1 aaHook=1 reqHook=1`), and Antigravity and Pure Writer were
+  installed from the App Store and patched successfully. The Gemini log showed the TOS flags are set to 1 in every
+  launch (and read back 1 in that process) but read 0 at the start of the next launch, with
+  `isEnableServerDrivenOnboarding=1`; `.32` adds manager-account KVC/ivar diagnostics and store-file listings to tell
+  an account-scope mismatch from a KeyValuePersistenceStore write.
+
+Released as [ios26.32](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.32)
+(CI [`52429860431`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52429860431) passed; not yet tested on a device).
+
 ## Changes since 0.4.15-ios17.0-ios26.30
 
 - **Gemini diagnostics go deeper.** The temporary log for `com.google.gemini` now also records the account object class
