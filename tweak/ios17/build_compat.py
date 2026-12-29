@@ -644,7 +644,7 @@ def main():
             try: _, log = salvage(texts, name, abi, system | defined, system_types | type_names(defined), compile_)
             except SystemExit as e: print('NOT SALVAGED', name, str(e)[-1500:]); return name, None, set(), 0, 0
             (work / 'log').write_text('\n'.join(log) + '\n'); (work / 'key').write_text(key)
-        if name in ('EncoreUIKit26', 'EncoreGlass26'):
+        if name in ('EncoreUIKit26', 'EncoreGlass26', 'EncoreTips'):
             print(name, 'overlay omissions:', (work / 'log').read_text()[:2500])
         new = set(defined_names(out))
         return name, out, new, len((new & sdk) - have17 - defined), len((work / 'log').read_text().splitlines())

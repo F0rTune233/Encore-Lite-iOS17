@@ -122,15 +122,6 @@ private struct EncoreTipAnchorView: View {
 
     var body: some View {
         switch anchor {
-        case .rect(.bounds):
-            nativePopover(Color.clear.allowsHitTesting(false), tip, edge: arrowEdge, action: action)
-        case .rect(.rect(let rect)):
-            GeometryReader { _ in
-                nativePopover(Color.clear.allowsHitTesting(false), tip, edge: arrowEdge, action: action)
-                    .frame(width: max(1, rect.width), height: max(1, rect.height))
-                    .position(x: rect.midX, y: rect.midY)
-            }
-            .allowsHitTesting(false)
         case .point(let unit):
             GeometryReader { proxy in
                 nativePopover(Color.clear.allowsHitTesting(false), tip, edge: arrowEdge, action: action)
@@ -138,6 +129,8 @@ private struct EncoreTipAnchorView: View {
                     .position(x: proxy.size.width * unit.x, y: proxy.size.height * unit.y)
             }
             .allowsHitTesting(false)
+        case .rect:
+            nativePopover(Color.clear.allowsHitTesting(false), tip, edge: arrowEdge, action: action)
         }
     }
 }
