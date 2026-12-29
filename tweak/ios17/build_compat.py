@@ -383,8 +383,8 @@ if IOS26:
         ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
         ('EncoreBarBadge26', ['../tweak/ios17/compat/BarBadge26.swift'], 'UIKit', []),
         ('EncoreTabTrait26', ['../tweak/ios17/compat/TabTrait26.swift'], 'UIKit', []),
-        ('EncoreWriterChrome', ['../tweak/ios17/compat/WriterGeometry17.swift',
-                                '../tweak/ios17/compat/WriterChrome17.swift'], None, []),
+        ('EncoreGlassAccessories', ['../tweak/ios17/compat/GlassGeometry17.swift',
+                                '../tweak/ios17/compat/GlassAccessories17.swift'], None, []),
         ('EncoreTipPopover26', ['../tweak/ios17/compat/TipPopover26.swift'], 'TipKit', []),
         ('EncoreSymbolTransition26', ['../tweak/ios17/compat/SymbolTransition26.swift'], 'UIKit',
          ['-import-objc-header', str(HERE / 'compat/SymbolTransition26.h')]),
@@ -589,7 +589,7 @@ def main():
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreWriterChrome',
+        if name in ('EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
@@ -651,7 +651,7 @@ def main():
         if name in ('EncoreUIKit26', 'EncoreGlass26', 'EncoreTips'):
             print(name, 'overlay omissions:', (work / 'log').read_text()[:2500])
         new = set(defined_names(out))
-        return name, out, new, len((new & sdk) - have17 - defined), len((work / 'log').read_text().splitlines())
+        return name, out, new, len((new & sdk) - have17 - defined), len((work / 'log').read_text().strip().splitlines())
 
     run('EncoreTraitStub', SWIFT + ['-module-name', 'EncoreTraitStub', '-Xfrontend', '-module-abi-name', '-Xfrontend', 'UIKit', '-import-objc-header',
                                     SHIMS / 'missing/uikit/UIKitSeam.h', '-emit-module', '-emit-module-path', OUT / 'EncoreTraitStub.swiftmodule', SHIMS / 'missing/uikit/stub/TraitStub.swift'])

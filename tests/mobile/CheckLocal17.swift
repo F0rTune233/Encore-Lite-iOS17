@@ -8,20 +8,26 @@ import AppKit
         let glyph = CGRect(x: 9, y: 14, width: 26, height: 16)
         let cloud = CGRect(x: 9, y: 13, width: 26, height: 18)
         let slot = CGRect(x: 0, y: 0, width: 44, height: 44)
-        let inner = EncoreWriterGeometry.inner(glyph, in: cloud)!
+        let inner = EncoreGlassGeometry.inner(glyph, in: cloud)!
         precondition(cloud.insetBy(dx: 2, dy: 2).contains(inner))
-        precondition(EncoreWriterGeometry.inner(inner, in: cloud) == nil)
-        precondition(EncoreWriterGeometry.pair(in: slot, cloud: cloud,
+        precondition(EncoreGlassGeometry.inner(inner, in: cloud) == nil)
+        precondition(EncoreGlassGeometry.pair(in: slot, cloud: cloud,
             glyph: glyph.offsetBy(dx: 44, dy: 0), rtl: false) == nil)
-        for width in [32, 36, 40, 44, 52, 64] {
+        let side = CGRect(x: 50, y: -6, width: 72, height: 58)
+        let below = CGRect(x: -12, y: 50, width: 36, height: 30)
+        precondition(EncoreGlassJoin.bridge(slot, side, spacing: 8) != nil)
+        precondition(EncoreGlassJoin.bridge(below, slot, spacing: 8) != nil)
+        precondition(EncoreGlassJoin.bridge(slot, side, spacing: 6) == nil)
+        precondition(EncoreGlassJoin.bridge(slot, side.offsetBy(dx: 0, dy: 58), spacing: 10) == nil)
+        for width in [12, 24, 32, 36, 40, 44, 52, 64, 71, 72, 73, 80, 120, 199, 200, 201, 319, 320, 321] {
             for rtl in [true, false] {
                 let bounds = CGRect(x: 0, y: 0, width: width, height: 44)
-                let (a, b) = EncoreWriterGeometry.pair(in: bounds, cloud: cloud, glyph: glyph, rtl: rtl)!
+                let (a, b) = EncoreGlassGeometry.pair(in: bounds, cloud: cloud, glyph: glyph, rtl: rtl)!
                 precondition(bounds.contains(a) && bounds.contains(b) && !a.intersects(b))
                 precondition((a.midX > b.midX) == rtl)
             }
         }
-        let (a, b) = EncoreWriterGeometry.pair(in: slot, cloud: cloud, glyph: glyph, rtl: false)!
+        let (a, b) = EncoreGlassGeometry.pair(in: slot, cloud: cloud, glyph: glyph, rtl: false)!
         let preview = ZStack(alignment: .topLeading) {
             EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil)
             Image(systemName: "cloud").resizable().scaledToFit()
@@ -52,16 +58,14 @@ import AppKit
             guard let image = renderer.cgImage else { fatalError("missing glass backing") }
             return NSBitmapImageRep(cgImage: image)
         }
-        precondition(encoreGlassBacking17(44, 44) == 0 && encoreGlassBacking17(320, 52) == 0)
-        precondition(encoreGlassBacking17(71, 71) == 0 && encoreGlassBacking17(72, 72) == 1)
-        precondition(encoreGlassBacking17(199, 320) == 1 && encoreGlassBacking17(200, 319) == 1)
-        precondition(encoreGlassBacking17(196, 130) == 1 && encoreGlassBacking17(0, 0) == 2)
-        precondition(encoreGlassBacking17(Double.nan, 100) == 2 && encoreGlassBacking17(-1, 50) == 2)
-        for size in [CGSize(width: 320, height: 480), CGSize(width: 480, height: 320),
-                     CGSize(width: 768, height: 1024)] {
-            precondition(encoreGlassBacking17(size.width, size.height) == 2)
+        let viewport = CGRect(x: 20, y: 10, width: 160, height: 200)
+        precondition(EncoreGlassBacking.covers(viewport, viewport: viewport, pixel: 0.5))
+        precondition(!EncoreGlassBacking.covers(viewport.offsetBy(dx: 3, dy: 0), viewport: viewport, pixel: 0.5))
+        precondition(!EncoreGlassBacking.covers(.zero, viewport: viewport, pixel: 1))
+        for size in [CGSize(width: 150, height: 182), CGSize(width: 320, height: 480),
+                     CGSize(width: 480, height: 320), CGSize(width: 768, height: 1024)] {
             let cover = ZStack {
-                EncoreGlassBase(shape: Capsule())
+                EncoreGlassBase(shape: Capsule(), viewport: CGRect(origin: .zero, size: size))
                 EncoreGlassSurface(shape: Capsule(), clear: true, tint: .blue)
             }
             let a = render(cover, size: size, over: .black)

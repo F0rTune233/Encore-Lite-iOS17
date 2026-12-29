@@ -114,6 +114,10 @@ import UIKit
 }
 
 @MainActor public func scrollAndSymbols(_ scroll: UIScrollView, _ view: UIView, _ nav: UINavigationItem) -> some View {
+    let interaction = UIScrollEdgeElementContainerInteraction()
+    interaction.scrollView = scroll
+    interaction.edge = .bottom
+    view.addInteraction(interaction)
     scroll.topEdgeEffect.style = .soft
     scroll.bottomEdgeEffect.isHidden = true
     view.cornerConfiguration = .capsule(maximumRadius: 12)

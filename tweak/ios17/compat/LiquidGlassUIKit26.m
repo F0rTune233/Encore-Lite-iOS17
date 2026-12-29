@@ -115,7 +115,12 @@ __attribute__((visibility("default")))
 }
 @end
 
-@protocol UIInteraction;
+extern void encoreRegisterScrollEdge17(id scroll, NSInteger edge, id container, BOOL add, BOOL hidden, NSInteger styleKind);
+@protocol UIInteraction <NSObject>
+@property (nonatomic, weak, readonly) id view;
+- (void)willMoveToView:(id)view;
+- (void)didMoveToView:(id)view;
+@end
 __attribute__((visibility("default")))
 @interface UIScrollEdgeElementContainerInteraction : NSObject <UIInteraction>
 @property (nonatomic, weak, nullable) id scrollView;
@@ -124,8 +129,32 @@ __attribute__((visibility("default")))
 @end
 
 @implementation UIScrollEdgeElementContainerInteraction
-- (void)willMoveToView:(id)view {}
-- (void)didMoveToView:(id)view { _view = view; }
+- (void)bindEdges:(BOOL)add {
+    id scroll = _scrollView;
+    if (!scroll || !_view) return;
+    // UIRectEdge is a bit mask. Internal edge indices are top, bottom, left, right.
+    static const NSUInteger masks[] = {1, 4, 2, 8};
+    static const char *names[] = {"topEdgeEffect", "bottomEdgeEffect", "leftEdgeEffect", "rightEdgeEffect"};
+    for (NSInteger i = 0; i < 4; i++) {
+        if (!(_edge & masks[i])) continue;
+        UIScrollEdgeEffect *effect = objc_getAssociatedObject(scroll, sel_registerName(names[i]));
+        encoreRegisterScrollEdge17(scroll, i, _view, add, effect.isHidden, encoreScrollStyleKind(effect.style));
+    }
+}
+- (void)setScrollView:(id)scroll {
+    if (_scrollView == scroll) return;
+    [self bindEdges:NO];
+    _scrollView = scroll;
+    [self bindEdges:YES];
+}
+- (void)setEdge:(NSUInteger)edge {
+    if (_edge == edge) return;
+    [self bindEdges:NO];
+    _edge = edge;
+    [self bindEdges:YES];
+}
+- (void)willMoveToView:(id)view { [self bindEdges:NO]; }
+- (void)didMoveToView:(id)view { _view = view; [self bindEdges:YES]; }
 @end
 
 __attribute__((visibility("default")))
@@ -147,6 +176,8 @@ extern id encoreGlassBlur(BOOL clear);
 extern void encoreUpdateGlassRim(id host, BOOL enabled, id color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing, BOOL prominent);
 extern void encoreRefreshTabMinimize17(id controller);
 extern void encoreDecorateSheet17(id presentationController);
+extern id encoreSearchPlacement17(id item);
+extern void encoreSetBarImage17(id item, id image, id transition);
 
 static id encoreSanitizeEffect(id effect) {
     if ([effect isKindOfClass:UIGlassEffect.class]) {
@@ -278,12 +309,11 @@ static void installLiquidGlassUIKit26(void) {
     installBoolProp(bbi, "hidesSharedBackground", "setHidesSharedBackground:", NO);
     installBoolProp(bbi, "sharesBackground", "setSharesBackground:", YES);
     if (bbi) {
-        SEL setImg = sel_registerName("setImage:");
         class_replaceMethod(bbi, sel_registerName("setSymbolImage:withContentTransition:"), imp_implementationWithBlock(^(id self, id image, id transition) {
-            ((void (*)(id, SEL, id))objc_msgSend)(self, setImg, image);
+            encoreSetBarImage17(self, image, transition);
         }), "v@:@@");
         class_replaceMethod(bbi, sel_registerName("setSymbolImage:withContentTransition:options:"), imp_implementationWithBlock(^(id self, id image, id transition, id options) {
-            ((void (*)(id, SEL, id))objc_msgSend)(self, setImg, image);
+            encoreSetBarImage17(self, image, transition);
         }), "v@:@@@");
     }
 
@@ -292,7 +322,7 @@ static void installLiquidGlassUIKit26(void) {
         Method mSheet = class_getInstanceMethod(sheetCls, sel_registerName("containerViewDidLayoutSubviews"));
         if (mSheet) {
             atomic_store_explicit(&origSheetLayoutPtr, (uintptr_t)method_getImplementation(mSheet), memory_order_release);
-            method_setImplementation(mSheet, (IMP)encoreSheetLayout17);
+            class_replaceMethod(sheetCls, method_getName(mSheet), (IMP)encoreSheetLayout17, method_getTypeEncoding(mSheet));
         }
     }
     Class popCls = objc_getClass("UIPopoverPresentationController");
@@ -300,16 +330,18 @@ static void installLiquidGlassUIKit26(void) {
         Method mPop = class_getInstanceMethod(popCls, sel_registerName("containerViewDidLayoutSubviews"));
         if (mPop) {
             atomic_store_explicit(&origPopoverLayoutPtr, (uintptr_t)method_getImplementation(mPop), memory_order_release);
-            method_setImplementation(mPop, (IMP)encorePopoverLayout17);
+            class_replaceMethod(popCls, method_getName(mPop), (IMP)encorePopoverLayout17, method_getTypeEncoding(mPop));
         }
     }
 
     Class navItem = objc_getClass("UINavigationItem");
     if (navItem) {
+        class_replaceMethod(navItem, sel_registerName("searchBarPlacementBarButtonItem"),
+            imp_implementationWithBlock(^id(id owner) { return encoreSearchPlacement17(owner); }), "@@:");
         Method mTitle = class_getInstanceMethod(navItem, sel_registerName("setTitle:"));
         if (mTitle) {
             atomic_store_explicit(&origNavSetTitlePtr, (uintptr_t)method_getImplementation(mTitle), memory_order_release);
-            method_setImplementation(mTitle, (IMP)encoreNavSetTitle17);
+            class_replaceMethod(navItem, sel_registerName("setTitle:"), (IMP)encoreNavSetTitle17, method_getTypeEncoding(mTitle));
         }
         SEL subGet = sel_registerName("subtitle");
         SEL subSet = sel_registerName("setSubtitle:");

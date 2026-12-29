@@ -11,11 +11,19 @@ public struct SearchToolbarBehavior: Equatable, Sendable {
 
 private final class EncoreSearchMinimizeView: UIView {
     var shouldMinimize = false
-    private var didOverride = false
+    private weak var changedItem: UINavigationItem?
+    private var previous = false
+    private func restore() {
+        if let changedItem, changedItem.hidesSearchBarWhenScrolling {
+            changedItem.hidesSearchBarWhenScrolling = previous
+        }
+        changedItem = nil
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil { DispatchQueue.main.async { [weak self] in self?.apply() } }
+        else { restore() }
     }
 
     func apply() {
@@ -23,12 +31,12 @@ private final class EncoreSearchMinimizeView: UIView {
         var responder: UIResponder? = next
         while let current = responder {
             if let vc = current as? UIViewController {
-                if shouldMinimize {
-                    vc.navigationItem.hidesSearchBarWhenScrolling = true
-                    didOverride = true
-                } else if didOverride {
-                    vc.navigationItem.hidesSearchBarWhenScrolling = false
-                    didOverride = false
+                let item = vc.navigationItem
+                if changedItem !== item || !shouldMinimize { restore() }
+                if shouldMinimize && changedItem == nil {
+                    previous = item.hidesSearchBarWhenScrolling
+                    changedItem = item
+                    item.hidesSearchBarWhenScrolling = true
                 }
                 return
             }
@@ -59,9 +67,58 @@ extension View {
 }
 
 extension ToolbarDefaultItemKind {
-    // iOS 17 only supplies the sidebar kind. The placeholder item below
-    // never forwards the surrogate to the system or removes a button.
+    // iOS 17 only supplies the sidebar kind. Keep this ABI placeholder local.
     public static var search: Self { .sidebarToggle }
+}
+
+// Reuse the app's searchable controller, including its result updater and
+// cancellation handling. Find it from the toolbar's own controller hierarchy.
+private final class SearchShortcut17: UIButton {
+    private func controller() -> UISearchController? {
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let vc = current as? UIViewController {
+                if let search = vc.navigationItem.searchController { return search }
+                let nav = (vc as? UINavigationController) ?? vc.navigationController
+                if let search = nav?.topViewController?.navigationItem.searchController { return search }
+            }
+            responder = current.next
+        }
+        return nil
+    }
+    func refresh() {
+        let search = controller()
+        isEnabled = search != nil
+        accessibilityLabel = search?.searchBar.searchTextField.accessibilityLabel ??
+            search?.searchBar.placeholder ?? currentImage?.accessibilityLabel
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        DispatchQueue.main.async { [weak self] in self?.refresh() }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if isEnabled != (controller() != nil) { refresh() }
+    }
+    @objc func beginSearch() {
+        guard let search = controller() else { refresh(); return }
+        search.isActive = true
+        DispatchQueue.main.async { [weak search] in
+            if let search, search.isActive { search.searchBar.searchTextField.becomeFirstResponder() }
+        }
+    }
+}
+
+private struct ToolbarSearchShortcut17: UIViewRepresentable {
+    func makeUIView(context: Context) -> SearchShortcut17 {
+        let button = SearchShortcut17(type: .system)
+        button.setImage(UIImage(systemName: "magnifyingglass"), for: .normal)
+        button.addTarget(button, action: #selector(SearchShortcut17.beginSearch), for: .touchUpInside)
+        return button
+    }
+    func updateUIView(_ button: SearchShortcut17, context: Context) {
+        DispatchQueue.main.async { [weak button] in button?.refresh() }
+    }
 }
 
 public struct DefaultToolbarItem: ToolbarContent {
@@ -72,8 +129,7 @@ public struct DefaultToolbarItem: ToolbarContent {
     }
 
     public var body: some ToolbarContent {
-        // On iOS 17 the system already places the field for .searchable.
-        ToolbarItem(placement: placement) { EmptyView() }
+        ToolbarItem(placement: placement) { ToolbarSearchShortcut17().frame(minWidth: 44, minHeight: 44) }
     }
 }
 

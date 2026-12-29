@@ -87,7 +87,7 @@ jobs:
           "$RUNNER_TEMP/check-container"
           xcrun swiftc -parse-as-library -import-objc-header "$src/ContainerAccess17.h" \
             "$src/DatabaseChecks17.swift" "$RUNNER_TEMP/container.o" \
-            "$src/LocalChecks17.swift" "$src/GlassSurface17.swift" "$src/WriterGeometry17.swift" \
+            "$src/LocalChecks17.swift" "$src/GlassSurface17.swift" "$src/GlassGeometry17.swift" \
             tests/mobile/CheckLocal17.swift -o "$RUNNER_TEMP/check-local"
           "$RUNNER_TEMP/check-local"
 

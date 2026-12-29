@@ -1,55 +1,104 @@
 import SwiftUI
 
-// Shared with the UIKit rim. Only compact controls should sample text
-// behind them. A panel needs a readable base even with .clear or a tint.
-// A screen-sized cover must also fill the corners of a default capsule.
-enum EncoreGlassBacking: Int32 {
-    case control, panel, cover
-
-    static func resolve(_ size: CGSize) -> Self {
-        let short = min(size.width, size.height)
-        let long = max(size.width, size.height)
-        if !short.isFinite || !long.isFinite || short <= 0 { return .cover }
-        if short >= 200 && long >= 320 { return .cover }
-        if short >= 72 { return .panel }
-        return .control
+// Join only the span shared by the facing edges. At the spacing limit
+// the waist tapers to zero. Never flood the entire union of the two frames.
+enum EncoreGlassJoin {
+    static func bridge(_ a: CGRect, _ b: CGRect, spacing: CGFloat) -> Path? {
+        guard spacing.isFinite, spacing > 0, !a.isEmpty, !b.isEmpty, !a.intersects(b) else { return nil }
+        let vertical = a.maxY <= b.minY || b.maxY <= a.minY
+        func axis(_ r: CGRect) -> CGRect {
+            vertical ? CGRect(x: r.minY, y: r.minX, width: r.height, height: r.width) : r
+        }
+        let left = axis(a), right = axis(b)
+        let start = min(left.maxX, right.maxX), end = max(left.minX, right.minX)
+        let top = max(left.minY, right.minY), bottom = min(left.maxY, right.maxY)
+        let gap = end - start
+        guard top < bottom, gap >= 0, gap < spacing else { return nil }
+        let r = min((bottom - top) * 0.37, min(left.width, right.width) / 2) * sqrt(1 - gap / spacing)
+        let y = (top + bottom) / 2
+        let l = start - r * 0.55, u = end + r * 0.55
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            vertical ? CGPoint(x: y, y: x) : CGPoint(x: x, y: y)
+        }
+        return Path { path in
+            path.move(to: p(l, y - r))
+            path.addQuadCurve(to: p(u, y - r), control: p((l + u) / 2, y))
+            path.addLine(to: p(u, y + r))
+            path.addQuadCurve(to: p(l, y + r), control: p((l + u) / 2, y))
+            path.closeSubpath()
+        }
     }
 }
 
-@_cdecl("encoreGlassBacking17")
-public func encoreGlassBacking17(_ width: Double, _ height: Double) -> Int32 {
-    EncoreGlassBacking.resolve(CGSize(width: width, height: height)).rawValue
+// Geometry is expressed in the actual window's coordinates. A small split
+// pane can be a page, and a very large menu can still be just a panel.
+enum EncoreGlassBacking {
+    static func covers(_ rect: CGRect, viewport: CGRect, pixel: CGFloat) -> Bool {
+        guard !rect.isEmpty, !viewport.isEmpty, !rect.isInfinite, !viewport.isInfinite else { return false }
+        return rect.insetBy(dx: -pixel, dy: -pixel).contains(viewport)
+    }
 }
 
-// Keep this separate from the animated highlights and matched geometry.
-// The backing exists from the first layout until the app removes the effect.
+#if canImport(UIKit)
+import UIKit
+private final class EncorePageFill17: UIView {
+    var base: UIColor = .systemBackground
+    func refresh() {
+        guard let window else { backgroundColor = base; return }
+        let safe = window.safeAreaLayoutGuide.layoutFrame
+        let region = safe.isEmpty ? window.bounds : safe
+        let frame = convert(bounds, to: window)
+        let covers = EncoreGlassBacking.covers(frame, viewport: region, pixel: 1 / window.screen.scale)
+        let color = covers ? base : UIColor.clear
+        if backgroundColor != color { backgroundColor = color }
+    }
+    override func didMoveToWindow() { super.didMoveToWindow(); refresh() }
+    override func layoutSubviews() { super.layoutSubviews(); refresh() }
+    override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); refresh() }
+}
+private struct EncorePageProbe17: UIViewRepresentable {
+    let dark: Bool
+    func makeUIView(context: Context) -> EncorePageFill17 {
+        let view = EncorePageFill17()
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        return view
+    }
+    func updateUIView(_ view: EncorePageFill17, context: Context) {
+        view.base = UIColor(white: dark ? 0.16 : 0.96, alpha: 1)
+        view.refresh()
+        view.setNeedsLayout()
+    }
+}
+#endif
+
+// Keep the cover outside matched geometry and press animations. Its
+// rectangle also fills the corners of the SDK's default capsule.
 struct EncoreGlassBase<S: Shape>: View {
     let shape: S
     var container = false
+    var viewport: CGRect? = nil
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var opaque
 
     var body: some View {
         let base = Color(white: scheme == .dark ? 0.16 : 0.96)
-        GeometryReader { proxy in
-            switch EncoreGlassBacking.resolve(proxy.size) {
-            case .cover:
-                base.ignoresSafeArea().transition(.identity)
-            case .panel:
+        ZStack {
+            if container {
                 shape.fill(base)
                     .shadow(color: .black.opacity(0.18), radius: 9, y: 4)
-                    .transition(.identity)
-            case .control:
-                // A one-row menu may have no glass children of its own.
-                if container {
-                    if opaque {
-                        shape.fill(base)
-                    } else {
-                        shape.fill(.thinMaterial)
-                    }
+            }
+            #if canImport(UIKit)
+            EncorePageProbe17(dark: scheme == .dark).ignoresSafeArea()
+            #else
+            GeometryReader { area in
+                if let viewport, EncoreGlassBacking.covers(CGRect(origin: .zero, size: area.size),
+                                                          viewport: viewport, pixel: 1) {
+                    base.ignoresSafeArea()
                 }
             }
+            #endif
         }
+        .transition(.identity)
         .transaction { $0.animation = nil }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

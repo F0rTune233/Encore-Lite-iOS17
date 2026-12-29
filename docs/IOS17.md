@@ -17,16 +17,14 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.50_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 50. GitHub Actions artifacts are separate from tagged releases.
+The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.51_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 51. GitHub Actions artifacts are separate from tagged releases.
 
-The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37)
-(CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513)). It is the RootHide package
-`dev.px86.encore-lite17_0.4.15-ios17.0-ios26.37_iphoneos-arm64e.deb`.
+The latest tagged release is [v0.5.7-ios17.0-ios26.49](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.49).
 
 - The artifact contains `usr/lib/encore-lite/17.0` only and is intended for **iOS 17.0** with RootHide
   (`iphoneos-arm64e`). Other iOS versions are not supported.
-- The previous release, `ios26.36`, remains on the release page for rollback.
+- The previous release, `ios26.48`, remains on the release page for rollback.
 
 ## Extended branch and upstream 0.5.x
 
@@ -34,18 +32,20 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
-### iOS 26 interface review in ios26.50
+### iOS 26 interface review in ios26.51
 
 The SDK inventory artifact separates availability annotations from public symbol graphs. Name matches
 do not verify drawing, hit testing, callbacks or runtime availability. Inspect module errors in summary.json.
 The toolbar fallback lays out multiple safe-area children along the bar. Explicit shared backgrounds
 can be drawn for direct items with recognizable content and placement. Unknown layouts are preserved.
-The container blends nearby horizontal glass shapes and interactive highlights follow touches.
+The container blends nearby horizontal and vertical glass shapes and interactive highlights follow touches.
 
-The Writer adapter is restricted to the writer bundle and named UIKit layouts. It adjusts colliding
-decorative glyphs and draws a fading material behind the bottom actions. Changes to the view hierarchy
-can disable the fallback. Check the editor with and without the keyboard, during sync, while paging and
-in split view on iOS 17.0. The compact test renders geometry on macOS and does not exercise the app.
+The adapter checks glass controls for overlapping images, or a glyph sharing its parent with
+a stroked shape. It leaves the control and its hit area in place. The bottom fade follows floating
+glass actions above scrollable content. Neither behavior requires an application ID. Custom renderers,
+sibling overlays and changes between layout passes can escape detection. Check the editor with and
+without the keyboard, during sync, while paging and in split view on iOS 17.0. The compact test renders
+geometry on macOS and does not exercise the app.
 
 ### UIKit bars, corners, glass buttons and UI modifiers in ios26.41 through ios26.45
 
@@ -229,16 +229,16 @@ a namespace and ID use the first member's material. Aligned shapes within the sp
 UIKit supports UIGlassEffect and the four glass button factories in both Swift and Objective-C.
 Reduce Transparency uses a solid base. Reduce Motion suppresses the press spring and geometry transition.
 
-**App locks and menus.** The fallback cannot infer authentication state. Both UI frameworks use the same
-size rule in points. Compact controls with a short side under 72 stay translucent. Panels get a solid
-backing, including menus built with only a glass container. At 200 by 320 or larger in either orientation,
-the backing fills the entire rectangle, including capsule corners. This trades some transparency in large
-cards for legibility and privacy. It never changes the Face ID result. A missing, delayed, clipped or
+**App locks and menus.** The fallback cannot infer authentication state. A glass view covering
+the current window safe area gets a solid rectangular base, including the corners. An empty glass
+container gets a shaped backing for menu legibility. Containers with child glass effects preserve
+the space between controls. A glass control smaller than the safe area may remain translucent at
+any size. It never changes the Face ID result. A missing, delayed, clipped or
 faded overlay, or content drawn on top of it, can still expose information. Test launch, app switching,
 cancel, failure and retry with non-sensitive data on the device before trusting a particular app lock.
 
 This does not replace system bars or enable iOS 26 availability branches. There is no optical refraction,
-automatic proximity blending or UIKit container morphing. UIKit container views retain their child effects.
+continuous lens simulation or UIKit container morphing. UIKit container views retain their child effects.
 CI compiles a real SDK client and verifies its glass imports against the library and iOS 17.0 exports.
 It compares light and dark cover pixels over opposite backdrops and checks the menu interior and corners.
 The toolbar samples are macOS renders. Check blur, touch handling inside scroll views, rotation, light/dark
@@ -246,7 +246,7 @@ appearance and both accessibility options on a device before relying on visual p
 
 ## Tested
 
-The current `ios26.37` build has been built and checked as a package by CI but has not yet been tested on a device.
+The historical `ios26.37` build has been built and checked as a package by CI but has not yet been tested on a device.
 Only iOS 17.0 is supported; the report below is for an earlier 17.0 build.
 
 | System | Device | |

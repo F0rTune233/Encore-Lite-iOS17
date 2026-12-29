@@ -5,37 +5,48 @@
 #include <stdatomic.h>
 #include <unistd.h>
 
-// GlassSurface17.swift owns the shared control / panel / cover policy.
-extern int32_t encoreGlassBacking17(double width, double height);
+extern void encoreGlassAccessories17(UIVisualEffectView *host, BOOL enabled);
 extern void encoreMarkTabShelf17(UIView *shelf);
 extern void encoreReapplyCornerConfiguration17(UIView *view);
 extern void encoreRefreshBarBadge17(UIBarButtonItem *item);
 extern void encoreSetVisualEffectRaw17(id host, id effect);
-enum { EncoreGlassControl = 0, EncoreGlassCover = 2 };
 
-extern void encoreWriterLayout17(NSObject *object);
-
-static void encoreWriterLayoutClass17(NSString *name, Class base, SEL selector) {
-    Class cls = NSClassFromString(name);
-    if (!cls || cls == base || ![cls isSubclassOfClass:base]) return;
-    Method method = class_getInstanceMethod(cls, selector);
-    if (!method) return;
-    void (*original)(id, SEL) = (void *)method_getImplementation(method);
-    IMP replacement = imp_implementationWithBlock(^(NSObject *object) {
-        original(object, selector);
-        encoreWriterLayout17(object);
-    });
-    // An inherited method must stay intact on the UIKit superclass.
-    class_replaceMethod(cls, selector, replacement, method_getTypeEncoding(method));
+// A toolbar search placement getter must yield a stable, actionable item.
+// A weak owner keeps the item's UIAction from retaining the navigation item.
+UIBarButtonItem *encoreSearchPlacement17(UINavigationItem *owner) {
+    static char key;
+    UIBarButtonItem *item = objc_getAssociatedObject(owner, &key);
+    if (item) return item;
+    __weak UINavigationItem *weakOwner = owner;
+    UIAction *action = [UIAction actionWithHandler:^(__kindof UIAction *sender) {
+        UISearchController *controller = weakOwner.searchController;
+        if (!controller) return;
+        controller.active = YES;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (controller.isActive && controller.searchBar.window) {
+                [controller.searchBar.searchTextField becomeFirstResponder];
+            }
+        });
+    }];
+    item = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSearch
+                                                primaryAction:action menu:nil];
+    objc_setAssociatedObject(owner, &key, item, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return item;
 }
 
-__attribute__((constructor))
-static void encoreInstallWriter17(void) {
-    if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.drakeet.writer"]) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        encoreWriterLayoutClass17(@"writer.ToolbarFormatIconView", UIView.class, @selector(layoutSubviews));
-        encoreWriterLayoutClass17(@"writer.WriterViewController", UIViewController.class, @selector(viewDidLayoutSubviews));
-    });
+void encoreSetBarImage17(UIBarButtonItem *item, UIImage *image, id transition) {
+    UIView *view = item.customView;
+    if (!view && [item respondsToSelector:sel_registerName("view")]) {
+        id v = ((id(*)(id, SEL))objc_msgSend)(item, sel_registerName("view"));
+        if ([v isKindOfClass:UIView.class]) view = v;
+    }
+    if (view.window && transition && !UIAccessibilityIsReduceMotionEnabled() && item.image != image) {
+        CATransition *fade = [CATransition animation];
+        fade.type = kCATransitionFade;
+        fade.duration = 0.18;
+        [view.layer addAnimation:fade forKey:@"encore.symbol"];
+    }
+    item.image = image;
 }
 
 static char encoreDynamicCornerKey;
@@ -105,6 +116,7 @@ static char encoreGlassRimKey;
 @property (nonatomic, strong) CAGradientLayer *reflection;
 @property (nonatomic, strong) CAShapeLayer *bridges;
 @property (nonatomic) BOOL retriedCorner;
+@property (nonatomic) BOOL accessoriesPending;
 @property (nonatomic, strong) UIGestureRecognizer *observer;
 @end
 
@@ -156,19 +168,19 @@ static char encoreGlassRimKey;
 }
 @end
 
-static void encoreGlassRects(UIView *view, UIView *root, int depth, NSMutableArray<NSValue *> *rects) {
-    if (!view || depth > 5 || rects.count >= 24) return;
-    for (UIView *sub in view.subviews) {
-        if (sub.hidden || sub.alpha <= 0.01 || [sub isKindOfClass:EncoreGlassRim17.class]) continue;
+static void encoreGlassRects(UIView *container, UIView *root, NSMutableArray<NSValue *> *rects) {
+    NSMutableArray<UIView *> *pending = [container.subviews mutableCopy];
+    while (pending.count) {
+        UIView *sub = pending.lastObject;
+        [pending removeLastObject];
+        if (sub.hidden || sub.alpha <= 0 || [sub isKindOfClass:EncoreGlassRim17.class]) continue;
         if ([sub isKindOfClass:UIVisualEffectView.class] && objc_getAssociatedObject(sub, &encoreGlassRimKey)) {
             CGRect rect = [sub convertRect:sub.bounds toView:root];
-            if (!CGRectIsEmpty(rect) && CGRectIntersectsRect(rect, root.bounds)) {
+            if (!CGRectIsEmpty(rect) && CGRectIntersectsRect(rect, root.bounds))
                 [rects addObject:[NSValue valueWithCGRect:rect]];
-                if (rects.count >= 24) return;
-            }
-            continue;
+        } else if (![sub isKindOfClass:UIScrollView.class]) {
+            [pending addObjectsFromArray:sub.subviews];
         }
-        encoreGlassRects(sub, root, depth + 1, rects);
     }
 }
 
@@ -177,22 +189,37 @@ static void encoreGlassRects(UIView *view, UIView *root, int depth, NSMutableArr
 static UIBezierPath *encoreGlassBridges(NSArray<NSValue *> *rects, CGFloat spacing) {
     UIBezierPath *path = [UIBezierPath bezierPath];
     if (!(spacing > 0) || !isfinite(spacing)) return path;
+    rects = [rects sortedArrayUsingComparator:^NSComparisonResult(NSValue *v, NSValue *w) {
+        CGFloat x = CGRectGetMinX(v.CGRectValue), y = CGRectGetMinX(w.CGRectValue);
+        return x < y ? NSOrderedAscending : x > y ? NSOrderedDescending : NSOrderedSame;
+    }];
+    CGAffineTransform transpose = CGAffineTransformMake(0, 1, 1, 0, 0, 0);
     for (NSUInteger i = 0; i < rects.count; ++i) {
         for (NSUInteger j = i + 1; j < rects.count; ++j) {
             CGRect a = rects[i].CGRectValue, b = rects[j].CGRectValue;
+            if (CGRectGetMinX(b) - CGRectGetMaxX(a) >= spacing) break;
+            if (CGRectIntersectsRect(a, b)) continue;
+            BOOL vertical = CGRectGetMaxY(a) <= CGRectGetMinY(b) || CGRectGetMaxY(b) <= CGRectGetMinY(a);
+            if (vertical) {
+                a = CGRectApplyAffineTransform(a, transpose);
+                b = CGRectApplyAffineTransform(b, transpose);
+            }
             if (CGRectGetMidX(a) > CGRectGetMidX(b)) { CGRect t = a; a = b; b = t; }
             CGFloat gap = CGRectGetMinX(b) - CGRectGetMaxX(a);
-            CGFloat h = MIN(a.size.height, b.size.height);
-            if (gap < 0 || gap >= spacing || gap > h || h > 80 || h < 14 ||
-                fabs(CGRectGetMidY(a)-CGRectGetMidY(b)) > h * 0.18) continue;
-            CGFloat r = h * 0.37 * sqrt(1.0 - gap / spacing);
-            CGFloat y = (CGRectGetMidY(a)+CGRectGetMidY(b)) / 2;
+            CGFloat top = MAX(CGRectGetMinY(a), CGRectGetMinY(b));
+            CGFloat bottom = MIN(CGRectGetMaxY(a), CGRectGetMaxY(b));
+            if (gap < 0 || gap >= spacing || bottom <= top) continue;
+            CGFloat r = MIN((bottom-top)*0.37, MIN(a.size.width,b.size.width)*0.5) * sqrt(1.0 - gap / spacing);
+            CGFloat y = (top+bottom) / 2;
             CGFloat l = CGRectGetMaxX(a)-r*0.55, u = CGRectGetMinX(b)+r*0.55;
-            [path moveToPoint:CGPointMake(l, y-r)];
-            [path addQuadCurveToPoint:CGPointMake(u,y-r) controlPoint:CGPointMake((l+u)/2,y)];
-            [path addLineToPoint:CGPointMake(u,y+r)];
-            [path addQuadCurveToPoint:CGPointMake(l,y+r) controlPoint:CGPointMake((l+u)/2,y)];
-            [path closePath];
+            UIBezierPath *bridge = [UIBezierPath bezierPath];
+            [bridge moveToPoint:CGPointMake(l, y-r)];
+            [bridge addQuadCurveToPoint:CGPointMake(u,y-r) controlPoint:CGPointMake((l+u)/2,y)];
+            [bridge addLineToPoint:CGPointMake(u,y+r)];
+            [bridge addQuadCurveToPoint:CGPointMake(l,y+r) controlPoint:CGPointMake((l+u)/2,y)];
+            [bridge closePath];
+            if (vertical) [bridge applyTransform:transpose];
+            [path appendPath:bridge];
         }
     }
     return path;
@@ -289,20 +316,40 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     [out writeToFile:docOut atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
+- (void)scheduleAccessories {
+    if (self.accessoriesPending || !self.host) return;
+    self.accessoriesPending = YES;
+    __weak EncoreGlassRim17 *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        EncoreGlassRim17 *rim = weakSelf;
+        rim.accessoriesPending = NO;
+        UIVisualEffectView *host = rim.host;
+        if (host && objc_getAssociatedObject(host, &encoreGlassRimKey) == rim) {
+            encoreGlassAccessories17(host, host.window != nil);
+        }
+    });
+}
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    [self setNeedsLayout];
+    [self scheduleAccessories];
+}
 - (void)layoutSubviews {
     [super layoutSubviews];
     UIVisualEffectView *host = self.host;
-    int32_t backing = encoreGlassBacking17(self.bounds.size.width, self.bounds.size.height);
-    CGRect region = host.window ? host.window.safeAreaLayoutGuide.layoutFrame : CGRectZero;
-    CGRect frame = [host convertRect:host.bounds toView:host.window];
-    BOOL coversPage = backing == EncoreGlassCover && !CGRectIsEmpty(region) &&
-        CGRectContainsRect(CGRectInset(frame, -2, -2), region);
+    UIWindow *window = host.window;
+    CGRect region = window.safeAreaLayoutGuide.layoutFrame;
+    if (CGRectIsEmpty(region)) region = window.bounds;
+    CGRect frame = window ? [host convertRect:host.bounds toView:window] : CGRectZero;
+    CGFloat pixel = window ? 1.0 / window.screen.scale : 0;
+    BOOL coversPage = !CGRectIsEmpty(region) && CGRectContainsRect(CGRectInset(frame,-pixel,-pixel),region);
+    [self scheduleAccessories];
     self.bridges.hidden = YES;
     if (self.isContainer && host && !coversPage) {
         // UIGlassContainerEffect is a transparent merge container whenever it
-        // hosts child glass views (even tall top/bottom navigation bars >= 72pt).
+        // hosts child glass views. A full page keeps its privacy backing.
         NSMutableArray<NSValue *> *children = [NSMutableArray array];
-        encoreGlassRects(host.contentView, self, 0, children);
+        encoreGlassRects(host.contentView, self, children);
         if (children.count) {
             if (!self.suppressedContainerBlur) {
                 self.suppressedContainerBlur = YES;
@@ -344,20 +391,9 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
     BOOL reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled();
     BOOL cover = coversPage;
-    if (backing == EncoreGlassCover) {
-        UIWindow *win = host.window;
-        if (!win || CGRectIsEmpty(self.bounds)) {
-            cover = YES;
-        } else {
-            CGSize ws = win.bounds.size;
-            CGSize hs = host.bounds.size;
-            BOOL fillsWindow = (hs.width >= ws.width - 2.0 && hs.height >= ws.height - 2.0);
-            BOOL hasExplicitCorner = (!self.appliedDefaultCorner && host.layer.cornerRadius > 0.5);
-            cover = coversPage || (fillsWindow && !hasExplicitCorner);
-        }
-    }
-    BOOL panel = (backing != EncoreGlassControl) && !cover;
-    BOOL solid = cover || reduceTransparency;
+    // A material-only container is a panel even when it has just one row.
+    BOOL panel = self.isContainer && !cover;
+    BOOL solid = cover || panel || reduceTransparency || !window;
     UIColor *ink = (dark || self.prominentGlass) ? UIColor.whiteColor : UIColor.blackColor;
     UIColor *base = [UIColor colorWithWhite:dark ? (panel ? 0.14 : 0.16) : 0.96 alpha:1];
     UIColor *tint = [self.wash resolvedColorWithTraitCollection:self.traitCollection];
@@ -395,7 +431,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
         }
     } else if (!cover && (radius <= 0 || self.appliedDefaultCorner) && host && host.layer.mask == nil && !CGRectIsEmpty(self.bounds)) {
         CGFloat half = MIN(self.bounds.size.width, self.bounds.size.height) * 0.5;
-        radius = (backing == EncoreGlassControl) ? half : MIN(24.0, half);
+        radius = panel ? MIN(24.0, half) : half;
         masked = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
         curve = kCACornerCurveContinuous;
         self.appliedDefaultCorner = YES;
@@ -479,6 +515,7 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
                 host.layer.cornerRadius = 0;
                 host.clipsToBounds = NO;
             }
+            encoreGlassAccessories17(host, NO);
             [rim removeFromSuperview];
             objc_setAssociatedObject(host, &encoreGlassRimKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
@@ -591,7 +628,7 @@ void encoreDecorateSheet17(id controllerObj) {
     CGFloat preferredRadius = 0;
     if (isSheet) {
         CGFloat r = ((UISheetPresentationController *)pres).preferredCornerRadius;
-        if (r > 0 && r < 200) preferredRadius = r;
+        if (isfinite(r) && r > 0) preferredRadius = r;
     }
     BOOL fullScreen = !isPopover && preferredRadius <= 0 &&
                       (presented.frame.size.width >= container.bounds.size.width - 2.0 &&
@@ -620,7 +657,55 @@ void encoreDecorateSheet17(id controllerObj) {
 
 // ---- UIKit UIScrollView edge effects (top/bottom/left/rightEdgeEffect) --------------------------
 
+static char edgeContainers[4], managedFooter;
+extern void encoreRefreshFooter17(UIScrollView *scroll);
+BOOL encoreManagesFooter17(UIScrollView *scroll) {
+    return objc_getAssociatedObject(scroll, &managedFooter) != nil;
+}
+
+void encoreRegisterScrollEdge17(UIScrollView *scroll, NSInteger edge, UIView *container, BOOL add, BOOL hidden, NSInteger styleKind) {
+    if (![scroll isKindOfClass:UIScrollView.class] || edge < 0 || edge > 3) return;
+    NSHashTable *containers = objc_getAssociatedObject(scroll, &edgeContainers[edge]);
+    if (!containers && add) {
+        containers = [NSHashTable weakObjectsHashTable];
+        objc_setAssociatedObject(scroll, &edgeContainers[edge], containers, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (add) [containers addObject:container];
+    else [containers removeObject:container];
+    extern void encoreUpdateScrollEdge17(id, NSInteger, BOOL, NSInteger);
+    encoreUpdateScrollEdge17(scroll, edge, hidden, styleKind);
+}
+
+static CGFloat encoreEdgeDepth17(UIScrollView *scroll, NSInteger edge, CGFloat depth) {
+    NSHashTable *containers = objc_getAssociatedObject(scroll, &edgeContainers[edge]);
+    CGRect viewport = scroll.bounds;
+    for (UIView *container in containers.allObjects) {
+        if (!container.window || container.window != scroll.window || container.hidden || container.alpha <= 0) continue;
+        NSMutableArray<UIView *> *stack = [container.subviews mutableCopy];
+        while (stack.count) {
+            UIView *v = stack.lastObject;
+            [stack removeLastObject];
+            if (v.hidden || v.alpha <= 0 || v == scroll || [v isKindOfClass:UIScrollView.class]) continue;
+            if (![v isKindOfClass:UIControl.class] && ![v isKindOfClass:UILabel.class] &&
+                ![v isKindOfClass:UIImageView.class] && ![v isKindOfClass:UIVisualEffectView.class]) {
+                [stack addObjectsFromArray:v.subviews];
+                continue;
+            }
+            CGRect r = CGRectIntersection(viewport, [v convertRect:v.bounds toView:scroll]);
+            if (CGRectIsEmpty(r)) continue;
+            CGFloat distances[] = {CGRectGetMaxY(r)-CGRectGetMinY(viewport), CGRectGetMaxY(viewport)-CGRectGetMinY(r),
+                                  CGRectGetMaxX(r)-CGRectGetMinX(viewport), CGRectGetMaxX(viewport)-CGRectGetMinX(r)};
+            depth = MAX(depth, distances[edge] + (edge < 2 ? r.size.height : r.size.width) * 0.5);
+        }
+    }
+    return MIN(depth, edge < 2 ? viewport.size.height : viewport.size.width);
+}
+
 @interface EncoreScrollEdgeBar17 : UIView
+@property (nonatomic) CGFloat baseDepth;
+@property (nonatomic, strong) NSLayoutConstraint *thickness;
+@property (nonatomic, strong) UIVisualEffectView *material;
+@property (nonatomic, strong) CAGradientLayer *fade;
 @property (nonatomic) NSInteger edge;       // 0=top, 1=bottom, 2=left, 3=right
 @property (nonatomic) NSInteger styleKind;  // 1=hard, 2=soft
 @property (nonatomic, strong) CALayer *hairline;
@@ -635,6 +720,12 @@ void encoreDecorateSheet17(id controllerObj) {
         self.accessibilityElementsHidden = YES;
         self.translatesAutoresizingMaskIntoConstraints = NO;
         self.layer.zPosition = 900;
+        _material = [[UIVisualEffectView alloc] initWithEffect:encoreGlassBlur(YES)];
+        _material.userInteractionEnabled = NO;
+        _fade = [CAGradientLayer layer];
+        _fade.colors = @[(id)UIColor.blackColor.CGColor, (id)UIColor.clearColor.CGColor];
+        _material.layer.mask = _fade;
+        [self addSubview:_material];
         _hairline = [CALayer layer];
         [self.layer addSublayer:_hairline];
     }
@@ -642,6 +733,10 @@ void encoreDecorateSheet17(id controllerObj) {
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
+    if ([self.superview isKindOfClass:UIScrollView.class] && self.thickness) {
+        CGFloat depth = encoreEdgeDepth17((UIScrollView *)self.superview, self.edge, self.baseDepth);
+        if (fabs(self.thickness.constant-depth) > 0.5) self.thickness.constant = depth;
+    }
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
     BOOL reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled();
@@ -655,6 +750,11 @@ void encoreDecorateSheet17(id controllerObj) {
     else if (self.edge == 2) { grad.startPoint = CGPointMake(0, 0.5); grad.endPoint = CGPointMake(1, 0.5); }
     else { grad.startPoint = CGPointMake(1, 0.5); grad.endPoint = CGPointMake(0, 0.5); }
 
+    self.material.hidden = self.styleKind != 2 || reduceTransparency;
+    self.material.frame = self.bounds;
+    self.fade.frame = self.material.bounds;
+    self.fade.startPoint = grad.startPoint;
+    self.fade.endPoint = grad.endPoint;
     if (self.styleKind == 2) {
         CGFloat topAlpha = reduceTransparency ? 0.88 : (dark ? 0.72 : 0.80);
         grad.colors = @[(id)[base colorWithAlphaComponent:topAlpha].CGColor,
@@ -686,6 +786,12 @@ void encoreDecorateSheet17(id controllerObj) {
 void encoreUpdateScrollEdge17(id scrollObj, NSInteger edge, BOOL hidden, NSInteger styleKind) {
     if (![scrollObj isKindOfClass:UIScrollView.class] || edge < 0 || edge > 3) return;
     UIScrollView *scroll = (UIScrollView *)scrollObj;
+    NSHashTable *containers = objc_getAssociatedObject(scroll, &edgeContainers[edge]);
+    if (styleKind == 0 && containers.allObjects.count) styleKind = 2;
+    if (edge == 1) {
+        objc_setAssociatedObject(scroll, &managedFooter, (hidden || styleKind) ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        encoreRefreshFooter17(scroll);
+    }
     static char edgeKeys[4];
     EncoreScrollEdgeBar17 *bar = objc_getAssociatedObject(scroll, &edgeKeys[edge]);
     if (hidden || (styleKind != 1 && styleKind != 2)) {
@@ -700,11 +806,11 @@ void encoreUpdateScrollEdge17(id scrollObj, NSInteger edge, BOOL hidden, NSInteg
         objc_setAssociatedObject(scroll, &edgeKeys[edge], bar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     bar.styleKind = styleKind;
+    BOOL vertical = (edge == 0 || edge == 1);
+    CGFloat thickness = (styleKind == 2) ? (vertical ? 24 : 16) : 5;
     if (bar.superview != scroll) {
         [scroll addSubview:bar];
         UILayoutGuide *frame = scroll.frameLayoutGuide;
-        BOOL vertical = (edge == 0 || edge == 1);
-        CGFloat thickness = (styleKind == 2) ? (vertical ? 24 : 16) : 5;
         NSMutableArray<NSLayoutConstraint *> *c = [NSMutableArray array];
         if (edge == 0) {
             [c addObject:[bar.topAnchor constraintEqualToAnchor:frame.topAnchor]];
@@ -727,8 +833,11 @@ void encoreUpdateScrollEdge17(id scrollObj, NSInteger edge, BOOL hidden, NSInteg
             [c addObject:[bar.trailingAnchor constraintEqualToAnchor:frame.trailingAnchor]];
             [c addObject:[bar.widthAnchor constraintEqualToConstant:thickness]];
         }
+        bar.thickness = c.lastObject;
         [NSLayoutConstraint activateConstraints:c];
     }
+    bar.baseDepth = thickness;
+    bar.thickness.constant = encoreEdgeDepth17(scroll, edge, thickness);
     [bar setNeedsLayout];
 }
 

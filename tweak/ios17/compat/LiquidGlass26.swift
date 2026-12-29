@@ -201,12 +201,8 @@ private struct EncoreGlassGroup: Identifiable {
                     .offsetBy(dx: local.minX, dy: local.minY)
                 path = path.isEmpty ? element : path.union(element)
                 for other in previous {
-                    let pair = local.union(other)
-                    let row = abs(local.midY - other.midY) < 4 && abs(local.height - other.height) < 4
-                    let column = abs(local.midX - other.midX) < 4 && abs(local.width - other.width) < 4
-                    if (row && pair.width - local.width - other.width <= spacing) ||
-                        (column && pair.height - local.height - other.height <= spacing) {
-                        path = path.union(Capsule().path(in: pair))
+                    if let bridge = EncoreGlassJoin.bridge(local, other, spacing: spacing) {
+                        path = path.union(bridge)
                     }
                 }
                 previous.append(local)
@@ -247,12 +243,7 @@ public struct GlassEffectContainer<Content: View>: View {
                 if !hasChildren {
                     EncoreGlassBase(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), container: true)
                 } else {
-                    GeometryReader { area in
-                        if EncoreGlassBacking.resolve(area.size) == .cover {
-                            EncoreGlassBase(shape: Rectangle(), container: true)
-                        }
-                    }
-                    .allowsHitTesting(false)
+                    EncoreGlassBase(shape: Rectangle())
                 }
             }
             .transformPreference(EncoreGlassMembers.self) { $0.removeAll() }

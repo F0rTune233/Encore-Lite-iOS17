@@ -2,6 +2,7 @@
 Declarations, Swift ABI symbols, and runtime behavior are different measurements.
 """
 from collections import Counter
+from bisect import bisect_left
 import csv
 import json
 from pathlib import Path
@@ -26,21 +27,24 @@ def scan(sdk, out):
         for path in root.rglob('*'):
             sw = path.suffix == '.swiftinterface'
             if not (sw or path.suffix == '.h') or not path.is_file(): continue
-            if sw and path.name != 'arm64-apple-ios.swiftinterface': continue
+            if sw and ('.private.' in path.name or '.package.' in path.name): continue
+            if sw and path.name.startswith('arm64e-') and path.with_name(path.name.replace('arm64e-', 'arm64-', 1)).exists(): continue
             if 'PrivateHeaders' in path.parts: continue
             mod = next((x.split('.')[0] for x in path.parts if x.endswith(('.framework','.swiftmodule'))), 'C')
             text = path.read_text(errors='replace')
             counts['swiftFiles' if sw else 'headers'] += 1
+            if '26' not in text: continue
+            breaks = [m.start() for m in re.finditer('\n',text)]
             if sw:
                 for m in swift26.finditer(text):
                     block = text[m.end():m.end()+950]
                     decl = name_re.search(block)
                     if decl:
                         token = decl[0].strip()
-                        rows.add((mod, 'swift', m[1], token, path.name, text.count('\n', 0, m.start())+1))
+                        rows.add((mod, 'swift', m[1], token, path.name, bisect_left(breaks,m.start())+1))
             else:
                 for m in objc26.finditer(text):
-                    line = text.count('\n', 0, m.start())+1
+                    line = bisect_left(breaks,m.start())+1
                     start = max(text.rfind(';',0,m.start()), text.rfind('}',0,m.start()),m.start()-750)
                     body = text[start+1:m.start()]
                     method = re.search(r'[-+]\s*\([^)]*\)\s*(\w+)(.*)$',body,re.S)
@@ -65,18 +69,21 @@ def graphs(sdk, out, native, shim):
     rows = set()
     status = {}
     with tempfile.TemporaryDirectory() as d:
-        for mod in 'SwiftUI SwiftUICore UIKit Symbols TipKit PhotosUI SwiftData Charts WidgetKit'.split():
+        help_text = subprocess.run(['xcrun','swift-symbolgraph-extract','-help'], capture_output=True, text=True)
+        for mod in 'TipKit PhotosUI Symbols SwiftUICore SwiftUI UIKit SwiftData Charts WidgetKit'.split():
             directory = Path(d)/mod
             directory.mkdir()
             command = ['xcrun','swift-symbolgraph-extract','-module-name',mod,'-sdk',str(sdk),
                        '-target','arm64-apple-ios26.0','-output-dir',str(directory),
                        '-minimum-access-level','public','-skip-inherited-docs']
+            if '-skip-synthesized-members' in help_text.stdout + help_text.stderr:
+                command.append('-skip-synthesized-members')
             try:
-                p = subprocess.run(command, capture_output=True, text=True, timeout=65)
+                p = subprocess.run(command, capture_output=True, text=True, timeout=240)
                 if p.returncode:
                     status[mod] = p.stderr[-300:]
                     continue
-                status[mod] = 'ok'
+                status[mod] = 'ok' if any(directory.glob('*.symbols.json')) else 'missing symbol graph'
                 for file in directory.glob('*.symbols.json'):
                     for sym in json.loads(file.read_bytes()).get('symbols',[]):
                         v = next((a.get('introduced',{}) for a in sym.get('availability',[])
@@ -92,7 +99,9 @@ def graphs(sdk, out, native, shim):
                             result = 'system' if choices & native else 'compat' if choices & shim else 'review'
                         rows.add((mod,v.get('minor',0),name,result,ident))
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-                status[mod] = str(error)[:300]
+                status[mod] = type(error).__name__ + ' ' + str(error)[-180:]
+            finally:
+                print('Symbol graph',mod,status.get(mod),flush=True)
     table(out,'frameworks.tsv',['module','minor','api','nameEvidence','usr'],sorted(rows))
     print('Public API inventory',len(rows),status)
     return dict(modules=status, publicRows=len(rows))
@@ -108,6 +117,10 @@ if __name__=='__main__':
     totals = dict(sdk=sdk.name, tbdSymbols=len(all_sdk), native=len(native), exports=len(shim),
                   sdkOutside17=len(all_sdk-native), sdkSuppliedByShim=len((all_sdk-native)&shim))
     del all_sdk
+    omissions = [(log.parent.name, line) for log in (ref/'compat').glob('*/log')
+                 for line in log.read_text(errors='replace').splitlines() if line.strip()]
+    table(out,'omissions.tsv',['module','droppedDeclaration'],sorted(omissions))
+    totals['overlayLogLines'] = len(omissions)
     totals.update(scan(sdk, out))
     totals.update(graphs(sdk, out, native, shim))
     (out/'summary.json').write_text(json.dumps(totals,ensure_ascii=False,indent=2))
