@@ -1530,8 +1530,9 @@ static void report() {
     NSDictionary *failures = [NSDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")];
     NSMutableArray *out = [NSMutableArray array];
     for (auto &a : installedApps()) @autoreleasepool {
-        const bool runs = ENCORE_SYSTEM >= 17 && a.fits && !a.decrypted;       // shown, or it would seem to be missing
-        if ((!a.needsNewer && !a.decrypted && !runs) || access(a.path.fileSystemRepresentation, F_OK)) continue;
+        // Apps that run as the App Store delivered them (including those whose Info.plist asks for a newer iOS but whose
+        // program does not) need no patch; keep them out of the list.
+        if ((!a.needsNewer && !a.decrypted) || access(a.path.fileSystemRepresentation, F_OK)) continue;
         NSDictionary *record = recordOf(a.identifier), *failure = failures[a.identifier];
         const bool ours = record && describes(record, a);
         const Condition c = conditionOf(a); NSString *state = @"unreadable";
@@ -1540,8 +1541,7 @@ static void report() {
         const bool busy = [[NSDictionary dictionaryWithContentsOfFile:statePath(@"working.plist")][@"id"] isEqual:a.identifier]
             && [failure[@"reason"] isEqual:kStopped];              // counted before it started: no failure yet
         const bool failed = !busy && (old || c == Store) && [failure[@"build"] isEqual:old && adapterNow() ? updateOf(a, adapterNow()) : buildOf(a)];
-        if (runs) state = @"runs";
-        else if (c == Patched) state = old ? @"outdated" : ours ? @"patched" : @"elsewhere";
+        if (c == Patched) state = old ? @"outdated" : ours ? @"patched" : @"elsewhere";
         else if (c == Foreign) state = @"changed";
 #ifndef ENCORE_IOS26
         else if (a.major >= 26 && !a.decrypted) state = @"unsupported";
@@ -2086,7 +2086,10 @@ static void noteVersions() {
         NSMutableDictionary *now = [@{@"version": shown, @"build": a.version, @"minimum": a.minimum} mutableCopy];
         if (store) now[@"store"] = [NSString stringWithFormat:@"%@", store];
         NSMutableDictionary *entry = known ? [known mutableCopy] : [NSMutableDictionary dictionary];
-        if (before && !same && ELVersionNumber(a.minimum) > ELHostVersion()) {
+        if (before && !a.needsNewer && !a.decrypted) {
+            // It runs without a patch now, so its older versions are not Encore's Previous Versions either.
+            [entry removeObjectForKey:@"before"];
+        } else if (before && !same && ELVersionNumber(a.minimum) > ELHostVersion()) {
             NSMutableDictionary *gone = [before mutableCopy]; gone[@"until"] = NSDate.date;
             NSArray *list = [@[gone] arrayByAddingObjectsFromArray:entry[@"before"] ?: @[]];        // the latest first
             entry[@"before"] = list.count > 20 ? [list subarrayWithRange:NSMakeRange(0, 20)] : list;

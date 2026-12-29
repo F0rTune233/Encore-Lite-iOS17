@@ -11,7 +11,7 @@
 "error.setting" = "Could not change this";
 "starting" = "Starting…";
 "store.compatibility" = "App Store compatibility";
-"store.enabled" = "Update lists are fetched as iOS 18.7. Each app download is reported as iOS 17.0, 18.7 or 27.2.1 according to the app's minimum iOS (27.2.1 only when a FairPlay credential is saved, managed by the gear at the top right), so compatible updates do not get the iOS 27 package variant and iOS 26 apps still download. Updates are patched automatically. Turn this off to let the App Store see the real iOS 17.0.";
+"store.enabled" = "Update lists are fetched as iOS 18.7. Each app download is reported as iOS 17.0, 18.7 or 27.2.1 according to the app's minimum iOS (27.2.1 only when a credential is saved, managed by the gear at the top right), so compatible updates do not get the iOS 27 package variant and iOS 26 apps still download. Updates are patched automatically. Turn this off to let the App Store see the real iOS 17.0.";
 "store.disabled" = "The App Store sees iOS %@. Apps that need a newer one cannot be downloaded or updated. The update list changes the next time you open the App Store.";
 "updates" = "Update patches automatically";
 "updates.on" = "When a new version of Encore Lite patches differently, it updates all patched apps by itself, one after the other.";
@@ -124,14 +124,14 @@
 "files.delete.warning17" = "This cannot be undone. The app keeps working, but it can no longer be restored or get a newer patch: not here, and not when Encore Lite is removed. To get it back you would have to download it again.";
 "files.stored" = "Stored Files";
 "hook" = "Get Newer iOS Apps";
-"hook.on" = "On: update lists are fetched as iOS 18.7. Each single app download is reported by the app's minimum iOS: iOS 17.0 for apps that work here, 18.7 for iOS 18 apps, and 27.2.1 for iOS 26 apps when a FairPlay credential is saved (manage credentials with the gear at the top right). Updates are patched automatically. Turn this off to let the App Store see the real iOS 17.0.";
-"hook.off" = "Off: the App Store works as usual and only offers apps for your iOS. The gear still manages FairPlay credentials for patching apps you already have. Apps you already patched keep working.";
+"hook.on" = "On: update lists are fetched as iOS 18.7. Each single app download is reported by the app's minimum iOS: iOS 17.0 for apps that work here, 18.7 for iOS 18 apps, and 27.2.1 for iOS 26 apps when a credential is saved (manage credentials with the gear at the top right). Updates are patched automatically. Turn this off to let the App Store see the real iOS 17.0.";
+"hook.off" = "Off: the App Store works as usual and only offers apps for your iOS. The gear still manages credentials for patching apps you already have. Apps you already patched keep working.";
 "hook.reports" = "The App Store is being told iOS %@.";
-"apps.hint17" = "Apps are patched automatically after an App Store update. Tap an app to patch it now or to undo the patch.";
+"apps.hint17" = "Apps are patched automatically after an App Store update. Only apps that need a patch (or are patched) are listed; tap one to patch now or undo the patch.";
 "apps17to18" = "iOS 17.1–18 Apps";
 "apps26" = "iOS 26+ Apps";
 "newer.row" = "Apps You Can Update";
-"newer.hint" = "Apps whose latest version needs a newer iOS than the update-list baseline (iOS 18.7). Tap one to start it here; iOS 26 downloads need a saved FairPlay credential.";
+"newer.hint" = "Apps whose latest version needs a newer iOS than the update-list baseline (iOS 18.7). Tap one to start it here; iOS 26 downloads need a saved credential.";
 "newer.header" = "Latest version needs a newer iOS";
 "newer.footer" = "Tap an app to start its update now. Normal updates are fetched as iOS 18.7 and install automatically; this list handles the versions that need a newer iOS. Pull down to look again.";
 "newer.loading" = "Checking…";
@@ -142,7 +142,7 @@
 "newer.ask" = "Update %@?";
 "newer.open" = "Open App Store";
 "newer.needs" = "%@ → %@, needs iOS %@";
-"newer.warning" = "You have version %@.\nThe new version is %@ and needs iOS %@.\n\n1. Tap Update in the App Store.\n2. Wait a moment: Encore Lite decrypts the new version with the matching FairPlay credential and patches it automatically. If it still shows as unpatched, come back here and tap Patch. It may not open before that.\n\nNot every app works after patching. The version you have now is noted under Previous Versions.";
+"newer.warning" = "You have version %@.\nThe new version is %@ and needs iOS %@.\n\n1. Tap Update in the App Store.\n2. Wait a moment: Encore Lite decrypts the new version with the matching saved credential and patches it automatically. If it still shows as unpatched, come back here and tap Patch. It may not open before that.\n\nNot every app works after patching. The version you have now is noted under Previous Versions.";
 "versions" = "Previous Versions";
 "versions.id" = "%@ (version ID %@)";
 "versions.row" = "%@ → %@, %@";
@@ -152,10 +152,10 @@
 "versions.none" = "No app was updated yet";
 "versions.footer" = "The version each app had before it was updated, by you or automatically. The version ID is the App Store’s own number for that exact version.";
 
-"cred.title" = "FairPlay Credentials";
+"cred.title" = "Credentials";
 "cred.section" = "Saved Credentials (%lu)";
 "cred.empty" = "No credentials yet";
-"cred.empty.detail" = "Tap Add Credential below to import a 16-byte FairPlay credential.";
+"cred.empty.detail" = "Tap Add Credential below to import a 16-byte credential.";
 "cred.defaultName" = "Credential %lu";
 "cred.created" = "Added %@";
 "cred.fingerprint" = "ID %@";
@@ -179,4 +179,4 @@
 "cred.delete" = "Delete";
 "cred.delete.title" = "Delete Credential?";
 "cred.delete.message" = "“%@” will be removed from this phone. Without any credential, the App Store is told iOS 18.7 and iOS 26 apps are not offered or decrypted automatically.";
-"cred.footer" = "Credentials are stored only on this phone, in /private/var/tmp/encore-fairplay/credentials.plist, and are never written to logs or exports. When patching, Encore Lite first tries the credential matching an installed app’s Apple ID in its App Store metadata, then the others, and decrypts automatically. While App Store compatibility is on and at least one credential is saved, the App Store is told iOS 27.2.1 so it offers iOS 26 apps; without a credential it is told iOS 18.7.";
+"cred.footer" = "Credentials are stored only on this phone and are never written to logs or exports. When patching, Encore Lite first tries the credential matching an installed app’s Apple ID in its App Store metadata, then the others, and decrypts automatically. With App Store compatibility on and at least one credential saved, iOS 26 apps can be downloaded and patched automatically.";
