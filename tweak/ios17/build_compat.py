@@ -327,6 +327,14 @@ REQUIRED_UI.update({
     '_$sSo6UIViewC5UIKitE12LayoutRegionVMa',
     '_$sSo6UIViewC5UIKitE12LayoutRegionV3bar6onEdge6extentAESo06UIRectG0V_12CoreGraphics7CGFloatVtFZ',
 })
+REQUIRED_UI.update({
+    '_$sSo20AVMutableCompositionC12AVFoundationE15insertTimeRange_2of2at9isolationySo06CMTimeF0a_So7AVAssetCSo0J0aScA_pSgYitYaKF',
+    '_$sSo20AVMutableCompositionC12AVFoundationE15insertTimeRange_2of2at9isolationySo06CMTimeF0a_So7AVAssetCSo0J0aScA_pSgYitYaKFTu',
+    '_$s8PhotosUI30PHPickerViewControllerDelegatePAAE29pickerDidPerformPrimaryActionyySo0cdE0CF',
+    '_$s8PhotosUI30PHPickerViewControllerDelegatePAAE31pickerDidPerformSecondaryActionyySo0cdE0CF',
+    '_$s8PhotosUI30PHPickerViewControllerDelegateP29pickerDidPerformPrimaryActionyySo0cdE0CFTq',
+    '_$s8PhotosUI30PHPickerViewControllerDelegateP31pickerDidPerformSecondaryActionyySo0cdE0CFTq',
+})
 IOS26_EXTRA_WANTED = [
     *sorted(REQUIRED_UI),
     '_$ss28SingleValueEncodingContainerPss07UnkeyedcD0RzrlE6encodeyys6Int128VKF',
@@ -383,6 +391,7 @@ if IOS26:
         ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
         ('EncoreBarBadge26', ['../tweak/ios17/compat/BarBadge26.swift'], 'UIKit', []),
         ('EncoreTabTrait26', ['../tweak/ios17/compat/TabTrait26.swift'], 'UIKit', []),
+        ('EncorePickerActions17', ['../tweak/ios17/compat/PickerActions17.swift'], 'PhotosUI', []),
         ('EncoreGlassAccessories', ['../tweak/ios17/compat/GlassGeometry17.swift',
                                 '../tweak/ios17/compat/PropertyUpdates17.swift',
                                 '../tweak/ios17/compat/GlassAccessories17.swift'], None, []),
@@ -590,7 +599,7 @@ def main():
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
+        if name in ('EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',

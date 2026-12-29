@@ -17,8 +17,8 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.53_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 53. GitHub Actions artifacts are separate from tagged releases.
+The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.54_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 54. GitHub Actions artifacts are separate from tagged releases.
 
 The latest tagged release is [v0.5.7-ios17.0-ios26.49](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.49).
 
@@ -32,7 +32,15 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
-### iOS 26 interface review in ios26.53
+### iOS 26 interface review in ios26.54
+
+In .54 the host for a panel border follows the visible rounded surface through detent changes.
+Navigation items can share a material or opt out. Their original tap targets stay in place.
+For the newer PhotosUI callbacks, the two default implementations forward compatible delegate
+selectors. The two requirement descriptors have explicit absolute-null markers, as required when
+the older protocol lacks these slots. The system picker still owns selection and cancellation.
+Media loading uses 17.0 key loading with per-key error handling. CI rejects unknown weak imports
+and rejects a weak default witness if its absent protocol requirement is missing from the pair.
 
 The SDK inventory artifact separates availability annotations from public symbol graphs. Name matches
 do not verify drawing, hit testing, callbacks or runtime availability. Inspect module errors in summary.json.

@@ -487,10 +487,19 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
         if (!host.clipsToBounds) host.clipsToBounds = YES;
     }
     wash.masksToBounds = YES;
-    wash.cornerRadius = self.outline.cornerRadius = radius;
+    wash.cornerRadius = self.outline.cornerRadius = MAX(0, radius-pixel);
     wash.maskedCorners = self.outline.maskedCorners = masked;
     wash.cornerCurve = self.outline.cornerCurve = curve;
-    self.edge.frame = self.outline.frame = self.highlight.frame = self.bounds;
+    // Keep the tint behind the content. The luminous stroke must stay
+    // above opaque labels, gradients and any button background image.
+    if (host && self.edge.superlayer != host.contentView.layer) {
+        [self.edge removeFromSuperlayer];
+        self.edge.zPosition = 1;
+        [host.contentView.layer addSublayer:self.edge];
+    }
+    self.edge.frame = self.frame;
+    self.outline.frame = self.edge.bounds;
+    self.highlight.frame = self.bounds;
     self.outline.borderWidth = high ? 1.5 : 0.85;
     self.reflection.frame = self.bounds;
     self.reflection.hidden = cover || reduceTransparency;
@@ -548,6 +557,7 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
                 host.clipsToBounds = NO;
             }
             encoreGlassAccessories17(host, NO);
+            [rim.edge removeFromSuperlayer];
             [rim removeFromSuperview];
             objc_setAssociatedObject(host, &encoreGlassRimKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
@@ -617,13 +627,8 @@ static char encoreSheetRimKey;
     BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
     CGFloat radius = self.sheetCornerRadius;
     if (radius <= 0) radius = host.layer.cornerRadius;
-    if (radius <= 0) {
-        for (UIView *sub in host.subviews) {
-            if (sub != self && sub.layer.cornerRadius > 0) { radius = sub.layer.cornerRadius; break; }
-        }
-    }
     if (radius <= 0) radius = self.isPopover ? 14.0 : 20.0;
-    CACornerMask masked = host.layer.maskedCorners;
+    CACornerMask masked = host.layer.cornerRadius > 0 ? host.layer.maskedCorners : 0;
     if (!masked) {
         masked = self.isPopover
             ? (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner)
@@ -631,15 +636,25 @@ static char encoreSheetRimKey;
     }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    self.edge.frame = self.outline.frame = self.bounds;
-    self.outline.cornerRadius = radius;
+    CGFloat pixel = 1.0 / MAX(1.0,self.traitCollection.displayScale);
+    self.edge.frame = CGRectInset(self.bounds,pixel,pixel);
+    self.outline.frame = self.edge.bounds;
+    self.outline.cornerRadius = MAX(0, radius-pixel);
     self.outline.maskedCorners = masked;
     self.outline.cornerCurve = kCACornerCurveContinuous;
     self.outline.borderWidth = high ? 1.5 : 1.25;
     id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.50 : 0.65].CGColor;
     id caustic = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.34 : 0.36].CGColor;
     id shade = (id)[(dark ? UIColor.whiteColor : UIColor.blackColor) colorWithAlphaComponent:high ? 0.60 : (dark ? 0.22 : 0.14)].CGColor;
-    self.edge.colors = @[glint, shade, caustic, shade];
+    self.edge.colors = @[glint, caustic, shade, caustic, glint];
+    self.edge.locations = @[@0, @0.24, @0.55, @0.83, @1];
+    self.edge.shadowOpacity = 0;
+    self.layer.cornerRadius = radius;
+    self.layer.maskedCorners = masked;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+    self.layer.borderColor = [(dark ? UIColor.whiteColor : UIColor.blackColor)
+        colorWithAlphaComponent:high ? 0.42 : (dark ? 0.21 : 0.15)].CGColor;
+    self.layer.borderWidth = pixel;
     [CATransaction commit];
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
@@ -648,47 +663,190 @@ static char encoreSheetRimKey;
 }
 @end
 
+// The presentation's animated view can span the window while the visible
+// surface lives further down the hierarchy. Find the actual clipped host.
 void encoreDecorateSheet17(id controllerObj) {
     if (![controllerObj isKindOfClass:UIPresentationController.class]) return;
-    BOOL isSheet = [controllerObj isKindOfClass:UISheetPresentationController.class];
-    BOOL isPopover = [controllerObj isKindOfClass:UIPopoverPresentationController.class];
-    if (!isSheet && !isPopover) return;
-    UIPresentationController *pres = (UIPresentationController *)controllerObj;
-    UIView *presented = pres.presentedView;
+    UIPresentationController *pres = controllerObj;
+    UIViewController *owner = pres.presentedViewController;
+    BOOL popover = [pres isKindOfClass:UIPopoverPresentationController.class];
+    BOOL sheet = [pres isKindOfClass:UISheetPresentationController.class];
+    UIModalPresentationStyle style = pres.presentationStyle;
+    if (!sheet && !popover && style != UIModalPresentationPageSheet &&
+        style != UIModalPresentationFormSheet && style != UIModalPresentationPopover &&
+        style != UIModalPresentationCustom) return;
     UIView *container = pres.containerView;
-    if (!presented || !container || CGRectIsEmpty(presented.bounds)) return;
-    CGFloat preferredRadius = 0;
-    if (isSheet) {
-        CGFloat r = ((UISheetPresentationController *)pres).preferredCornerRadius;
-        if (isfinite(r) && r > 0) preferredRadius = r;
+    UIView *content = owner.viewIfLoaded;
+    UIView *presented = pres.presentedView;
+    UIView *host = content ?: presented;
+    if (!host || !container || ![host isDescendantOfView:container] || CGRectIsEmpty(host.bounds)) return;
+    CGFloat preferred = sheet ? [(UISheetPresentationController *)pres preferredCornerRadius] : 0;
+    if (!isfinite(preferred) || preferred <= 0) preferred = 0;
+    for (UIView *v = host; v && v != container; v = v.superview) {
+        if (v.layer.cornerRadius > 0 && (v.clipsToBounds || v == presented)) {
+            host = v;
+            break;
+        }
     }
-    BOOL fullScreen = !isPopover && preferredRadius <= 0 &&
-                      (presented.frame.size.width >= container.bounds.size.width - 2.0 &&
-                       presented.frame.size.height >= container.bounds.size.height - 2.0 &&
-                       presented.layer.cornerRadius <= 0.5);
-    EncoreSheetRim17 *rim = objc_getAssociatedObject(presented, &encoreSheetRimKey);
-    if (fullScreen) {
-        if (rim) rim.hidden = YES;
-        encoreMaybeDumpGlassTree17(presented);
+    CGRect rect = [host convertRect:host.bounds toView:container];
+    BOOL rounded = host.layer.cornerRadius > 0;
+    EncoreSheetRim17 *rim = objc_getAssociatedObject(pres, &encoreSheetRimKey);
+    if (!sheet && !popover && style == UIModalPresentationCustom && !rounded &&
+        CGRectContainsRect(rect, container.bounds)) {
+        rim.hidden = YES;
         return;
     }
     if (!rim) {
-        rim = [[EncoreSheetRim17 alloc] initWithFrame:presented.bounds];
-        objc_setAssociatedObject(presented, &encoreSheetRimKey, rim, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        rim = [[EncoreSheetRim17 alloc] initWithFrame:host.bounds];
+        objc_setAssociatedObject(pres, &encoreSheetRimKey, rim, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    rim.isPopover = isPopover;
-    rim.sheetCornerRadius = preferredRadius;
+    rim.isPopover = popover || style == UIModalPresentationPopover;
+    rim.sheetCornerRadius = rounded ? host.layer.cornerRadius : preferred;
     rim.hidden = NO;
-    if (rim.superview != presented) {
-        rim.frame = presented.bounds;
-        [presented addSubview:rim];
+    if (rim.superview != host) {
+        [rim removeFromSuperview];
+        [host addSubview:rim];
     }
+    if (!CGRectEqualToRect(rim.frame, host.bounds)) rim.frame = host.bounds;
     [rim setNeedsLayout];
-    encoreMaybeDumpGlassTree17(presented);
+    encoreMaybeDumpGlassTree17(host);
 }
 
-// ---- UIKit UIScrollView edge effects (top/bottom/left/rightEdgeEffect) --------------------------
+// UIKit's private subclasses may implement their own presentation callbacks.
+// Reapply from the presented controller when it appears and after detent changes.
+static void encoreRefreshPresented17(UIViewController *vc) {
+    if (!vc.viewIfLoaded.window) return;
+    UIViewController *root = vc;
+    while (root.parentViewController) root = root.parentViewController;
+    if (root.presentingViewController && !root.isBeingDismissed) {
+        encoreDecorateSheet17(root.presentationController);
+    }
+}
 
+static char barPlatesKey, barBusyKey;
+static UIView *encoreBarView17(UIBarButtonItem *item) {
+    if (item.customView) return item.customView;
+    SEL sel = sel_registerName("view");
+    if (![item respondsToSelector:sel]) return nil;
+    id result = ((id (*)(id, SEL))objc_msgSend)(item, sel);
+    return [result isKindOfClass:UIView.class] ? result : nil;
+}
+
+void encoreInvalidateBar17(UIBarButtonItem *item) {
+    for (UIView *v = encoreBarView17(item); v; v = v.superview) {
+        if ([v isKindOfClass:UINavigationBar.class] || [v isKindOfClass:UIToolbar.class]) {
+            [v setNeedsLayout];
+            break;
+        }
+    }
+}
+
+static BOOL encoreBarHasGlass17(UIView *root) {
+    if (objc_getAssociatedObject(root, &encoreGlassRimKey)) return YES;
+    for (UIView *v in root.subviews) {
+        if (!v.hidden && v.alpha > 0 && encoreBarHasGlass17(v)) return YES;
+    }
+    return NO;
+}
+
+static void encoreBarGroups17(UIView *bar, NSArray<UIBarButtonItem *> *items,
+                              NSMutableArray<NSValue *> *frames) {
+    BOOL merge = NO;
+    for (UIBarButtonItem *item in items) {
+        UIView *v = encoreBarView17(item);
+        NSNumber *hide = objc_getAssociatedObject(item, sel_registerName("hidesSharedBackground"));
+        NSNumber *share = objc_getAssociatedObject(item, sel_registerName("sharesBackground"));
+        if (!v || hide.boolValue || ![v isDescendantOfView:bar] || v.hidden || v.alpha <= 0 ||
+            CGRectIsEmpty(v.bounds) || encoreBarHasGlass17(v)) {
+            merge = NO;
+            continue;
+        }
+        CGRect r = [v convertRect:v.bounds toView:bar];
+        if (!CGRectIntersectsRect(r, bar.bounds)) { merge = NO; continue; }
+        CGFloat h = MIN(bar.bounds.size.height, MAX(r.size.height, v.intrinsicContentSize.height));
+        CGFloat w = MAX(h, r.size.width);
+        r = CGRectMake(CGRectGetMidX(r)-w/2, CGRectGetMidY(r)-h/2, w, h);
+        BOOL shared = !share || share.boolValue;
+        if (merge && shared) {
+            CGRect prev = frames.lastObject.CGRectValue;
+            CGFloat gap = MAX(CGRectGetMinX(prev),CGRectGetMinX(r))-MIN(CGRectGetMaxX(prev),CGRectGetMaxX(r));
+            if (gap <= MIN(prev.size.height,h)*0.5 &&
+                CGRectGetMaxY(prev) > CGRectGetMinY(r) && CGRectGetMaxY(r) > CGRectGetMinY(prev)) {
+                r = CGRectUnion(prev,r);
+                [frames removeLastObject];
+            }
+        }
+        [frames addObject:[NSValue valueWithCGRect:r]];
+        merge = shared;
+    }
+}
+
+static void encoreLayoutBar17(UIView *bar) {
+    if (!bar.window || objc_getAssociatedObject(bar, &barBusyKey)) return;
+    objc_setAssociatedObject(bar, &barBusyKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSMutableArray<NSValue *> *frames = [NSMutableArray array];
+    if ([bar isKindOfClass:UINavigationBar.class]) {
+        UINavigationItem *item = ((UINavigationBar *)bar).topItem;
+        encoreBarGroups17(bar, item.leftBarButtonItems, frames);
+        encoreBarGroups17(bar, item.rightBarButtonItems, frames);
+    } else {
+        encoreBarGroups17(bar, ((UIToolbar *)bar).items, frames);
+    }
+    NSMutableArray<UIVisualEffectView *> *plates = objc_getAssociatedObject(bar, &barPlatesKey);
+    if (!plates && frames.count) {
+        plates = [NSMutableArray array];
+        objc_setAssociatedObject(bar, &barPlatesKey, plates, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    while (plates.count > frames.count) {
+        [plates.lastObject removeFromSuperview];
+        [plates removeLastObject];
+    }
+    for (NSUInteger i = 0; i < frames.count; ++i) {
+        if (i == plates.count) {
+            UIVisualEffectView *plate = [[UIVisualEffectView alloc] initWithEffect:encoreGlassBlur(NO)];
+            plate.userInteractionEnabled = NO;
+            plate.accessibilityElementsHidden = YES;
+            [plates addObject:plate];
+            encoreUpdateGlassRim(plate, YES, nil, NO, NO, NO, 0, NO);
+        }
+        UIVisualEffectView *plate = plates[i];
+        CGRect frame = frames[i].CGRectValue;
+        if (!CGRectEqualToRect(plate.frame, frame)) plate.frame = frame;
+        if (plate.superview != bar) {
+            // Keep the material above the bar's own backdrop, below the controls.
+            [bar insertSubview:plate atIndex:MIN((NSUInteger)1,bar.subviews.count)];
+        }
+    }
+    objc_setAssociatedObject(bar, &barBusyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+__attribute__((constructor))
+static void encoreInstallPanelLayouts17(void) {
+    for (Class cls in @[UINavigationBar.class, UIToolbar.class]) {
+        SEL layout = @selector(layoutSubviews);
+        Method m = class_getInstanceMethod(cls, layout);
+        void (*base)(id, SEL) = (void (*)(id,SEL))method_getImplementation(m);
+        class_replaceMethod(cls, layout, imp_implementationWithBlock(^(UIView *bar) {
+            base(bar, layout);
+            encoreLayoutBar17(bar);
+        }), method_getTypeEncoding(m));
+    }
+    Class cls = UIViewController.class;
+    SEL layout = @selector(viewDidLayoutSubviews);
+    Method m = class_getInstanceMethod(cls, layout);
+    void (*base)(id, SEL) = (void (*)(id,SEL))method_getImplementation(m);
+    class_replaceMethod(cls, layout, imp_implementationWithBlock(^(UIViewController *vc) {
+        base(vc, layout);
+        encoreRefreshPresented17(vc);
+    }), method_getTypeEncoding(m));
+    SEL appear = @selector(viewDidAppear:);
+    Method a = class_getInstanceMethod(cls, appear);
+    void (*original)(id, SEL, BOOL) = (void (*)(id,SEL,BOOL))method_getImplementation(a);
+    class_replaceMethod(cls, appear, imp_implementationWithBlock(^(UIViewController *vc, BOOL animated) {
+        original(vc, appear, animated);
+        encoreRefreshPresented17(vc);
+    }), method_getTypeEncoding(a));
+}
 static char edgeContainers[4], managedFooter;
 extern void encoreRefreshFooter17(UIScrollView *scroll);
 BOOL encoreManagesFooter17(UIScrollView *scroll) {

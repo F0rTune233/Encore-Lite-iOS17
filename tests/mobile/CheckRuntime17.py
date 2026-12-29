@@ -1,8 +1,9 @@
 """Check the arm64 runtime or the entire RootHide package against iOS 17.0.
 
 Pass a dylib or .deb and either reference.py's have.txt or CI's ios17.0.idx.
-An import absent from the baseline must be weak. Weak imports still need
-runtime guards on any path that calls them.
+Reject missing imports of either strength. The only permitted weak references
+outside the target are reviewed Swift protocol entries absent from iOS 17.
+A default witness may remain weak only with its absent requirement.
 """
 import hashlib
 import io
@@ -23,7 +24,38 @@ def reference(path):
     return set(path.read_bytes().splitlines()).__contains__
 
 
-def verify(image, contains, *, executable=False, reexport=False):
+# On 17.0 Swift skips resilient witness entries for absent requirements.
+# A non-null stand-in for a descriptor outside the protocol is invalid.
+# Constrain the exact protocol/version pairs instead of accepting a suffix.
+WITNESS_REQUIREMENTS = {
+    '_$s10AppIntents0A6IntentP14supportedModesAA0cE0VvgZTq',
+    '_$s6Charts12ChartContentP05_makebC07content6inputsAA01_bC7OutputsV7SwiftUI11_GraphValueVyxG_AA01_bC6InputsVtFZTq',
+    '_$s6Charts12ChartContentP06_chartC5Count6inputsSiSgAA01_bC6InputsV_tFZTq',
+    '_$s6Charts12ChartContentP08_collectbC07content6inputsAA01_bC14CollectOutputsVx_AA01_bcG6InputsVtFZTq',
+    '_$s7SwiftUI20ScrollTargetBehaviorP10properties7contextAA0cdE10PropertiesVAA0cdeH7ContextV_tFTq',
+}
+METADATA_ONLY = {
+    '_$s6Charts8AxisMarkP08_collectbC0yAA01_bC14CollectOutputsVx_AA01_bcE6InputsVtFZTq',
+    '_$s7SwiftUI20ScrollTargetBehaviorP18_updateEnvironment_7contextyAA0G6ValuesVz_AA01_cdeG7ContextVtFTq',
+    '_$ss17FixedWidthIntegerP2amoiyxx_xtFZTq',
+    # AssociatedWitness17.c looks up AppContext from the concrete conformance.
+    '_$s10AppContext0A7Intents19CameraCaptureIntentPTl',
+}
+
+
+def check_optional(optional, runtime):
+    reviewed = set()
+    if runtime:
+        reviewed.update(WITNESS_REQUIREMENTS | METADATA_ONLY)
+        for descriptor in WITNESS_REQUIREMENTS & optional:
+            reviewed.add(descriptor[:-2].replace('P', 'PAAE', 1))
+    unexpected = optional - reviewed
+    if unexpected:
+        raise ValueError('Unresolved weak imports require a fallback or ABI review: ' +
+                         ', '.join(sorted(unexpected)))
+
+
+def verify(image, contains, *, executable=False, reexport=False, runtime=False):
     if not contains(b'_OBJC_CLASS_$_UIView') or contains(b'_OBJC_CLASS_$_UIGlassEffect'):
         raise ValueError('Expected an iOS 17.0 platform index')
     magic, cpu, _, kind, commands = struct.unpack_from('<5I', image)
@@ -56,6 +88,7 @@ def verify(image, contains, *, executable=False, reexport=False):
         print('Weak import outside iOS 17.0:', name)
     if (not checked and not reexport) or required:
         raise ValueError('Unresolved required imports: ' + ', '.join(sorted(required)))
+    check_optional(optional, runtime)
     return checked, optional
 
 
@@ -114,7 +147,8 @@ def verify_package(path, contains):
             elif name in expected or data[:4].hex() in ('cffaedfe', 'cafebabe', 'cafebabf'):
                 for image in slices(data):
                     print('Checking', name)
-                    verify(image, contains, executable=not name.endswith('.dylib'), reexport=name in overlays)
+                    verify(image, contains, executable=not name.endswith('.dylib'), reexport=name in overlays,
+                           runtime=name == 'usr/lib/encore-lite/17.0/EncoreApps16.dylib')
             expected.discard(name)
     if expected:
         raise ValueError('Missing package members: ' + ', '.join(sorted(expected)))
@@ -126,4 +160,4 @@ if __name__ == '__main__':
     if path.suffix == '.deb':
         verify_package(path, contains)
     else:
-        verify(path.read_bytes(), contains)
+        verify(path.read_bytes(), contains, runtime=path.name in {"EncoreApps16.dylib", "EncoreApps17.dylib"})

@@ -82,6 +82,13 @@ jobs:
             -emit-object "$src/SearchToolbar26.swift" -o "$RUNNER_TEMP/search-toolbar.o"
           nm -gjU "$RUNNER_TEMP/search-toolbar.o" > "$RUNNER_TEMP/search-symbols"
           grep -F 'searchToolbarBehavioryQrAA06SearcheF0VFQOMQ' "$RUNNER_TEMP/search-symbols"
+          xcrun --sdk iphoneos swiftc -target arm64-apple-ios17.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -parse-as-library -enable-library-evolution -O -wmo -module-name EncorePickerActions17 \
+            -Xfrontend -module-abi-name -Xfrontend PhotosUI -Xfrontend -disable-availability-checking \
+            -emit-object "$src/PickerActions17.swift" -o "$RUNNER_TEMP/picker.o"
+          nm -gjU "$RUNNER_TEMP/picker.o" > "$RUNNER_TEMP/picker-symbols"
+          grep -F 'pickerDidPerformPrimaryActionyySo0cdE0CF' "$RUNNER_TEMP/picker-symbols"
+          grep -F 'pickerDidPerformSecondaryActionyySo0cdE0CF' "$RUNNER_TEMP/picker-symbols"
           xcrun clang -fobjc-arc -fblocks -Wall -Werror -c tests/mobile/PropertyUpdates17.m -o "$RUNNER_TEMP/properties.o"
           xcrun swiftc -parse-as-library "$src/PropertyUpdates17.swift" tests/mobile/CheckProperties17.swift \
             "$RUNNER_TEMP/properties.o" -o "$RUNNER_TEMP/check-properties"

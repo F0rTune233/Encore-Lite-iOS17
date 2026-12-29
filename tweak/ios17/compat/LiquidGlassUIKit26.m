@@ -255,6 +255,7 @@ void encoreSetVisualEffectRaw17(id host, id effect) {
     if (orig) orig(host, sel_registerName("setEffect:"), effect);
 }
 
+extern void encoreInvalidateBar17(id item);
 static void installBoolProp(Class cls, const char *getterName, const char *setterName, BOOL defaultValue) {
     if (!cls) return;
     SEL g = sel_registerName(getterName), s = sel_registerName(setterName);
@@ -264,6 +265,7 @@ static void installBoolProp(Class cls, const char *getterName, const char *sette
     }), "B@:");
     class_replaceMethod(cls, s, imp_implementationWithBlock(^(id self, BOOL v) {
         objc_setAssociatedObject(self, g, @(v), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        encoreInvalidateBar17(self);
     }), "v@:B");
 }
 
