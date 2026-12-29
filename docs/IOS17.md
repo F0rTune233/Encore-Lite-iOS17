@@ -97,6 +97,9 @@ which were not backported may still be missing.
   with another value. This needs a device test; if the dialog remains, the next step is the runtime diagnostic in
   `local/audit/gemini-onboarding-deep.md`.
 
+Released as [ios26.28](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.28)
+(CI [`52415448646`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52415448646) passed; not yet tested on a device).
+
 ## Changes since 0.4.15-ios17.0-ios26.26
 
 - **FairPlay credentials are now a list.** A gear in the top-right of the home tab opens the credential manager.
