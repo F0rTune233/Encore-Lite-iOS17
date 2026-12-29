@@ -911,7 +911,8 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
     // apps, so their updates are listed too. Whether an update needs a newer iOS is still measured against this phone's
     // real iOS: those updates now install normally and are adapted automatically, and this list is their shortcut.
     const BOOL offers26 = reportsNewer() && ELFairPlayHasCredentials();
-    NSString *system = UIDevice.currentDevice.systemVersion;
+    // The App Store's update list is fetched as iOS 18.7, so only apps that need more than that are left for this list.
+    NSString *system = reportsNewer() ? @"18.7" : UIDevice.currentDevice.systemVersion;
     for (NSString *code in byCountry) for (NSUInteger i = 0; i < byCountry[code].count; i += 50) {
         NSArray *some = [byCountry[code] subarrayWithRange:NSMakeRange(i, MIN(50, byCountry[code].count - i))];
         NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/lookup?entity=software&country=%@&id=%@", code, [some componentsJoinedByString:@","]]];
