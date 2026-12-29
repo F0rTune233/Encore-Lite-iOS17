@@ -332,6 +332,148 @@ extension EnvironmentValues {
     public var labelIconToTitleSpacing: CGFloat? { encoreIconSpacing }
 }
 
+@_silgen_name("encoreSetTabBarMinimize17")
+private func encoreSetTabBarMinimize17(_ view: UnsafeRawPointer, _ behavior: Int)
+
+private final class EncoreSliderThumbView: UIView {
+    var hiddenThumb = false
+    private static let emptyThumb: UIImage = {
+        UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }
+    }()
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { DispatchQueue.main.async { [weak self] in self?.apply() } }
+    }
+
+    func apply() {
+        guard window != nil else { return }
+        let region = convert(bounds, to: nil)
+        var root: UIView? = superview
+        for _ in 0..<4 {
+            guard let host = root else { break }
+            var found = false
+            var queue = host.subviews
+            while !queue.isEmpty {
+                let child = queue.removeFirst()
+                if let slider = child as? UISlider {
+                    let frame = slider.convert(slider.bounds, to: nil)
+                    if region.isEmpty || region.intersects(frame) {
+                        slider.setThumbImage(hiddenThumb ? Self.emptyThumb : nil, for: .normal)
+                        found = true
+                    }
+                } else {
+                    queue.append(contentsOf: child.subviews)
+                }
+            }
+            if found { return }
+            root = host.superview
+        }
+    }
+}
+
+private struct EncoreSliderThumbProbe: UIViewRepresentable {
+    let hiddenThumb: Bool
+    func makeUIView(context: Context) -> EncoreSliderThumbView {
+        let view = EncoreSliderThumbView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+    func updateUIView(_ view: EncoreSliderThumbView, context: Context) {
+        view.hiddenThumb = hiddenThumb
+        DispatchQueue.main.async { view.apply() }
+    }
+}
+
+private final class EncoreListIndexView: UIView {
+    var hiddenIndex = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { DispatchQueue.main.async { [weak self] in self?.apply() } }
+    }
+
+    func apply() {
+        guard window != nil else { return }
+        let region = convert(bounds, to: nil)
+        var root: UIView? = superview
+        for _ in 0..<5 {
+            guard let host = root else { break }
+            var found = false
+            var queue = host.subviews
+            while !queue.isEmpty {
+                let child = queue.removeFirst()
+                if let table = child as? UITableView {
+                    let frame = table.convert(table.bounds, to: nil)
+                    if region.isEmpty || region.intersects(frame) {
+                        let target = hiddenIndex ? Int.max : 0
+                        if table.sectionIndexMinimumDisplayRowCount != target {
+                            table.sectionIndexMinimumDisplayRowCount = target
+                            table.reloadSectionIndexTitles()
+                        }
+                        found = true
+                    }
+                } else if let collection = child as? UICollectionView {
+                    let frame = collection.convert(collection.bounds, to: nil)
+                    if region.isEmpty || region.intersects(frame) {
+                        for sub in collection.subviews {
+                            let cls = NSStringFromClass(type(of: sub))
+                            if cls.contains("IndexBar") || cls.contains("TableViewIndex") {
+                                sub.isHidden = hiddenIndex
+                                found = true
+                            }
+                        }
+                    }
+                }
+                queue.append(contentsOf: child.subviews)
+            }
+            if found { return }
+            root = host.superview
+        }
+    }
+}
+
+private struct EncoreListIndexProbe: UIViewRepresentable {
+    let hiddenIndex: Bool
+    func makeUIView(context: Context) -> EncoreListIndexView {
+        let view = EncoreListIndexView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+    func updateUIView(_ view: EncoreListIndexView, context: Context) {
+        view.hiddenIndex = hiddenIndex
+        DispatchQueue.main.async { view.apply() }
+    }
+}
+
+private final class EncoreTabMinimizeView: UIView {
+    var behaviorKind: Int = 0
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            encoreSetTabBarMinimize17(Unmanaged.passUnretained(self).toOpaque(), behaviorKind)
+        }
+    }
+}
+
+private struct EncoreTabMinimizeProbe: UIViewRepresentable {
+    let behaviorKind: Int
+    func makeUIView(context: Context) -> EncoreTabMinimizeView {
+        let view = EncoreTabMinimizeView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+    func updateUIView(_ view: EncoreTabMinimizeView, context: Context) {
+        view.behaviorKind = behaviorKind
+        if view.window != nil {
+            encoreSetTabBarMinimize17(Unmanaged.passUnretained(view).toOpaque(), behaviorKind)
+        }
+    }
+}
+
 extension View {
     nonisolated public func buttonSizing(_ sizing: ButtonSizing) -> some View {
         environment(\.encoreButtonSizing, sizing)
@@ -342,12 +484,16 @@ extension View {
     nonisolated public func labelIconToTitleSpacing(_ value: CGFloat) -> some View {
         environment(\.encoreIconSpacing, value)
     }
-    nonisolated public func listSectionIndexVisibility(_ visibility: Visibility) -> some View { self }
-    nonisolated public func sliderThumbVisibility(_ visibility: Visibility) -> some View { self }
+    nonisolated public func listSectionIndexVisibility(_ visibility: Visibility) -> some View {
+        background(EncoreListIndexProbe(hiddenIndex: visibility == .hidden).allowsHitTesting(false))
+    }
+    nonisolated public func sliderThumbVisibility(_ visibility: Visibility) -> some View {
+        background(EncoreSliderThumbProbe(hiddenThumb: visibility == .hidden).allowsHitTesting(false))
+    }
 }
 
 public struct TabBarMinimizeBehavior: Hashable, Sendable {
-    private var kind: UInt8
+    fileprivate var kind: UInt8
     private init(_ kind: UInt8) { self.kind = kind }
 
     public static var automatic: TabBarMinimizeBehavior { TabBarMinimizeBehavior(0) }
@@ -357,7 +503,7 @@ public struct TabBarMinimizeBehavior: Hashable, Sendable {
 }
 
 public struct ScrollEdgeEffectStyle: Hashable, Sendable {
-    private var kind: UInt8
+    fileprivate var kind: UInt8
     private init(_ kind: UInt8) { self.kind = kind }
 
     public static var automatic: ScrollEdgeEffectStyle { ScrollEdgeEffectStyle(0) }
@@ -383,7 +529,7 @@ extension View {
         environment(\.encoreGlassTransition, transition)
     }
     nonisolated public func tabBarMinimizeBehavior(_ behavior: TabBarMinimizeBehavior) -> some View {
-        self
+        background(EncoreTabMinimizeProbe(behaviorKind: Int(behavior.kind)).allowsHitTesting(false))
     }
     // Keep controls reachable on iOS 17 even without the collapsing tab bar.
     nonisolated public func tabViewBottomAccessory<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -399,10 +545,10 @@ extension View {
         }
     }
     nonisolated public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View {
-        self
+        modifier(EncoreScrollEdgeStyleModifier(kind: style?.kind ?? 0, edges: edges))
     }
     nonisolated public func scrollEdgeEffectHidden(_ hidden: Bool = true, for edges: Edge.Set = .all) -> some View {
-        self
+        modifier(EncoreScrollEdgeHideModifier(hidden: hidden, edges: edges))
     }
     nonisolated public func backgroundExtensionEffect() -> some View {
         self

@@ -99,6 +99,34 @@ private func nativePopover<V: View, T: Tip>(_ view: V, _ tip: T, edge: Edge,
     AnyView(view.popoverTip(tip, arrowEdge: edge, action: action))
 }
 
+private func watchTipDisplay(_ tip: some Tip, onChange: @escaping @MainActor (Bool) -> Void) async {
+    for await shown in tip.shouldDisplayUpdates {
+        await onChange(shown)
+    }
+}
+
+private struct EncoreTipPopoverModifier: ViewModifier {
+    let tip: (any Tip)?
+    let isPresented: Binding<Bool>?
+    let arrowEdge: Edge
+    let action: (Tips.Action) -> Void
+
+    func body(content: Content) -> some View {
+        let allowDisplay = isPresented?.wrappedValue ?? true
+        content.background {
+            if let tip, allowDisplay {
+                nativePopover(Color.clear.allowsHitTesting(false), tip, edge: arrowEdge, action: action)
+                    .task(id: tip.id) {
+                        guard let binding = isPresented else { return }
+                        await watchTipDisplay(tip) { shown in
+                            if !shown && binding.wrappedValue { binding.wrappedValue = false }
+                        }
+                    }
+            }
+        }
+    }
+}
+
 extension View {
     nonisolated public func popoverTip(
         _ tip: (any Tip)?,
@@ -107,12 +135,10 @@ extension View {
         arrowEdge: Edge? = nil,
         action: @escaping (Tips.Action) -> Void = { _ in }
     ) -> some View {
-        // Keep the underlying view's identity stable when a tip becomes nil.
-        // iOS 17 handles eligibility and dismissal, with a bounds anchor.
-        self.background {
-            if let tip {
-                nativePopover(Color.clear.allowsHitTesting(false), tip, edge: arrowEdge ?? .top, action: action)
-            }
-        }
+        // Keep the underlying view's identity stable when a tip becomes nil
+        // or isPresented toggles, and sync dismissal back to isPresented.
+        modifier(EncoreTipPopoverModifier(
+            tip: tip, isPresented: isPresented, arrowEdge: arrowEdge ?? .top, action: action
+        ))
     }
 }

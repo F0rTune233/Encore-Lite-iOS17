@@ -54,6 +54,29 @@ import AppKit
         print("Verified glass cover and menu backing, dark:", dark)
     }
 
+    @MainActor static func verifyScrollEdgeEffects(dark: Bool) throws {
+        @MainActor func render<V: View>(_ view: V) -> Data {
+            let renderer = ImageRenderer(content: view
+                .frame(width: 120, height: 80)
+                .environment(\.colorScheme, dark ? .dark : .light))
+            renderer.scale = 1
+            guard let image = renderer.cgImage else { fatalError("missing scroll edge render") }
+            return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!
+        }
+        let content = LinearGradient(colors: [.orange, .blue], startPoint: .top, endPoint: .bottom)
+        let plain = render(content)
+        let soft = render(content.modifier(EncoreScrollEdgeStyleModifier(kind: 2, edges: .top)))
+        let hard = render(content.modifier(EncoreScrollEdgeStyleModifier(kind: 1, edges: .top)))
+        let hidden = render(content
+            .modifier(EncoreScrollEdgeStyleModifier(kind: 2, edges: .top))
+            .modifier(EncoreScrollEdgeHideModifier(hidden: true, edges: .top)))
+        precondition(soft != plain, "soft scroll edge effect rendered identically to plain")
+        precondition(hard != plain, "hard scroll edge effect rendered identically to plain")
+        precondition(soft != hard, "soft and hard scroll edge effects rendered identically")
+        precondition(hidden == plain, "scrollEdgeEffectHidden(true) did not suppress edge effect")
+        print("Verified scroll edge effects (soft/hard/hidden), dark:", dark)
+    }
+
     @MainActor static func main() throws {
         typealias DB = EncoreDatabaseChecks
         precondition(DB.sqliteReason("SQLite error 2067: secret") == "约束冲突 (2067)")
@@ -99,6 +122,7 @@ import AppKit
         print("Isolated writes, SQLite, preferences and error handling passed")
         for dark in [false, true] {
             try verifyGlassBacking(dark: dark)
+            try verifyScrollEdgeEffects(dark: dark)
             let sample = HStack(spacing: 0) {
                 Image(systemName: "cloud").frame(width: 44, height: 34)
                     .background { EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil) }

@@ -51,8 +51,8 @@ struct EncoreGlassBase<S: Shape>: View {
     }
 }
 
-// The specular wash and opposing highlights keep the contour visible over
-// a uniform background. Only the decoration moves when pressed.
+// The specular wash, inner crescent, caustic bounce and dual rim keep the
+// contour legible over any backdrop. Only the decoration moves when pressed.
 struct EncoreGlassSurface<S: Shape>: View {
     let shape: S
     let clear: Bool
@@ -78,36 +78,185 @@ struct EncoreGlassSurface<S: Shape>: View {
         let base = Color(white: dark ? 0.16 : 0.96)
         let edge = dark ? Color.white : Color.black
         let material: Material = clear ? .ultraThin : .thin
-        let glint = Color.white.opacity(pressed ? 0.94 : (dark ? 0.58 : 0.82))
-        let shade = edge.opacity(high ? 0.70 : (dark ? 0.23 : 0.22))
+        let glint = Color.white.opacity(pressed ? 0.96 : (dark ? 0.64 : 0.88))
+        let caustic = Color.white.opacity(pressed ? 0.56 : (dark ? 0.28 : 0.48))
+        let shade = edge.opacity(high ? 0.72 : (dark ? 0.24 : 0.20))
         ZStack {
             if opaque {
                 shape.fill(base)
             } else {
                 shape.fill(material)
-                shape.fill(base.opacity(clear ? 0.035 : (high ? 0.42 : 0.16)))
+                shape.fill(base.opacity(clear ? 0.035 : (high ? 0.42 : 0.14)))
             }
             if prominent {
                 shape.fill(.tint.opacity(opaque ? 1 : 0.90))
             } else if let tint {
-                shape.fill(tint.opacity(clear ? 0.14 : 0.24))
+                shape.fill(tint.opacity(clear ? 0.15 : 0.25))
             }
+            // Overhead specular sheen tapering into a subtle bottom caustic bounce.
             shape.fill(LinearGradient(
-                colors: [.white.opacity(pressed ? 0.34 : (clear ? 0.10 : 0.18)),
-                         .white.opacity(pressed ? 0.12 : 0.015), .black.opacity(dark ? 0.09 : 0.045)],
-                startPoint: .topLeading, endPoint: .bottomTrailing))
+                stops: [
+                    .init(color: .white.opacity(pressed ? 0.42 : (clear ? 0.14 : 0.24)), location: 0.0),
+                    .init(color: .white.opacity(pressed ? 0.14 : (clear ? 0.02 : 0.05)), location: 0.36),
+                    .init(color: .black.opacity(dark ? 0.10 : 0.04), location: 0.74),
+                    .init(color: .white.opacity(pressed ? 0.22 : (dark ? 0.10 : 0.16)), location: 1.0),
+                ],
+                startPoint: .top, endPoint: .bottom))
             // Keep shadows off the material itself so it can sample the backdrop.
             shape.stroke(LinearGradient(
-                colors: [glint, shade, glint, shade],
+                colors: [glint, shade, caustic, shade],
                 startPoint: .topLeading, endPoint: .bottomTrailing),
                 lineWidth: high ? 3 : 2)
                 .clipShape(shape)
-                .shadow(color: .black.opacity(dark ? 0.32 : 0.18), radius: 2, y: 1)
+                .shadow(color: .black.opacity(dark ? 0.34 : 0.18), radius: 2.5, y: 1)
+            shape.stroke(
+                LinearGradient(
+                    colors: [.white.opacity(pressed ? 0.65 : (dark ? 0.26 : 0.55)), .clear, caustic.opacity(0.65)],
+                    startPoint: .top, endPoint: .bottom),
+                lineWidth: 1.5)
+                .clipShape(shape)
         }
         .scaleEffect(pressed && !reduceMotion ? 1.035 : 1)
-        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.74), value: pressed)
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.70), value: pressed)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+// Per-edge scroll edge effect state (0 = none/automatic, 1 = hard, 2 = soft).
+// Kept in GlassSurface17.swift so macOS CheckLocal17 can verify rendered pixels.
+struct EncoreScrollEdgeConfig: Equatable {
+    var top: UInt8 = 0
+    var bottom: UInt8 = 0
+    var leading: UInt8 = 0
+    var trailing: UInt8 = 0
+    var hidden: Edge.Set = []
+
+    func active(_ edge: Edge) -> UInt8 {
+        if hidden.contains(Edge.Set(edge)) { return 0 }
+        switch edge {
+        case .top: return top
+        case .bottom: return bottom
+        case .leading: return leading
+        case .trailing: return trailing
+        }
+    }
+
+    mutating func set(_ kind: UInt8, for edges: Edge.Set) {
+        if edges.contains(.top) { top = kind }
+        if edges.contains(.bottom) { bottom = kind }
+        if edges.contains(.leading) { leading = kind }
+        if edges.contains(.trailing) { trailing = kind }
+    }
+}
+
+enum EncoreScrollEdgeKey: EnvironmentKey {
+    static let defaultValue = EncoreScrollEdgeConfig()
+}
+
+extension EnvironmentValues {
+    var encoreScrollEdge: EncoreScrollEdgeConfig {
+        get { self[EncoreScrollEdgeKey.self] }
+        set { self[EncoreScrollEdgeKey.self] = newValue }
+    }
+}
+
+struct EncoreScrollEdgeOverlay: View {
+    let config: EncoreScrollEdgeConfig
+    @Environment(\.colorScheme) private var scheme
+
+    private func edgeBand(_ kind: UInt8, vertical: Bool, start: UnitPoint, end: UnitPoint) -> some View {
+        let dark = scheme == .dark
+        let base = Color(white: dark ? 0.08 : 0.98)
+        let hairline = (dark ? Color.white : Color.black).opacity(dark ? 0.22 : 0.14)
+        return Group {
+            if kind == 2 {
+                LinearGradient(
+                    stops: [
+                        .init(color: base.opacity(dark ? 0.78 : 0.84), location: 0.0),
+                        .init(color: base.opacity(dark ? 0.34 : 0.38), location: 0.45),
+                        .init(color: base.opacity(0.0), location: 1.0),
+                    ],
+                    startPoint: start, endPoint: end)
+                    .frame(width: vertical ? nil : 14, height: vertical ? 20 : nil)
+            } else if kind == 1 {
+                ZStack(alignment: start == .top ? .top : (start == .bottom ? .bottom : (start == .leading ? .leading : .trailing))) {
+                    LinearGradient(colors: [base.opacity(0.45), .clear], startPoint: start, endPoint: end)
+                        .frame(width: vertical ? nil : 4, height: vertical ? 4 : nil)
+                    Rectangle().fill(hairline)
+                        .frame(width: vertical ? nil : 0.5, height: vertical ? 0.5 : nil)
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        let topKind = config.active(.top)
+        let bottomKind = config.active(.bottom)
+        let leadingKind = config.active(.leading)
+        let trailingKind = config.active(.trailing)
+        ZStack {
+            if topKind != 0 {
+                VStack(spacing: 0) {
+                    edgeBand(topKind, vertical: true, start: .top, end: .bottom)
+                    Spacer(minLength: 0)
+                }
+            }
+            if bottomKind != 0 {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    edgeBand(bottomKind, vertical: true, start: .bottom, end: .top)
+                }
+            }
+            if leadingKind != 0 {
+                HStack(spacing: 0) {
+                    edgeBand(leadingKind, vertical: false, start: .leading, end: .trailing)
+                    Spacer(minLength: 0)
+                }
+            }
+            if trailingKind != 0 {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    edgeBand(trailingKind, vertical: false, start: .trailing, end: .leading)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct EncoreScrollEdgeStyleModifier: ViewModifier {
+    let kind: UInt8
+    let edges: Edge.Set
+    @Environment(\.encoreScrollEdge) private var current
+
+    func body(content: Content) -> some View {
+        var next = current
+        next.set(kind, for: edges)
+        let active = next.active(.top) != 0 || next.active(.bottom) != 0
+            || next.active(.leading) != 0 || next.active(.trailing) != 0
+        return content
+            .environment(\.encoreScrollEdge, next)
+            .overlay {
+                if active { EncoreScrollEdgeOverlay(config: next) }
+            }
+    }
+}
+
+struct EncoreScrollEdgeHideModifier: ViewModifier {
+    let hidden: Bool
+    let edges: Edge.Set
+    @Environment(\.encoreScrollEdge) private var current
+
+    func body(content: Content) -> some View {
+        var next = current
+        if hidden {
+            next.hidden.formUnion(edges)
+        } else {
+            next.hidden.subtract(edges)
+        }
+        return content.environment(\.encoreScrollEdge, next)
     }
 }
 

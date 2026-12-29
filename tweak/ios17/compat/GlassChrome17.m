@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 // GlassSurface17.swift owns the shared control / panel / cover policy.
 extern int32_t encoreGlassBacking17(double width, double height);
@@ -133,15 +134,19 @@ UIVisualEffect *encoreGlassBlur(BOOL clear) {
     wash.cornerCurve = self.outline.cornerCurve = corners.cornerCurve;
     self.edge.frame = self.outline.frame = self.highlight.frame = self.bounds;
     self.outline.borderWidth = high ? 1.5 : 1;
-    wash.startPoint = self.edge.startPoint = CGPointZero;
-    wash.endPoint = self.edge.endPoint = CGPointMake(1, 1);
-    wash.backgroundColor = [base colorWithAlphaComponent:solid ? 1 : (self.clearGlass ? 0.035 : (high ? 0.42 : 0.16))].CGColor;
-    wash.colors = cover ? nil : @[(id)[UIColor.whiteColor colorWithAlphaComponent:self.clearGlass ? 0.10 : 0.18].CGColor,
-                    (id)[tint ?: UIColor.whiteColor colorWithAlphaComponent:tint ? amount * CGColorGetAlpha(tint.CGColor) : 0.015].CGColor,
-                    (id)[UIColor.blackColor colorWithAlphaComponent:dark ? 0.09 : 0.045].CGColor];
-    id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.58 : 0.82].CGColor;
-    id shade = (id)[ink colorWithAlphaComponent:high ? 0.70 : 0.23].CGColor;
-    self.edge.colors = @[glint, shade, glint, shade];
+    wash.startPoint = CGPointMake(0.5, 0);
+    wash.endPoint = CGPointMake(0.5, 1);
+    self.edge.startPoint = CGPointZero;
+    self.edge.endPoint = CGPointMake(1, 1);
+    wash.backgroundColor = [base colorWithAlphaComponent:solid ? 1 : (self.clearGlass ? 0.035 : (high ? 0.42 : 0.14))].CGColor;
+    wash.colors = cover ? nil : @[(id)[UIColor.whiteColor colorWithAlphaComponent:self.clearGlass ? 0.14 : 0.24].CGColor,
+                    (id)[tint ?: UIColor.whiteColor colorWithAlphaComponent:tint ? amount * CGColorGetAlpha(tint.CGColor) : 0.04].CGColor,
+                    (id)[UIColor.blackColor colorWithAlphaComponent:dark ? 0.10 : 0.04].CGColor,
+                    (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.10 : 0.16].CGColor];
+    id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.64 : 0.88].CGColor;
+    id caustic = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.28 : 0.48].CGColor;
+    id shade = (id)[ink colorWithAlphaComponent:high ? 0.72 : 0.22].CGColor;
+    self.edge.colors = @[glint, shade, caustic, shade];
     self.edge.hidden = self.highlight.hidden = cover;
     [CATransaction commit];
 }
@@ -191,32 +196,93 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
 }
 
 static void *EncoreTabBarVisibilityContext = &EncoreTabBarVisibilityContext;
+static char encoreTabShelfKey;
 
-// Keep the tab bar in its native position. Reserve space in its children
-// only, without observing or replacing UITabBarController's layout methods.
-@interface EncoreTabShelf17 : UIView
+@interface EncoreTabShelf17 : UIView <UIGestureRecognizerDelegate>
 @property (nonatomic, weak) UITabBarController *tabs;
 @property (nonatomic, strong) UITabBar *observedBar;
 @property (nonatomic, strong) UIView *content;
+@property (nonatomic, strong) UIPanGestureRecognizer *scrollPan;
 @property (nonatomic) BOOL translates;
+@property (nonatomic) BOOL minimized;
 // CGPoint stores (original bottom, bottom we applied). If the app replaces
 // the value while visible, never subtract our old height from its new inset.
 @property (nonatomic, strong) NSMapTable<UIViewController *, NSValue *> *insets;
+- (void)refreshMinimizeBehavior;
 @end
+
+static NSInteger encoreTabMinimizeMode(UITabBarController *tabs) {
+    if (!tabs) return 0;
+    SEL sel = sel_registerName("tabBarMinimizeBehavior");
+    if (![tabs respondsToSelector:sel]) return 0;
+    return ((NSInteger (*)(id, SEL))objc_msgSend)(tabs, sel);
+}
 
 @implementation EncoreTabShelf17
 - (void)stopObservingBar {
+    if (self.scrollPan) {
+        [self.scrollPan.view removeGestureRecognizer:self.scrollPan];
+        self.scrollPan = nil;
+    }
     if (!self.observedBar) return;
     [self.observedBar removeObserver:self forKeyPath:@"hidden" context:EncoreTabBarVisibilityContext];
     [self.observedBar removeObserver:self forKeyPath:@"alpha" context:EncoreTabBarVisibilityContext];
     self.observedBar = nil;
 }
-- (void)startObservingBar:(UITabBar *)bar {
+- (void)startObservingBar:(UITabBar *)bar inRoot:(UIView *)root {
     [self stopObservingBar];
-    if (!bar) return;
-    self.observedBar = bar;
-    [bar addObserver:self forKeyPath:@"hidden" options:0 context:EncoreTabBarVisibilityContext];
-    [bar addObserver:self forKeyPath:@"alpha" options:0 context:EncoreTabBarVisibilityContext];
+    if (bar) {
+        self.observedBar = bar;
+        [bar addObserver:self forKeyPath:@"hidden" options:0 context:EncoreTabBarVisibilityContext];
+        [bar addObserver:self forKeyPath:@"alpha" options:0 context:EncoreTabBarVisibilityContext];
+    }
+    if (root) {
+        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleScrollPan:)];
+        pan.cancelsTouchesInView = NO;
+        pan.delaysTouchesBegan = NO;
+        pan.delaysTouchesEnded = NO;
+        pan.delegate = self;
+        [root addGestureRecognizer:pan];
+        self.scrollPan = pan;
+    }
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    return YES;
+}
+- (void)setMinimizedState:(BOOL)collapsed animated:(BOOL)animated {
+    if (self.minimized == collapsed) return;
+    self.minimized = collapsed;
+    void (^apply)(void) = ^{
+        self.alpha = collapsed ? 0.0 : 1.0;
+        self.transform = collapsed ? CGAffineTransformMakeTranslation(0, 18) : CGAffineTransformIdentity;
+    };
+    if (animated && !UIAccessibilityIsReduceMotionEnabled()) {
+        [UIView animateWithDuration:0.22 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:apply completion:nil];
+    } else {
+        apply();
+    }
+    [self syncBarVisibility];
+}
+- (void)refreshMinimizeBehavior {
+    NSInteger mode = encoreTabMinimizeMode(self.tabs);
+    if (mode != 2 && mode != 3 && self.minimized) {
+        [self setMinimizedState:NO animated:YES];
+    }
+}
+- (void)handleScrollPan:(UIPanGestureRecognizer *)pan {
+    NSInteger mode = encoreTabMinimizeMode(self.tabs);
+    if (mode != 2 && mode != 3) {
+        if (self.minimized) [self setMinimizedState:NO animated:YES];
+        return;
+    }
+    if (pan.state != UIGestureRecognizerStateChanged) return;
+    CGFloat dy = [pan translationInView:pan.view].y;
+    if (fabs(dy) < 24) return;
+    // dy < 0 means dragging finger up (scrolling content down).
+    BOOL scrollingDown = dy < 0;
+    BOOL shouldMinimize = (mode == 2) ? scrollingDown : !scrollingDown;
+    [self setMinimizedState:shouldMinimize animated:YES];
+    [pan setTranslation:CGPointZero inView:pan.view];
 }
 - (void)dealloc {
     [self stopObservingBar];
@@ -247,7 +313,8 @@ static void *EncoreTabBarVisibilityContext = &EncoreTabBarVisibilityContext;
     UITabBar *bar = self.tabs.tabBar;
     BOOL barHidden = !bar || bar.hidden || bar.alpha < 0.01;
     if (self.hidden != barHidden) self.hidden = barHidden;
-    if (self.superview) [self reserve:barHidden ? 0 : CGRectGetHeight(self.bounds) + 12];
+    BOOL reserveSpace = !barHidden && !self.minimized;
+    if (self.superview) [self reserve:reserveSpace ? CGRectGetHeight(self.bounds) + 12 : 0];
 }
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
                         change:(NSDictionary<NSKeyValueChangeKey, id> *)change context:(void *)context {
@@ -272,27 +339,47 @@ static void *EncoreTabBarVisibilityContext = &EncoreTabBarVisibilityContext;
 }
 @end
 
+void encoreSetTabBarMinimize17(void *viewPtr, NSInteger behavior) {
+    if (!viewPtr) return;
+    UIResponder *r = (__bridge UIView *)viewPtr;
+    UITabBarController *tabs = nil;
+    while (r) {
+        if ([r isKindOfClass:UITabBarController.class]) { tabs = (UITabBarController *)r; break; }
+        if ([r isKindOfClass:UIViewController.class]) {
+            UITabBarController *t = ((UIViewController *)r).tabBarController;
+            if (t) { tabs = t; break; }
+        }
+        r = r.nextResponder;
+    }
+    if (!tabs) return;
+    SEL setter = sel_registerName("setTabBarMinimizeBehavior:");
+    if ([tabs respondsToSelector:setter]) {
+        ((void (*)(id, SEL, NSInteger))objc_msgSend)(tabs, setter, behavior);
+    }
+    EncoreTabShelf17 *shelf = objc_getAssociatedObject(tabs, &encoreTabShelfKey);
+    [shelf refreshMinimizeBehavior];
+}
+
 void encoreDisplayTabAccessory(UITabBarController *tabs, UIView *content, BOOL animated) {
-    static char shelfKey;
-    EncoreTabShelf17 *old = objc_getAssociatedObject(tabs, &shelfKey);
+    EncoreTabShelf17 *old = objc_getAssociatedObject(tabs, &encoreTabShelfKey);
     if (old.content == content && old.superview) return;
     [old detach];
-    objc_setAssociatedObject(tabs, &shelfKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(tabs, &encoreTabShelfKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (![content isKindOfClass:UIView.class]) return;
     EncoreTabShelf17 *shelf = [EncoreTabShelf17 new];
     shelf.tabs = tabs;
     shelf.insets = NSMapTable.weakToStrongObjectsMapTable;
     shelf.content = content;
-    objc_setAssociatedObject(tabs, &shelfKey, shelf, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(tabs, &encoreTabShelfKey, shelf, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     // Avoid re-entering loadView if the accessory was set during construction.
     __weak UITabBarController *owner = tabs;
     void (^install)(void) = ^{
         UITabBarController *controller = owner;
-        if (!controller || objc_getAssociatedObject(controller, &shelfKey) != shelf) return;
+        if (!controller || objc_getAssociatedObject(controller, &encoreTabShelfKey) != shelf) return;
         UIView *root = controller.view;
         UITabBar *bar = controller.tabBar;
-        if (objc_getAssociatedObject(controller, &shelfKey) != shelf ||
+        if (objc_getAssociatedObject(controller, &encoreTabShelfKey) != shelf ||
             ![bar isDescendantOfView:root] || [root isDescendantOfView:content] ||
             [bar isDescendantOfView:content]) return;
         UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:encoreGlassBlur(NO)];
@@ -325,7 +412,7 @@ void encoreDisplayTabAccessory(UITabBarController *tabs, UIView *content, BOOL a
         NSLayoutConstraint *width = [content.widthAnchor constraintEqualToAnchor:shelf.widthAnchor constant:-24];
         width.priority = 999;
         width.active = YES;
-        [shelf startObservingBar:bar];
+        [shelf startObservingBar:bar inRoot:root];
         [shelf syncBarVisibility];
         if (animated && !UIAccessibilityIsReduceMotionEnabled() && !shelf.hidden) {
             shelf.transform = CGAffineTransformMakeTranslation(0, 8);

@@ -29,6 +29,11 @@ import UIKit
         Text("List")
             .tabViewBottomAccessory { Accessory() }
             .safeAreaBar(edge: .top) { Text("Toolbar") }
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .scrollEdgeEffectHidden(false, for: .top)
+            .tabBarMinimizeBehavior(.onScrollDown)
+            .listSectionIndexVisibility(.hidden)
+            .sliderThumbVisibility(.hidden)
     }
 }
 
