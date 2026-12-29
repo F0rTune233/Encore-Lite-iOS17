@@ -345,7 +345,7 @@ static void installGeminiDiagnostics(void) {
         gLock = [NSObject new];
         if (!openDiagLog()) return;
         gEnabled = YES;
-        diagLog(@"=== Gemini diagnostics %@ bundle=%@ pid=%d uid=%d path=%s ===", NSDate.date, bundle, (int)getpid(), (int)getuid(), gLogPath);
+        diagLog(@"=== Gemini diagnostics %@ bundle=%@ pid=%d uid=%d diag=5 path=%s ===", NSDate.date, bundle, (int)getpid(), (int)getuid(), gLogPath);
         installHooks();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             diagLog(@"later ProcessInfo=%@ UIDevice=%@", NSProcessInfo.processInfo.operatingSystemVersionString, UIDevice.currentDevice.systemVersion);

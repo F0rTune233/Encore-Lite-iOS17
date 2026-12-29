@@ -69,6 +69,21 @@ the memory limit, and features that need a whole framework of iOS 18, such as Vi
 Apps that require iOS 26 can be downloaded, decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
 which were not backported may still be missing.
 
+## Changes since 0.4.15-ios17.0-ios26.32
+
+- **iOS 26 compatibility is automatic, and updates install and adapt normally.** In the extended build, updates of existing
+  apps are no longer held when the new version needs a newer iOS: the App Store installs them and the extended package's
+  `encore-patch auto` job adapts them afterwards, like the package for iOS 18. New App Store installs are adapted
+  automatically too. With a FairPlay credential saved, compatibility is turned on automatically at package install,
+  Encore Lite launch (`sync-ready`) and credential changes; the App Store then sees iOS 27.2.1. The switch is kept for now:
+  turning it off lasts until the next sync while a credential is saved, so it can still be used for a comparison.
+  `Apps You Can Update` remains as a shortcut for starting an update now, but no longer blocks other paths. Previous
+  Versions still records only updates whose new `MinimumOSVersion` is above the real iOS, so normal-compatible updates do
+  not pile up.
+- **Gemini diagnostics.** The `.32` log archive from 10:24 contained only the `.30` Gemini diagnostics (the same four
+  launches, with no `manager.context` lines), so this round has no new Gemini runtime evidence and the root cause is not
+  yet confirmed. The diagnostic header now carries `diag=5`, so a later archive can be told apart from stale copies.
+
 ## Changes since 0.4.15-ios17.0-ios26.31
 
 - **Gemini diagnostics refined again (observation only).** The temporary log now records which onboarding manager is
@@ -315,13 +330,15 @@ Released as [ios26.28](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/
 
 ## What differs from iOS 16
 
-- **Nothing is patched by itself.** `encore-patch requests` does what the control app asks for and keeps its list; it runs when an app is
-  installed or a request arrives. There is no hook in SpringBoard or CommCenter.
-- **Apps that work are kept.** The App Store offers versions for iOS 18 (and iOS 26 while a credential is saved) also for installed apps. The hook refuses one that would replace an
-  app that works on this iOS, unless the update was started in the control app ("Apps You Can Update"). That leaves
-  `/private/var/tmp/encore-update.<bundle id>`, which counts for a day and is removed after the update.
-  An app without its program file is the App Store's stand-in for a download, not an app that works, and is not kept.
-  To make that list, the control app asks Apple's public lookup service (`itunes.apple.com/lookup`) what the apps with an update need.
+- **Updates adapt automatically in the extended build.** The iOS 26 extended package runs `encore-patch auto` when an app
+  arrives or a request is made, so App Store installs and updates are patched without opening the control app, as in the
+  package for iOS 18. The regular iOS 17 package keeps `encore-patch requests`, which only does what the control app asks
+  for. There is no hook in SpringBoard or CommCenter.
+- **App updates are installed and then adapted.** The App Store offers versions for iOS 18 (and iOS 26 while a credential is
+  saved) also for installed apps; the extended build lets those updates install and `encore-patch` adapts them afterwards,
+  as the package for iOS 18 does. The standard iOS 17 build keeps its update hold and `/private/var/tmp/encore-update.<bundle id>`
+  markers. `Apps You Can Update` still lists them and can start an update now; it no longer blocks other paths. To make the
+  list, the control app asks Apple's public lookup service (`itunes.apple.com/lookup`) what the apps with an update need.
 - **Crash reporters are refused from 17.2 on.** Since iOS 17.2 the kernel can end an app whose crash reporter asks for its exceptions the usual
   way; Claude was gone at launch. `compat/ExceptionPorts17.c` answers such a request with no handlers and a success, only in the libraries
   for 17.2 and 17.3; an error made Microsoft Teams give back ports it never had and end too.

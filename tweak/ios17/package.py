@@ -4,8 +4,9 @@
                           its tools take the phone's own files as /rootfs/...
   package.py [17.0 ...]   (only some systems: a package to test, with a version below the real one) after build_compat.py for each of SYSTEMS, which makes the libraries that go into the apps (needs numpy, for ../build.py)
 
-The install hook, the patcher with its decryption helper and libraries, the control app, and a launch daemon that does what the control app
-asks for. No hook in SpringBoard and no automatic patching, unlike the package for iOS 16 (../build.py)."""
+The install hook, the patcher with its decryption helper and libraries, the control app, and a launch daemon. The iOS 26 extended build
+runs `encore-patch auto`, so App Store installs and updates are adapted like the package for iOS 18; the regular iOS 17 build runs
+`encore-patch requests`, which only does what the control app asks for. No hook in SpringBoard."""
 import hashlib
 import plistlib
 import re
@@ -157,8 +158,9 @@ def main():
     }
     data = {JB + name: (path.read_bytes(), mode) for name, (path, mode) in files.items()}
     log = PREFIX + '/var/log/encore-patch.log'
+    job = 'auto' if IOS26 else 'requests'
     data[JB + 'Library/LaunchDaemons/dev.px86.encore-lite17.requests.plist'] = (plistlib.dumps(dict(
-        Label='dev.px86.encore-lite17.requests', ProgramArguments=[PREFIX + '/usr/bin/encore-patch', 'requests'], RunAtLoad=True, UserName='root',
+        Label='dev.px86.encore-lite17.requests', ProgramArguments=[PREFIX + '/usr/bin/encore-patch', job], RunAtLoad=True, UserName='root',
         WatchPaths=[SYSTEM + '/var/containers/Bundle/Application', SYSTEM + '/private/var/tmp/encore-choices'], ProcessType='Interactive', EnablePressuredExit=False,
         StandardOutPath=log, StandardErrorPath=log, EnvironmentVariables={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'})), 0o644)
     data[JB + 'Library/LaunchDaemons/dev.px86.encore-lite17.widget-memory.plist'] = (plistlib.dumps(dict(
@@ -173,7 +175,7 @@ def main():
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
             **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
     if IOS26:
-        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.32', control_)
+        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.33', control_)
         # decrypt.day is gone. Remove its old switch, which could still make the
         # App Store tweak or installer look for it, and reload the App Store.
         extra_post = (

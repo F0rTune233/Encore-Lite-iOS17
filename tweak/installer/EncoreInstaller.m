@@ -5,7 +5,8 @@
 // the App Store and TestFlight for their local compatibility checks.
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
 // Built with ENCORE_SYSTEM=17, an app that works on this iOS is not replaced by a version that needs a newer one unless the
-// control app allowed it for this app within the last day (kAllowed, followed by its identifier).
+// control app allowed it for this app within the last day (kAllowed, followed by its identifier). The iOS 26 extended build
+// installs those updates too and adapts them afterwards, like the package for iOS 18; there is no hold there.
 #import "../AppleApps.h"
 #import "../DecryptDayMode.h"
 #import "../FairPlayCredentials.h"
@@ -37,9 +38,6 @@ static NSString *storeVersion(void) { return enabled() ? kVersion : nil; }
 static NSString *storeBuild(void) { return enabled() ? kBuild : nil; }
 static NSString *pageVersion(void) { return storeVersion(); }
 #else
-#if ENCORE_SYSTEM >= 17
-static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
-#endif
 // Those come from decrypt.day, once the App Store offers them.
 // A real pair: 24B156 is the build of iOS 27.2.1 (not 27.2). Apple's store sees the version and build together.
 static NSString *const kNewestVersion = @"27.2.1", *const kNewestBuild = @"24B156";
@@ -82,7 +80,7 @@ static BOOL thirdParty(id bundle) {
 // The installer also compares with 2.9.9 to recognize old Apple Watch layouts. That answer has to stay as it is.
 static BOOL watchLayoutTest(id version) { return [[version description] isEqual:@"2.9.9"]; }
 
-#if ENCORE_SYSTEM >= 17
+#if ENCORE_SYSTEM >= 17 && !defined(ENCORE_IOS26)
 // Whether the app is installed in a version that works on this iOS, which a newer one would replace. What cannot be read counts as one.
 static BOOL replacesWorking(id bundle) {
     SEL find = sel_registerName("appBundleContainerWithIdentifier:createIfNeeded:created:error:"), where = sel_registerName("containerURL");

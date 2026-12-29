@@ -48,6 +48,8 @@ int main(void) {
         NSData *credential = [@"0123456789abcdef" dataUsingEncoding:NSUTF8StringEncoding];
         NSArray *entries = @[@{@"id": NSUUID.UUID.UUIDString, @"label": @"Test", @"appleID": @"user@example.com",
                                @"credential": credential, @"created": NSDate.date}];
+        // The extended build no longer holds a newer-iOS update: it installs it and adapts it afterwards.
+        assert(!kept([NSObject new]));
         NSString *error = nil;
         assert(ELFairPlayWriteCredentialList(entries, &error));
         assert([storeVersion() isEqual:@"27.2.1"] && [storeBuild() isEqual:@"24B156"] && [pageVersion() isEqual:@"27.2.1"]);

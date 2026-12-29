@@ -20,6 +20,9 @@ for f in @SYSTEM@/private/var/tmp/encore-fairplay/credentials.plist @SYSTEM@/pri
         printf 1 > @SYSTEM@/private/var/tmp/encore-fairplay.ready
         chown 501:501 @SYSTEM@/private/var/tmp/encore-fairplay.ready 2>/dev/null || true
         chmod 644 @SYSTEM@/private/var/tmp/encore-fairplay.ready
+        # With a saved credential the extended build is compatible with iOS 26 automatically. The switch is still
+        # present for now; turn it on here, and it can be turned off again for comparison.
+        rm -f @SYSTEM@/private/var/tmp/encore-installer.off
         break
     fi
 done
