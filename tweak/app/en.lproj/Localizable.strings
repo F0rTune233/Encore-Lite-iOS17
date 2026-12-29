@@ -11,7 +11,7 @@
 "error.setting" = "Could not change this";
 "starting" = "Starting…";
 "store.compatibility" = "App Store compatibility";
-"store.enabled" = "The App Store sees iOS 18.7, or iOS 27.2.1 when a FairPlay credential is saved (the gear at the top right manages them), so it offers apps that need iOS 17, 18 or 26. Turn this off to keep apps from updating to versions that have to be patched.";
+"store.enabled" = "The App Store sees iOS 18.7, or iOS 27.2.1 when a FairPlay credential is saved (the gear at the top right manages them), so it offers apps that need iOS 17, 18 or 26. Updates of existing apps that need a newer iOS are held unless you start them from Apps You Can Update; new installs are not held. Turn this off to let the App Store offer only versions that run on this iOS.";
 "store.disabled" = "The App Store sees iOS %@. Apps that need a newer one cannot be downloaded or updated. The list of updates changes the next time you open the App Store.";
 "updates" = "Update patches automatically";
 "updates.on" = "When a new version of Encore Lite patches differently, it updates all patched apps by itself, one after the other.";
@@ -124,7 +124,7 @@
 "files.delete.warning17" = "This cannot be undone. The app keeps working, but it can no longer be restored or get a newer patch: not here, and not when Encore Lite is removed. To get it back you would have to download it again.";
 "files.stored" = "Stored Files";
 "hook" = "Get Newer iOS Apps";
-"hook.on" = "On: with at least one FairPlay credential saved (manage them with the gear at the top right), the App Store treats this iPhone as iOS 27.2.1, so it can download and install apps that need iOS 26; tapping Patch decrypts them with the matching credential and patches them automatically. Without a credential it sees iOS 18.7, for apps that need iOS 17 or 18. Apps you already have are not touched.";
+"hook.on" = "On: with at least one FairPlay credential saved (manage them with the gear at the top right), the App Store treats this iPhone as iOS 27.2.1, so it can download and install apps that need iOS 26; tapping Patch decrypts them with the matching credential and patches them automatically. Without a credential it sees iOS 18.7, for apps that need iOS 17 or 18. Updates of existing apps that need a newer iOS are held unless you start them from Apps You Can Update; new app installs are unaffected.";
 "hook.off" = "Off: the App Store works as usual and only offers apps for your iOS. The gear still manages FairPlay credentials for patching apps you already have. Apps you already patched keep working.";
 "hook.reports" = "The App Store is being told iOS %@.";
 "apps.hint17" = "Tap an app to patch it so it opens on this iPhone, or to undo the patch. Patch it again after each update from the App Store.";

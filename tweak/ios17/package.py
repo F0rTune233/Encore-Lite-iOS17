@@ -173,7 +173,7 @@ def main():
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
             **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
     if IOS26:
-        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.30', control_)
+        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.31', control_)
         # decrypt.day is gone. Remove its old switch, which could still make the
         # App Store tweak or installer look for it, and reload the App Store.
         extra_post = (

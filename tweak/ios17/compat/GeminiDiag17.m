@@ -40,11 +40,30 @@ static uint64_t fingerprint(NSString *text) {
 }
 static NSString *accountTag(id account) {
     if (!account) return @"nil";
-    if (![account isKindOfClass:NSString.class]) return [NSString stringWithFormat:@"class=%@", NSStringFromClass([account class])];
-    NSString *value = account;
-    if (!value.length) return @"empty";
-    if ([value rangeOfString:@"NoAccountID"].location != NSNotFound) return value;
-    return [NSString stringWithFormat:@"len=%lu fnv=%016llx", (unsigned long)value.length, (unsigned long long)fingerprint(value)];
+    if ([account isKindOfClass:NSString.class]) {
+        NSString *value = account;
+        if (!value.length) return @"empty";
+        if ([value rangeOfString:@"NoAccountID"].location != NSNotFound) return value;
+        return [NSString stringWithFormat:@"len=%lu fnv=%016llx", (unsigned long)value.length, (unsigned long long)fingerprint(value)];
+    }
+    NSString *className = NSStringFromClass([account class]), *identifier = nil;
+    for (NSString *name in @[@"identifier", @"gaiaID", @"accountID"]) {
+        SEL selector = NSSelectorFromString(name);
+        if ([account respondsToSelector:selector]) {
+            id value = ((id (*)(id, SEL))objc_msgSend)(account, selector);
+            if ([value isKindOfClass:NSString.class] && [value length]) { identifier = value; break; }
+        }
+    }
+    if (!identifier.length && [account respondsToSelector:@selector(description)]) {
+        id value = ((id (*)(id, SEL))objc_msgSend)(account, @selector(description));
+        if ([value isKindOfClass:NSString.class] && [value length]) identifier = value;
+    }
+    if (!identifier.length) return [NSString stringWithFormat:@"class=%@ id=none", className];
+    BOOL noAccount = [className rangeOfString:@"NoAccount"].location != NSNotFound ||
+        [identifier rangeOfString:@"NoAccount"].location != NSNotFound || [identifier rangeOfString:@"no_account"].location != NSNotFound;
+    if (noAccount) return [NSString stringWithFormat:@"class=%@ id=%@", className, identifier];
+    return [NSString stringWithFormat:@"class=%@ idLen=%lu fnv=%016llx", className, (unsigned long)identifier.length,
+            (unsigned long long)fingerprint(identifier)];
 }
 
 static BOOL openDiagLog(void) {
@@ -141,6 +160,15 @@ ENC_ENTRY_1(tosStartOnboarding, "manager.startZeroStateStartupOnboardingIfNeeded
 ENC_ENTRY_2(tosSendAccept, "manager.sendAcceptTermsOfServiceRPC")
 ENC_ENTRY_2(tosAcceptComplete, "manager.acceptTermsOfServiceAndCompleteOnboarding")
 ENC_ENTRY_0(tosCompleteIfServer, "manager.completeOnboardingIfTermsOfServiceAcceptedOnServer")
+ENC_ENTRY_0(tosGetVersion, "manager.getTermsOfServiceVersion")
+ENC_ENTRY_0(tosLogBlockingReason, "manager.logBlockingOOBEEvaluationReason")
+static IMP g_tosDialogType;
+static NSInteger tosDialogType(id self, SEL _cmd) {
+    NSInteger value = g_tosDialogType ? ((NSInteger (*)(id, SEL))g_tosDialogType)(self, _cmd) : 0;
+    diagLog(@"manager.requiredTermsOfServiceDialogType self=%p -> %ld", self, (long)value);
+    return value;
+}
+ENC_ENTRY_2(oobeCoordinatorStart, "blockingOOBE.startInWindow")
 
 // ROBWorkspaceServiceImpl / ROBWorkspaceStorageServiceImpl / ROBFlagsServiceImpl: the OOBE-update and dev overrides.
 ENC_BOOL_GETTER(wsOobeUpdate, "workspace.isOOBEUpdateRequired")
@@ -193,7 +221,15 @@ static void installHooks(void) {
         hookMethod(manager, "sendAcceptTermsOfServiceRPCWithDisclaimerInfo:completion:", (IMP)tosSendAccept, &g_tosSendAccept, "manager.sendAcceptTermsOfServiceRPC");
         hookMethod(manager, "acceptTermsOfServiceAndCompleteOnboardingWithDisclaimerInfo:completion:", (IMP)tosAcceptComplete, &g_tosAcceptComplete, "manager.acceptTermsOfServiceAndCompleteOnboarding");
         hookMethod(manager, "completeOnboardingIfTermsOfServiceAcceptedOnServer", (IMP)tosCompleteIfServer, &g_tosCompleteIfServer, "manager.completeOnboardingIfTermsOfServiceAcceptedOnServer");
+        hookMethod(manager, "getTermsOfServiceVersion", (IMP)tosGetVersion, &g_tosGetVersion, "manager.getTermsOfServiceVersion");
+        hookMethod(manager, "logBlockingOOBEEvaluationReason", (IMP)tosLogBlockingReason, &g_tosLogBlockingReason, "manager.logBlockingOOBEEvaluationReason");
+        hookMethod(manager, "requiredTermsOfServiceDialogType", (IMP)tosDialogType, &g_tosDialogType, "manager.requiredTermsOfServiceDialogType");
     } else diagLog(@"missing class GEMTermsOfServiceManagerImpl");
+
+    Class blockingOOBE = objc_getClass("GEMBlockingOOBEInterstitialCoordinator");
+    if (blockingOOBE)
+        hookMethod(blockingOOBE, "startInWindow:onCompletion:", (IMP)oobeCoordinatorStart, &g_oobeCoordinatorStart, "blockingOOBE.startInWindow");
+    else diagLog(@"missing class GEMBlockingOOBEInterstitialCoordinator");
 
     Class workspace = objc_getClass("ROBWorkspaceServiceImpl");
     if (workspace) {
