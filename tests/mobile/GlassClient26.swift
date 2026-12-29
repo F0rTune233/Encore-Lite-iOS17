@@ -45,6 +45,20 @@ import UIKit
     return host
 }
 
+@MainActor public func tabShelf(_ tabs: UITabBarController, _ item: UIBarButtonItem) -> String? {
+    let accessory = UITabAccessory(contentView: UILabel())
+    tabs.bottomAccessory = accessory
+    tabs.setBottomAccessory(nil, animated: true)
+    item.badge = .indicator()
+    item.badge = .string("New")
+    var badge = UIBarButtonItem.Badge.count(7)
+    badge.foregroundColor = .white
+    badge.backgroundColor = .systemRed
+    badge.font = .preferredFont(forTextStyle: .caption1)
+    item.badge = badge
+    return item.badge?.stringValue
+}
+
 @MainActor public func cornerSample() -> some View {
     VStack {
         Text("Card").glassEffect(.regular, in: ConcentricRectangle())

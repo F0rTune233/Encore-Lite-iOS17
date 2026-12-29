@@ -158,3 +158,112 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
     rim.clearGlass = clear;
     [rim setNeedsLayout];
 }
+
+// Keep the tab bar in its native position. Reserve space in its children
+// only, without observing or replacing UITabBarController's layout methods.
+@interface EncoreTabShelf17 : UIView
+@property (nonatomic, weak) UITabBarController *tabs;
+@property (nonatomic, strong) UIView *content;
+@property (nonatomic) BOOL translates;
+// CGPoint stores (original bottom, bottom we applied). If the app replaces
+// the value while visible, never subtract our old height from its new inset.
+@property (nonatomic, strong) NSMapTable<UIViewController *, NSValue *> *insets;
+@end
+
+@implementation EncoreTabShelf17
+- (void)reserve:(CGFloat)height {
+    NSArray *children = height > 0 ? self.tabs.viewControllers : nil;
+    for (UIViewController *child in self.insets.keyEnumerator.allObjects) {
+        if ([children containsObject:child]) continue;
+        UIEdgeInsets value = child.additionalSafeAreaInsets;
+        CGPoint saved = [self.insets objectForKey:child].CGPointValue;
+        [self.insets removeObjectForKey:child];
+        if (value.bottom != saved.y) continue;
+        value.bottom = saved.x;
+        child.additionalSafeAreaInsets = value;
+    }
+    for (UIViewController *child in children) {
+        UIEdgeInsets value = child.additionalSafeAreaInsets;
+        NSValue *previous = [self.insets objectForKey:child];
+        CGFloat original = previous && previous.CGPointValue.y == value.bottom
+                         ? previous.CGPointValue.x : value.bottom;
+        if (value.bottom == original + height) continue;
+        value.bottom = original + height;
+        [self.insets setObject:[NSValue valueWithCGPoint:CGPointMake(original, value.bottom)] forKey:child];
+        child.additionalSafeAreaInsets = value;
+    }
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (self.superview) [self reserve:CGRectGetHeight(self.bounds) + 12];
+}
+- (void)detach {
+    [self removeFromSuperview];
+    [self reserve:0];
+    if ([self.content isDescendantOfView:self]) {
+        [self.content removeFromSuperview];
+        self.content.translatesAutoresizingMaskIntoConstraints = self.translates;
+    }
+}
+@end
+
+void encoreDisplayTabAccessory(UITabBarController *tabs, UIView *content, BOOL animated) {
+    static char shelfKey;
+    EncoreTabShelf17 *old = objc_getAssociatedObject(tabs, &shelfKey);
+    if (old.content == content && old.superview) return;
+    [old detach];
+    objc_setAssociatedObject(tabs, &shelfKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (![content isKindOfClass:UIView.class]) return;
+    EncoreTabShelf17 *shelf = [EncoreTabShelf17 new];
+    shelf.tabs = tabs;
+    shelf.insets = NSMapTable.weakToStrongObjectsMapTable;
+    shelf.content = content;
+    objc_setAssociatedObject(tabs, &shelfKey, shelf, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    // Avoid re-entering loadView if the accessory was set during construction.
+    __weak UITabBarController *owner = tabs;
+    void (^install)(void) = ^{
+        UITabBarController *controller = owner;
+        if (!controller || objc_getAssociatedObject(controller, &shelfKey) != shelf) return;
+        UIView *root = controller.view;
+        UITabBar *bar = controller.tabBar;
+        if (objc_getAssociatedObject(controller, &shelfKey) != shelf ||
+            ![bar isDescendantOfView:root] || [root isDescendantOfView:content] ||
+            [bar isDescendantOfView:content]) return;
+        UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:encoreGlassBlur(NO)];
+        glass.clipsToBounds = YES;
+        glass.layer.cornerCurve = kCACornerCurveContinuous;
+        glass.layer.cornerRadius = 22;
+        encoreUpdateGlassRim(glass, YES, nil, NO, NO);
+        shelf.translatesAutoresizingMaskIntoConstraints = NO;
+        [root addSubview:shelf];
+        glass.frame = shelf.bounds;
+        glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [shelf addSubview:glass];
+        shelf.translates = content.translatesAutoresizingMaskIntoConstraints;
+        content.translatesAutoresizingMaskIntoConstraints = NO;
+        [glass.contentView addSubview:content];
+        NSLayoutConstraint *preferred = [shelf.heightAnchor constraintEqualToConstant:44];
+        preferred.priority = UILayoutPriorityDefaultLow - 1;
+        NSLayoutConstraint *minimum = [shelf.heightAnchor constraintGreaterThanOrEqualToConstant:44];
+        minimum.priority = 999;
+        [NSLayoutConstraint activateConstraints:@[
+            [shelf.leadingAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.leadingAnchor constant:12],
+            [shelf.trailingAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.trailingAnchor constant:-12],
+            [shelf.bottomAnchor constraintEqualToAnchor:bar.topAnchor constant:-6],
+            preferred, minimum,
+            [content.centerXAnchor constraintEqualToAnchor:shelf.centerXAnchor],
+            [content.centerYAnchor constraintEqualToAnchor:shelf.centerYAnchor],
+            [content.heightAnchor constraintEqualToAnchor:shelf.heightAnchor],
+        ]];
+        NSLayoutConstraint *width = [content.widthAnchor constraintEqualToAnchor:shelf.widthAnchor constant:-24];
+        width.priority = 999;
+        width.active = YES;
+        if (animated && !UIAccessibilityIsReduceMotionEnabled()) {
+            shelf.transform = CGAffineTransformMakeTranslation(0, 8);
+            [UIView animateWithDuration:0.22 animations:^{ shelf.transform = CGAffineTransformIdentity; }];
+        }
+    };
+    if (tabs.isViewLoaded) install();
+    else dispatch_async(dispatch_get_main_queue(), install);
+}

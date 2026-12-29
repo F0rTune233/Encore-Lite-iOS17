@@ -165,19 +165,12 @@ static void addIntProp(Class cls, const char *getterName, const char *setterName
     }
 }
 
-static void addObjProp(Class cls, const char *getterName, const char *setterName) {
-    if (!cls) return;
-    SEL g = sel_registerName(getterName), s = sel_registerName(setterName);
-    if (!class_getInstanceMethod(cls, g)) {
-        class_addMethod(cls, g, imp_implementationWithBlock(^id(id self) {
-            return objc_getAssociatedObject(self, g);
-        }), "@@:");
-    }
-    if (!class_getInstanceMethod(cls, s)) {
-        class_addMethod(cls, s, imp_implementationWithBlock(^(id self, id v) {
-            objc_setAssociatedObject(self, g, v, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }), "v@:@");
-    }
+extern void encoreDisplayTabAccessory(id controller, id content, BOOL animated);
+
+static void setAccessory(id controller, UITabAccessory *item, BOOL animated) {
+    SEL key = sel_registerName("bottomAccessory");
+    objc_setAssociatedObject(controller, key, item, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    encoreDisplayTabAccessory(controller, item.contentView, animated);
 }
 
 static void addLazyEdgeEffect(Class cls, const char *getterName) {
@@ -217,13 +210,18 @@ static void installLiquidGlassUIKit26(void) {
 
     Class tbc = objc_getClass("UITabBarController");
     addIntProp(tbc, "tabBarMinimizeBehavior", "setTabBarMinimizeBehavior:");
-    addObjProp(tbc, "bottomAccessory", "setBottomAccessory:");
+    SEL key = sel_registerName("bottomAccessory");
+    SEL setter = sel_registerName("setBottomAccessory:");
     SEL setAnim = sel_registerName("setBottomAccessory:animated:");
-    if (tbc && !class_getInstanceMethod(tbc, setAnim)) {
-        SEL key = sel_registerName("bottomAccessory");
-        class_addMethod(tbc, setAnim, imp_implementationWithBlock(^(id self, id v, BOOL animated) {
-            (void)animated;
-            objc_setAssociatedObject(self, key, v, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }), "v@:@B");
-    }
+    if (!tbc || class_getInstanceMethod(tbc, key) || class_getInstanceMethod(tbc, setter)
+             || class_getInstanceMethod(tbc, setAnim)) return;
+    class_addMethod(tbc, key, imp_implementationWithBlock(^id(id self) {
+        return objc_getAssociatedObject(self, key);
+    }), "@@:");
+    class_addMethod(tbc, setter, imp_implementationWithBlock(^(id self, id v) {
+        setAccessory(self, v, NO);
+    }), "v@:@");
+    class_addMethod(tbc, setAnim, imp_implementationWithBlock(^(id self, id v, BOOL animated) {
+        setAccessory(self, v, animated);
+    }), "v@:@B");
 }

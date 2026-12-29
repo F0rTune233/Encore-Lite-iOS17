@@ -17,8 +17,8 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.40_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 40. GitHub Actions artifacts are separate from tagged releases.
+The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.41_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 41. GitHub Actions artifacts are separate from tagged releases.
 
 The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37)
 (CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513)). It is the RootHide package
@@ -33,6 +33,15 @@ The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/
 This branch retains the separate `dev.px86.encore-lite17` package. The extended workflow builds its library for 17.0.
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
+
+### UIKit bars in ios26.41
+
+- Both bottom accessory setters show the supplied content in a rounded material above the standard
+  iOS 17 tab bar. The shelf reserves space in the child controllers and releases it on removal.
+  Automatic minimization and inline placement are unavailable. Check rotation, tab changes, repeated
+  replacement, removal and pre-existing safe area insets on a device.
+- Toolbar badges support numbers, text, dots and styling. A badge is drawn on a custom view already
+  present when it is set. Standard system items store the badge for readback and retain their actions.
 
 ### iOS 17 baseline in ios26.40
 

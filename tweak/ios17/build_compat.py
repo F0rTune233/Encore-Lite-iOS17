@@ -374,6 +374,7 @@ if IOS26:
     MODULES.extend([
         ('EncoreSearchToolbar26', ['../tweak/ios17/compat/SearchToolbar26.swift'], 'SwiftUI', []),
         ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
+        ('EncoreBarBadge26', ['../tweak/ios17/compat/BarBadge26.swift'], 'UIKit', []),
         ('EncoreTipPopover26', ['../tweak/ios17/compat/TipPopover26.swift'], 'TipKit', []),
         ('EncoreSymbolTransition26', ['../tweak/ios17/compat/SymbolTransition26.swift'], 'UIKit',
          ['-import-objc-header', str(HERE / 'compat/SymbolTransition26.h')]),
@@ -578,7 +579,7 @@ def main():
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreSearchToolbar26', 'EncoreCorners26', '../tweak/ios17/compat/SQLiteOctets17.c',
+        if name in ('EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
                     'modern/uikit/Controls_Glass.m', 'EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m',
@@ -791,7 +792,8 @@ def main():
             names = subprocess.check_output(['nm', '-u', client], text=True).split()
             features = ('glass', 'buttonsizing', 'buttonrole', 'defaultc5label', 'bottomaccessory',
                         'labelreservediconwidth', 'labelicontotitlespacing', 'safeareabar',
-                        'concentric', '4edgeo6corner', 'uicorner', 'cornerconfiguration')
+                        'concentric', '4edgeo6corner', 'uicorner', 'cornerconfiguration',
+                        'uitabaccessory', 'uibarbuttonitemc5uikite5badge')
             glass = {n for n in names if n.startswith(('_$s', '_OBJC_')) and any(f in n.lower() for f in features)}
             print('iOS 26 SDK glass and bar imports:', len(glass))
             if GLASS_EFFECT not in glass or glass - real - have17:
