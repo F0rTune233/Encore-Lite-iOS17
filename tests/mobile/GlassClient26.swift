@@ -97,8 +97,8 @@ import UIKit
     scroll.topEdgeEffect.style = .soft
     scroll.bottomEdgeEffect.isHidden = true
     view.cornerConfiguration = .capsule(maximumRadius: 12)
-    let _ = [DrawOnSymbolEffect().wholeSymbol, DrawOnSymbolEffect().individually]
-    let _ = [DrawOffSymbolEffect().byLayer, DrawOffSymbolEffect().nonReversed, DrawOffSymbolEffect().reversed]
+    let _ = [DrawOnSymbolEffect.drawOn.wholeSymbol, DrawOnSymbolEffect.drawOn.individually]
+    let _ = [DrawOffSymbolEffect.drawOff.byLayer, DrawOffSymbolEffect.drawOff.nonReversed, DrawOffSymbolEffect.drawOff.reversed]
     return Image(systemName: "star")
-        .transition(.symbolEffect(DrawOnSymbolEffect().byLayer))
+        .transition(.symbolEffect(.drawOn.byLayer))
 }
