@@ -71,6 +71,12 @@ import UIKit
     }
 }
 
+@MainActor public func transitionSample(_ transition: UISymbolContentTransition?) -> UISymbolContentTransition? {
+    var config = UIButton.Configuration.glass()
+    config.symbolContentTransition = transition
+    return config.symbolContentTransition
+}
+
 @MainActor public func glassView() -> UIVisualEffectView {
     let glass = UIGlassEffect(style: .regular)
     glass.isInteractive = true

@@ -49,6 +49,38 @@ void encoreSetBarImage17(UIBarButtonItem *item, UIImage *image, id transition) {
     item.image = image;
 }
 
+static _Atomic(uintptr_t) origButtonConfig17;
+
+static void encoreSetButtonConfig17(UIButton *button, SEL cmd, UIButtonConfiguration *config) {
+    void (*apply)(id, SEL, id) = (void (*)(id, SEL, id))atomic_load_explicit(&origButtonConfig17, memory_order_acquire);
+    if (config.image && button.window && button.currentImage && ![button.currentImage isEqual:config.image] &&
+        !UIAccessibilityIsReduceMotionEnabled() && UIView.areAnimationsEnabled) {
+        SEL getter = sel_registerName("symbolContentTransition");
+        id transition = [config respondsToSelector:getter] ? ((id (*)(id, SEL))objc_msgSend)(config, getter) : nil;
+        UIImageView *image = transition ? button.imageView : nil;
+        if (image && !image.hidden) {
+            // Animate the image layer alone. Do not replace the image view,
+            // reassign its image, or disturb the button's configuration handler.
+            CATransition *fade = [CATransition animation];
+            fade.type = kCATransitionFade;
+            fade.duration = 0.20;
+            [image.layer addAnimation:fade forKey:@"encore.button.symbol"];
+        }
+    }
+    apply(button, cmd, config);
+}
+
+void encoreEnableSymbolTransition17(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        SEL selector = @selector(setConfiguration:);
+        Method method = class_getInstanceMethod(UIButton.class, selector);
+        if (!method) return;
+        atomic_store_explicit(&origButtonConfig17, (uintptr_t)method_getImplementation(method), memory_order_release);
+        class_replaceMethod(UIButton.class, selector, (IMP)encoreSetButtonConfig17, method_getTypeEncoding(method));
+    });
+}
+
 static char encoreDynamicCornerKey;
 static _Atomic(uintptr_t) origViewLayoutSubviewsPtr;
 static void encoreViewLayoutSubviews17(id self, SEL _cmd) {

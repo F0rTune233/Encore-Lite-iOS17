@@ -223,9 +223,13 @@ extension UITextView {
 @_silgen_name("encoreButtonGlassEffect17")
 private func encoreButtonGlassEffect17(_ clear: Bool, _ prominent: Bool) -> UnsafeMutableRawPointer
 
-// UIButton.Configuration is a value type without storage for this field
-// on iOS 17. Keep its image, title and actions intact. UIKit changes the
-// image immediately, so there is no pending animation to report.
+@_silgen_name("encoreCopyTransitionEffect17")
+private func copyTransitionEffect(_ effect: UnsafeMutableRawPointer, _ transition: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
+@_silgen_name("encoreCopyButtonTransition17")
+private func copyButtonTransition(_ effect: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?
+
+// A glass configuration carries its transition in a copied background effect.
+// Plain configurations keep the original system image replacement behavior.
 extension UIButton.Configuration {
     // Construct glass button configurations through the public iOS 17 Swift
     // API backed by UIGlassEffect so UIButton's internal UIVisualEffectView
@@ -275,7 +279,23 @@ extension UIButton.Configuration {
     // An extension in a separate module gets an extra module qualifier
     // for this nested UIKit type. Pin both accessors to the SDK spelling.
     public var encoreSymbolContentTransition: UISymbolContentTransition? {
-        @_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV23symbolContentTransitionSo08UISymboleF0CSgvg") get { nil }
-        @_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV23symbolContentTransitionSo08UISymboleF0CSgvs") set {}
+        @_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV23symbolContentTransitionSo08UISymboleF0CSgvg") get {
+            guard let effect = background.visualEffect else { return nil }
+            return withExtendedLifetime(effect) {
+                guard let value = copyButtonTransition(Unmanaged.passUnretained(effect).toOpaque()) else { return nil }
+                return Unmanaged<UISymbolContentTransition>.fromOpaque(value).takeRetainedValue()
+            }
+        }
+        @_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV23symbolContentTransitionSo08UISymboleF0CSgvs") set {
+            var updated = background
+            guard let effect = updated.visualEffect else { return }
+            let result = withExtendedLifetime((effect, newValue)) {
+                copyTransitionEffect(Unmanaged.passUnretained(effect).toOpaque(),
+                                     newValue.map { Unmanaged.passUnretained($0).toOpaque() })
+            }
+            guard let result else { return }
+            updated.visualEffect = Unmanaged<UIVisualEffect>.fromOpaque(result).takeRetainedValue()
+            background = updated
+        }
     }
 }

@@ -16,6 +16,7 @@ __attribute__((visibility("default")))
 @property (nonatomic, copy, nullable) id tintColor;
 @property (nonatomic) NSInteger style;
 @property (nonatomic) BOOL encoreProminent;
+@property (nonatomic, strong) id encoreTransition;
 + (instancetype)effectWithStyle:(NSInteger)style;
 @end
 
@@ -31,6 +32,7 @@ __attribute__((visibility("default")))
     copy.tintColor = self.tintColor;
     copy.style = self.style;
     copy.encoreProminent = self.encoreProminent;
+    copy.encoreTransition = self.encoreTransition;
     return copy;
 }
 - (BOOL)isEqual:(id)other {
@@ -39,13 +41,31 @@ __attribute__((visibility("default")))
     UIGlassEffect *o = (UIGlassEffect *)other;
     BOOL tintEq = (self.tintColor == o.tintColor) || [self.tintColor isEqual:o.tintColor];
     return self.style == o.style && self.isInteractive == o.isInteractive &&
-           self.encoreProminent == o.encoreProminent && tintEq;
+           self.encoreProminent == o.encoreProminent && self.encoreTransition == o.encoreTransition && tintEq;
 }
 - (NSUInteger)hash {
     return (NSUInteger)self.style ^ ((NSUInteger)self.isInteractive << 4) ^
            ((NSUInteger)self.encoreProminent << 5) ^ [self.tintColor hash];
 }
 @end
+
+// The Swift configuration is a value. Copy its own effect instead of
+// indexing a global table by an unstable address or sharing mutable state.
+extern void encoreEnableSymbolTransition17(void);
+void *encoreCopyTransitionEffect17(void *effect, void *transition) {
+    UIGlassEffect *original = (__bridge UIGlassEffect *)effect;
+    if (![original isKindOfClass:UIGlassEffect.class]) return NULL;
+    UIGlassEffect *copy = [original copy];
+    copy.encoreTransition = (__bridge id)transition;
+    if (transition) encoreEnableSymbolTransition17();
+    return (__bridge_retained void *)copy;
+}
+
+void *encoreCopyButtonTransition17(void *effect) {
+    UIGlassEffect *glass = (__bridge UIGlassEffect *)effect;
+    if (![glass isKindOfClass:UIGlassEffect.class]) return NULL;
+    return (__bridge_retained void *)glass.encoreTransition;
+}
 
 void *encoreButtonGlassEffect17(BOOL clear, BOOL prominent) {
     UIGlassEffect *e = [UIGlassEffect effectWithStyle:clear ? 1 : 0];

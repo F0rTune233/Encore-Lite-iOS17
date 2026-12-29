@@ -801,7 +801,7 @@ def main():
                             '-parse-as-library', '-emit-object', ROOT / 'tests/mobile/GlassClient26.swift',
                             '-o', client], check=True)
             names = subprocess.check_output(['nm', '-u', client], text=True).split()
-            features = ('glass', 'buttonsizing', 'buttonrole', 'defaultc5label', 'bottomaccessory',
+            features = ('glass', 'symbolcontenttransition', 'scrolledgeelementcontainerinteraction', 'buttonsizing', 'buttonrole', 'defaultc5label', 'bottomaccessory',
                         'labelreservediconwidth', 'labelicontotitlespacing', 'safeareabar',
                         'concentric', '4edgeo6corner', 'uicorner', 'cornerconfiguration',
                         'uitabaccessory', 'uitraittabaccessoryenvironment', 'uibarbuttonitemc5uikite5badge',

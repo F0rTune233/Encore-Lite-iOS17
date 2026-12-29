@@ -18,20 +18,18 @@
 #import <objc/runtime.h>
 
 #if ENCORE_SYSTEM >= 17 && defined(ENCORE_IOS26)
-extern UIVisualEffect *encoreGlassBlur(BOOL clear);
+extern void *encoreButtonGlassEffect17(BOOL clear, BOOL prominent);
 
 static UIButtonConfiguration *decorateGlass(UIButtonConfiguration *config, BOOL clear, BOOL prominent) {
     config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     UIBackgroundConfiguration *background = config.background;
-    background.visualEffect = encoreGlassBlur(clear);
+    background.visualEffect = CFBridgingRelease(encoreButtonGlassEffect17(clear, prominent));
     if (!prominent) background.backgroundColor = UIColor.clearColor;
-    background.strokeWidth = 1;
-    background.strokeColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
-        BOOL high = traits.accessibilityContrast == UIAccessibilityContrastHigh;
-        return [(dark || prominent ? UIColor.whiteColor : UIColor.blackColor)
-                colorWithAlphaComponent:high ? 0.65 : (dark || prominent ? 0.38 : 0.18)];
-    }];
+    else background.backgroundColorTransformer = ^UIColor *(UIColor *color) {
+        return UIAccessibilityIsReduceTransparencyEnabled() ? color : [color colorWithAlphaComponent:0.84];
+    };
+    background.strokeWidth = 0;
+    background.strokeColor = nil;
     config.background = background;
     return config;
 }
@@ -48,8 +46,35 @@ static id encoreGlassButtonFactory(Class cls, SEL selector) {
     return decorateGlass(config, clear, prominent);
 }
 
+extern void *encoreCopyButtonTransition17(void *effect);
+extern void *encoreCopyTransitionEffect17(void *effect, void *transition);
+extern void encoreEnableSymbolTransition17(void);
+static char transitionKey;
+
+static id encoreReadTransition(UIButtonConfiguration *config, SEL cmd) {
+    UIVisualEffect *effect = config.background.visualEffect;
+    return CFBridgingRelease(encoreCopyButtonTransition17((__bridge void *)effect)) ?:
+        objc_getAssociatedObject(config, &transitionKey);
+}
+
+static void encoreWriteTransition(UIButtonConfiguration *config, SEL cmd, id transition) {
+    UIBackgroundConfiguration *background = config.background;
+    UIVisualEffect *effect = background.visualEffect;
+    UIVisualEffect *copy = CFBridgingRelease(encoreCopyTransitionEffect17((__bridge void *)effect, (__bridge void *)transition));
+    if (copy) {
+        background.visualEffect = copy;
+        config.background = background;
+    }
+    objc_setAssociatedObject(config, &transitionKey, copy ? nil : transition, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (transition) encoreEnableSymbolTransition17();
+}
+
 __attribute__((constructor))
 static void installGlassButtonFactories(void) {
+    class_replaceMethod(UIButtonConfiguration.class, sel_registerName("symbolContentTransition"),
+                        (IMP)encoreReadTransition, "@@:");
+    class_replaceMethod(UIButtonConfiguration.class, sel_registerName("setSymbolContentTransition:"),
+                        (IMP)encoreWriteTransition, "v@:@");
     Class meta = object_getClass(UIButtonConfiguration.class);
     const char *names[] = {"glassButtonConfiguration", "clearGlassButtonConfiguration",
                            "prominentGlassButtonConfiguration", "prominentClearGlassButtonConfiguration"};
