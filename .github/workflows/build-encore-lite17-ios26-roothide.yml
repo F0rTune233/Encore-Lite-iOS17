@@ -82,6 +82,10 @@ jobs:
             -emit-object "$src/SearchToolbar26.swift" -o "$RUNNER_TEMP/search-toolbar.o"
           nm -gjU "$RUNNER_TEMP/search-toolbar.o" > "$RUNNER_TEMP/search-symbols"
           grep -F 'searchToolbarBehavioryQrAA06SearcheF0VFQOMQ' "$RUNNER_TEMP/search-symbols"
+          xcrun clang -fobjc-arc -fblocks -Wall -Werror -c tests/mobile/PropertyUpdates17.m -o "$RUNNER_TEMP/properties.o"
+          xcrun swiftc -parse-as-library "$src/PropertyUpdates17.swift" tests/mobile/CheckProperties17.swift \
+            "$RUNNER_TEMP/properties.o" -o "$RUNNER_TEMP/check-properties"
+          "$RUNNER_TEMP/check-properties"
           xcrun clang -Wall -Werror -c "$src/ContainerAccess17.c" -o "$RUNNER_TEMP/container.o"
           xcrun clang tests/mobile/ContainerAccess17.c "$RUNNER_TEMP/container.o" -o "$RUNNER_TEMP/check-container"
           "$RUNNER_TEMP/check-container"
