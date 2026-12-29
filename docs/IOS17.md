@@ -87,8 +87,8 @@ replaces the separate package. Keep only one installed.
   measure laid-out content height into iOS 17 `.presentationDetents([.height(...)])`.
 - **SwiftUI modifier & subview fixes**: chained `.containerValue(...)` modifiers now merge traits instead
   of overwriting earlier keys (`SubviewCollections.swift`); `_TaskModifier2` / `_TaskValueModifier2`
-  and `_TagTraitWritingModifier` (`MobileModifiers.swift`) now execute real iOS 17 tasks and tags
-  for iOS 18+/26+ deployment-target apps instead of being neutered to no-ops.
+  (`MobileModifiers.swift`) now execute real iOS 17 `Task` lifecycles (with `onAppear` / `onChange` /
+  `onDisappear` cancellation) for iOS 18+/26+ deployment-target apps instead of being neutered to no-ops.
 
 ### iOS 17 baseline in ios26.40
 

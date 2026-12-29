@@ -242,7 +242,9 @@ TIP_POPOVER = ('_$s7SwiftUI4ViewP6TipKitE07popoverD0_11isPresented16attachmentAn
                'QrAD0D0_pSg_AA7BindingVySbGSgAA017PopoverAttachmentJ0OAA0L0OSgyAD4TipsO6ActionVctF')
 SUBTITLE = '_$s7SwiftUI4ViewPAAE18navigationSubtitleyQrAA4TextVF'
 REQUIRED_UI = {SUBTITLE, SUBTITLE + 'QOMQ', TIP_POPOVER, TIP_POPOVER + 'QOMQ', '_$s7SwiftUI23_GeometryActionModifierVMn',
-                   '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc'}
+                   '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc',
+                   '_$s7SwiftUI14_TaskModifier2VMn', '_$s7SwiftUI19_TaskValueModifier2VMn',
+                   '_$s7SwiftUI24_TagTraitWritingModifierVMn'}
 TIP_CONTROLLER_17 = '_$s6TipKit0A23UIPopoverViewControllerC_10sourceItem13actionHandlerACx_So0c12Presentatione6SourceG0_pyAA4TipsO6ActionVctcAA0A0RzlufC'
 GLASS_EFFECT = '_$s7SwiftUI4ViewPAAE11glassEffect_2inQrAA5GlassV_qd__tAA5ShapeRd__lF'
 GLASS_MODIFIERS = {

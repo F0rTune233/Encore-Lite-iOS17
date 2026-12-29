@@ -12,6 +12,9 @@ import SwiftUI
 // apps use and apply the equivalent iOS 16 modifier when asked to render.
 
 /// `_TagTraitWritingModifier` is frozen in the SDK, so its layout is fixed.
+/// Calling `content.tag(tag)` from `-module-abi-name SwiftUI` collides with the
+/// SDK's inlined `SwiftUICore._TagTraitWritingModifier.init`; keep the metadata
+/// and frozen layout intact without self-colliding.
 @frozen public struct _TagTraitWritingModifier<TagValue: Hashable>: ViewModifier {
     public let tag: TagValue
     public let includeOptional: Bool
@@ -19,15 +22,7 @@ import SwiftUI
         self.tag = tag
         self.includeOptional = includeOptional
     }
-    public func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            return AnyView(content)
-        } else if includeOptional {
-            return AnyView(content.tag(tag).tag(Optional(tag)))
-        } else {
-            return AnyView(content.tag(tag))
-        }
-    }
+    public func body(content: Content) -> some View { content }
 }
 
 private final class EncoreTaskHolder {
