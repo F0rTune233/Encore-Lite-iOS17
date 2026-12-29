@@ -1,6 +1,6 @@
 // Encore Lite: the app that controls Encore Lite on the phone.
 //
-//   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
+//   App Store compatibility   always on: EncoreInstaller reports the store versions it chooses for each app (no switch)
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
 //   Apps                      those that need a newer iOS and what became of them, with Patch and Restore for each
 //   Live Log                  what encore-patch and its decryption helper write, as they write it
@@ -35,7 +35,6 @@ static void presentCredentials(UIViewController *from);       // CredentialsCont
 #endif
 static const BOOL kOnlyAsked = ENCORE_SYSTEM >= 17;
 
-static NSString *const kOffFile = @"/private/var/tmp/encore-installer.off";
 // For the standard iOS 17 build: a working app is only replaced by a version for a newer iOS if it has a file of its name, for a day
 // (installer/EncoreInstaller.m). The iOS 26 extended build installs those updates automatically and adapts them afterwards.
 static NSString *allowedFile(NSString *identifier) { return [@"/private/var/tmp/encore-update." stringByAppendingString:identifier]; }
@@ -168,11 +167,10 @@ static BOOL allowNetwork(void) {
     return done;
 }
 
-// ---- App Store compatibility ------------------------------------------------
+// ---- files as switches ------------------------------------------------------
 
-static BOOL there(NSString *file) { return !access(file.fileSystemRepresentation, F_OK); }
-static BOOL reportsNewer(void) { return !there(kOffFile); }
-// The switches are on without their file.
+// App Store compatibility has no switch: the installer always chooses each app's store version. Only the marker that
+// lets a working app receive an update (the standard build) and the manual-updates marker are still files.
 static NSString *setSwitch(NSString *file, BOOL on) {
     if (on) return unlink(file.fileSystemRepresentation) && errno != ENOENT ? @(strerror(errno)) : nil;
     int fd = open(file.fileSystemRepresentation, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
@@ -364,7 +362,7 @@ static NSURL *exportLogs(void) {
     collectDiagnostics();
     Zip *zip = [Zip new]; NSArray *apps = appList(); struct utsname machine; uname(&machine);
     NSMutableString *summary = [NSMutableString stringWithFormat:@"Encore Lite %@\nDate: %@\nModel: %s\niOS: %@\nApp Store compatibility: %@\nAutomatic updates: %@\nJailbreak: %@\nNetwork: %@\n",
-        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, reportsNewer() ? @"on" : @"off", updatesByItself() ? @"on" : @"off", jailbreakName(), networkState()];
+        packageVersion(), NSDate.date, machine.machine, UIDevice.currentDevice.systemVersion, @"always on", updatesByItself() ? @"on" : @"off", jailbreakName(), networkState()];
     NSDictionary *space = [NSFileManager.defaultManager attributesOfFileSystemForPath:NSHomeDirectory() error:nil];
     if (space[NSFileSystemFreeSize]) [summary appendFormat:@"Storage: %@ free of %@\n",
         [NSByteCountFormatter stringFromByteCount:[space[NSFileSystemFreeSize] longLongValue] countStyle:NSByteCountFormatterCountStyleFile],
@@ -381,7 +379,8 @@ static NSURL *exportLogs(void) {
     for (NSString *path in logFiles()) add(path, @"logs");
     add(@"/private/var/tmp/encore-launch.plist", @"state");
     add(stateFile(@"decrypting.log"), @"logs");
-    for (NSString *name in @[@"status.plist", @"working.plist", @"result.plist", @"failures.plist", @"skip.plist"]) add(stateFile(name), @"state");
+    for (NSString *name in @[@"status.plist", @"working.plist", @"result.plist", @"failures.plist", @"skip.plist", @"versions.plist", @"installed-apps.plist"])
+        add(stateFile(name), @"state");
     NSData *failed = failedInstalls();
     [summary appendFormat:@"Installer log: %@\n", access([kInstaller stringByAppendingPathComponent:@"mobile_installation.log.0"].fileSystemRepresentation, R_OK) ? @(strerror(errno)) : failed ? @"has failed installs" : @"no failed installs"];
     if (failed) [zip add:@"logs/failed-installs.log" data:failed];
@@ -850,22 +849,53 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
     return NSOrderedSame;
 }
 
-// The App Store's daemon knows which installed apps have an update, but not what they need: that is in Apple's public list of apps.
-// Nothing is installed by this. The daemon is asked for a fresh list first: its own can be months old.
+// The App Store's update list is fetched as iOS 18.7, so it no longer names apps whose next version needs a newer iOS.
+// Those are found here instead: every installed App Store app is asked about through Apple's public lookup service.
+// Only versions above the update-list baseline (iOS 18.7) are kept. Nothing is installed by this.
+static NSString *const kUpdateBaseline = @"18.7";
+
+// Apple's storefront numbers (the first part of X-Apple-Store-Front), as country:number. The App Store's metadata
+// next to each app says which storefront it was bought in; apps from different Apple IDs can differ.
+static NSString *countryForStorefront(NSString *storefront) {
+    static NSDictionary<NSString *, NSString *> *byNumber; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *const table = @"us:143441 fr:143442 de:143443 gb:143444 at:143445 be:143446 fi:143447 gr:143448 ie:143449 it:143450 lu:143451 nl:143452 pt:143453 es:143454 ca:143455 se:143456 no:143457 dk:143458 ch:143459 au:143460 nz:143461 jp:143462 hk:143463 sg:143464 cn:143465 kr:143466 in:143467 mx:143468 ru:143469 tw:143470 vn:143471 za:143472 my:143473 ph:143474 th:143475 id:143476 pk:143477 pl:143478 sa:143479 tr:143480 ae:143481 hu:143482 cl:143483 np:143484 pa:143485 lk:143486 ro:143487 mv:143488 cz:143489 il:143491 ua:143492 kw:143493 hr:143494 cr:143495 sk:143496 lb:143497 qa:143498 si:143499 rs:143500 co:143501 ve:143502 br:143503 gt:143504 ar:143505 sv:143506 pe:143507 do:143508 ec:143509 hn:143510 jm:143511 ni:143512 py:143513 uy:143514 mo:143515 eg:143516 kz:143517 ee:143518 lv:143519 lt:143520 mt:143521 md:143523 am:143524 bw:143525 bg:143526 ci:143527 jo:143528 ke:143529 mk:143530 mg:143531 ml:143532 mu:143533 ne:143534 sn:143535 tn:143536 ug:143537 ai:143538 bs:143539 ag:143540 bb:143541 bm:143542 vg:143543 ky:143544 dm:143545 gd:143546 ms:143547 kn:143548 lc:143549 vc:143550 tt:143551 tc:143552 gy:143553 sr:143554 bz:143555 bo:143556 cy:143557 is:143558 bh:143559 bn:143560 ng:143561 om:143562 dz:143563 ao:143564 by:143565 uz:143566 ly:143567 az:143568 mm:143570 ye:143571 tz:143572 gh:143573 cm:143574 al:143575 bj:143576 bt:143577 bf:143578 kh:143579 cv:143580 td:143581 cg:143582 fj:143583 gm:143584 gw:143585 kg:143586 la:143587 lr:143588 mw:143589 mr:143590 fm:143591 mn:143592 mz:143593 na:143594 pw:143595 pg:143597 st:143598 sc:143599 sl:143600 sb:143601 sz:143602 tj:143603 tm:143604 zw:143605 nr:143606 to:143608 vu:143609 af:143610 ba:143612 cd:143613 ga:143614 ge:143615 iq:143617 me:143619 ma:143620 rw:143621 zm:143622 xk:143624";
+        NSMutableDictionary<NSString *, NSString *> *map = [NSMutableDictionary dictionary];
+        for (NSString *pair in [table componentsSeparatedByString:@" "]) {
+            NSArray<NSString *> *parts = [pair componentsSeparatedByString:@":"];
+            if (parts.count == 2) map[parts[1]] = parts[0];
+        }
+        byNumber = map;
+    });
+    return storefront.length ? byNumber[storefront] : nil;
+}
+static NSString *countryOfApp(NSDictionary *app) {
+    NSString *code = countryForStorefront(text(app[@"storefront"]));
+    if (code.length) return code;
+    // Older metadata may have no storefront number; its age-rating region is usually the same country.
+    NSString *region = text(app[@"region"]).lowercaseString;
+    return region.length == 2 ? region : @"us";
+}
+static NSString *stateStamp(NSString *path) {
+    struct stat st; if (stat(path.fileSystemRepresentation, &st)) return nil;
+    return [NSString stringWithFormat:@"%lld:%lld:%llu", (long long)st.st_mtime, (long long)st.st_size, (unsigned long long)st.st_ino];
+}
+
 @interface NewerVersions : NSObject
-@property (nonatomic, readonly) NSArray<NSDictionary *> *apps;      // id, name, version, minimum, track; nil before the first answer
+@property (nonatomic, readonly) NSArray<NSDictionary *> *apps;      // id, name, version, minimum, installed, track; nil before the first answer
 @property (nonatomic, readonly) BOOL loading;
 @property (nonatomic, readonly) NSString *error;
 + (instancetype)shared;
 - (void)load:(BOOL)again;
 @end
-@implementation NewerVersions { NSArray<NSDictionary *> *_apps; NSDate *_when; NSObject *_run; }
-// Without what was updated since: the daemon's list lags behind.
+@implementation NewerVersions { NSArray<NSDictionary *> *_apps; NSDate *_when; NSObject *_run; NSString *_installedStamp; NSInteger _misses; }
+// Hide what has been updated since the answer: versions.plist has the version installed now.
 - (NSArray<NSDictionary *> *)apps {
     NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")];
     return [_apps filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *app, NSDictionary *bindings) {
         NSString *now = text(notes[app[@"id"]][@"now"][@"version"]);
-        return !now.length || compareVersions(now, app[@"version"]) != NSOrderedSame;
+        if (!now.length) now = text(app[@"installed"]);
+        return !now.length || compareVersions(app[@"version"], now) == NSOrderedDescending;
     }]];
 }
 + (instancetype)shared { static NewerVersions *one; static dispatch_once_t once; dispatch_once(&once, ^{ one = [self new]; }); return one; }
@@ -879,60 +909,80 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
     });
 }
 - (void)load:(BOOL)again {
-    if (!again && (_loading || (_when && _when.timeIntervalSinceNow > -1800))) return;
-    dlopen("/System/Library/PrivateFrameworks/AppStoreDaemon.framework/AppStoreDaemon", RTLD_LAZY);
-    id store = [NSClassFromString(@"ASDSoftwareUpdatesStore") new]; NSObject *run = _run = [NSObject new];
-    SEL reload = NSSelectorFromString(@"reloadFromServerWithCompletionBlock:"), get = NSSelectorFromString(@"getUpdatesWithCompletionBlock:");
-    _loading = YES; _error = nil; [self changed];
-    if (![store respondsToSelector:reload] || ![store respondsToSelector:get]) { [self end:run apps:nil error:EL(@"newer.missing")]; return; }
-    ((void (*)(id, SEL, id))objc_msgSend)(store, reload, ^(id first, id second) {
-        ((void (*)(id, SEL, id))objc_msgSend)(store, get, ^(NSArray *updates, NSError *error) {
-            if ([updates isKindOfClass:NSArray.class]) [self lookUp:updates run:run];
-            else [self end:run apps:nil error:error.localizedDescription ?: EL(@"newer.silent")];
-        });
-    });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self end:run apps:nil error:EL(@"newer.silent")]; });
+    NSString *path = stateFile(@"installed-apps.plist");
+    NSArray *installed = [NSArray arrayWithContentsOfFile:path];
+    NSString *stamp = stateStamp(path);
+    if (![installed isKindOfClass:NSArray.class] || !stamp.length) {
+        // The root daemon writes this list; on the first launch after an update it may not have run yet.
+        if (_loading) return;               // already waiting for the daemon
+        askForList();
+        if (_misses++ < 15) {
+            _loading = YES; _error = nil; [self changed];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self load:YES]; });
+        } else {
+            _misses = 0;
+            [self end:nil apps:nil error:EL(@"newer.notready")];
+        }
+        return;
+    }
+    _misses = 0;
+    if (!again && (_loading || (_when && _when.timeIntervalSinceNow > -1800 && [stamp isEqual:_installedStamp]))) return;
+    NSObject *run = _run = [NSObject new];
+    _installedStamp = stamp; _loading = YES; _error = nil; [self changed];
+    [self lookUp:installed run:run];
 }
-- (void)lookUp:(NSArray *)updates run:(NSObject *)run {
-    NSMutableDictionary<NSString *, NSMutableArray<NSString *> *> *byCountry = [NSMutableDictionary dictionary]; NSMutableDictionary *installed = [NSMutableDictionary dictionary];
-    NSRegularExpression *country = [NSRegularExpression regularExpressionWithPattern:@"apps\\.apple\\.com/([a-z]{2})/" options:0 error:nil];
-    for (id update in updates) {
-        NSDictionary *raw = [update respondsToSelector:NSSelectorFromString(@"rawUpdateDictionary")] ? [update valueForKey:@"rawUpdateDictionary"] : nil;
-        if (![raw isKindOfClass:NSDictionary.class]) continue;
-        NSString *track = [NSString stringWithFormat:@"%@", raw[@"id"]], *identifier = text(raw[@"bundleId"]), *url = text(raw[@"url"]);
-        if (track.longLongValue <= 0 || !identifier.length) continue;
-        NSTextCheckingResult *m = [country firstMatchInString:url options:0 range:NSMakeRange(0, url.length)];
-        NSString *code = m ? [url substringWithRange:[m rangeAtIndex:1]] : @"us";
+- (void)lookUp:(NSArray *)installed run:(NSObject *)run {
+    NSMutableDictionary<NSString *, NSDictionary *> *byTrack = [NSMutableDictionary dictionary];
+    for (NSDictionary *app in installed) {
+        if (![app isKindOfClass:NSDictionary.class]) continue;
+        NSString *identifier = text(app[@"id"]), *track = text(app[@"track"]), *version = text(app[@"version"]);
+        if (!identifier.length || !track.length || track.longLongValue <= 0 || !version.length) continue;
+        byTrack[track] = @{@"id": identifier, @"name": text(app[@"name"]), @"version": version, @"country": countryOfApp(app)};
+    }
+    NSMutableDictionary<NSString *, NSMutableArray<NSString *> *> *byCountry = [NSMutableDictionary dictionary];
+    for (NSString *track in byTrack) {
+        NSString *code = byTrack[track][@"country"];
         if (!byCountry[code]) byCountry[code] = [NSMutableArray array];
-        [byCountry[code] addObject:track]; installed[track] = identifier;
+        [byCountry[code] addObject:track];
     }
     NSMutableArray *found = [NSMutableArray array]; __block NSError *failed = nil; dispatch_group_t group = dispatch_group_create();
-    // With compatibility on and a credential saved, EncoreInstaller tells the App Store iOS 27.2.1 and can install iOS 26
-    // apps, so their updates are listed too. Whether an update needs a newer iOS is still measured against this phone's
-    // real iOS: those updates now install normally and are adapted automatically, and this list is their shortcut.
-    const BOOL offers26 = reportsNewer() && ELFairPlayHasCredentials();
-    // The App Store's update list is fetched as iOS 18.7, so only apps that need more than that are left for this list.
-    NSString *system = reportsNewer() ? @"18.7" : UIDevice.currentDevice.systemVersion;
+    // Whether an update needs a newer iOS is measured against the 18.7 update-list baseline: what the App Store's own
+    // list already offers needs no entry here. With a credential, iOS 26+ versions can be downloaded and adapted too.
+    const BOOL offers26 = ELFairPlayHasCredentials();
+    NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    config.timeoutIntervalForRequest = 15; config.timeoutIntervalForResource = 30;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
     for (NSString *code in byCountry) for (NSUInteger i = 0; i < byCountry[code].count; i += 50) {
         NSArray *some = [byCountry[code] subarrayWithRange:NSMakeRange(i, MIN(50, byCountry[code].count - i))];
         NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/lookup?entity=software&country=%@&id=%@", code, [some componentsJoinedByString:@","]]];
+        if (!url) { failed = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorBadURL userInfo:nil]; continue; }
         dispatch_group_enter(group);
-        [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        [[session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSDictionary *answer = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
             NSArray *results = [answer isKindOfClass:NSDictionary.class] && [answer[@"results"] isKindOfClass:NSArray.class] ? answer[@"results"] : nil;
             @synchronized (found) {
                 if (!results) failed = error ?: [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorBadServerResponse userInfo:nil];
                 for (NSDictionary *app in results) {
                     if (![app isKindOfClass:NSDictionary.class]) continue;
-                    NSString *track = [NSString stringWithFormat:@"%@", app[@"trackId"]], *minimum = text(app[@"minimumOsVersion"]);
-                    if (!installed[track] || !minimum.length || (minimum.integerValue >= 26 && !offers26) || compareVersions(minimum, system) != NSOrderedDescending) continue;
-                    [found addObject:@{@"id": installed[track], @"track": track, @"name": text(app[@"trackName"]), @"version": text(app[@"version"]), @"minimum": minimum}];
+                    id rawTrack = app[@"trackId"];
+                    NSString *track = [rawTrack isKindOfClass:NSString.class] ? rawTrack : [rawTrack isKindOfClass:NSNumber.class] ? [rawTrack stringValue] : nil;
+                    if (!track.length) continue;
+                    NSDictionary *known = byTrack[track];
+                    NSString *identifier = text(app[@"bundleId"]), *latest = text(app[@"version"]), *minimum = text(app[@"minimumOsVersion"]);
+                    if (!known || !latest.length || !minimum.length) continue;
+                    if (identifier.length && ![identifier isEqual:known[@"id"]]) continue;
+                    if (compareVersions(latest, known[@"version"]) != NSOrderedDescending) continue;         // already installed
+                    if (compareVersions(minimum, kUpdateBaseline) != NSOrderedDescending) continue;         // the normal update list has it
+                    if (minimum.integerValue >= 26 && !offers26) continue;
+                    NSString *name = text(app[@"trackName"]); if (!name.length) name = known[@"name"];
+                    [found addObject:@{@"id": known[@"id"], @"track": track, @"name": name, @"version": latest, @"minimum": minimum, @"installed": known[@"version"]}];
                 }
             }
             dispatch_group_leave(group);
         }] resume];
     }
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        [session finishTasksAndInvalidate];
         // Half a list would look like all of it.
         if (failed) { [self end:run apps:nil error:failed.localizedDescription]; return; }
         [self end:run apps:[found sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"name" ascending:YES selector:@selector(localizedCaseInsensitiveCompare:)]]] error:nil];
@@ -1017,8 +1067,15 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
     [NewerVersions.shared load:NO];
 }
 - (void)again { [NewerVersions.shared load:YES]; }
-- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self changed]; }
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [NewerVersions.shared load:NO]; [self changed]; }
 - (void)changed { _notes = versionNotes(); _apps = NewerVersions.shared.apps; if (!NewerVersions.shared.loading) [self.refreshControl endRefreshing]; [self.tableView reloadData]; }
+// The version installed now, with its App Store number when versions.plist has one.
+- (NSString *)have:(NSDictionary *)app {
+    NSDictionary *now = _notes[app[@"id"]][@"now"];
+    if ([now isKindOfClass:NSDictionary.class] && text(now[@"version"]).length) return versionName(now);
+    NSString *installed = text(app[@"installed"]);
+    return installed.length ? installed : @"?";
+}
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return MAX((NSInteger)_apps.count, 1); }
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section { return _apps.count ? EL(@"newer.header") : nil; }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section { return NewerVersions.shared.error ?: EL(@"newer.footer"); }
@@ -1031,7 +1088,7 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
     } else {
         NSDictionary *app = apps[at.row];
         content.text = app[@"name"]; content.textProperties.numberOfLines = 1;
-        content.secondaryText = [NSString stringWithFormat:EL(@"newer.needs"), text(_notes[app[@"id"]][@"now"][@"version"]).length ? _notes[app[@"id"]][@"now"][@"version"] : @"?", app[@"version"], app[@"minimum"]];
+        content.secondaryText = [NSString stringWithFormat:EL(@"newer.needs"), [self have:app], app[@"version"], app[@"minimum"]];
         content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
         content.image = iconOf(app[@"id"]);
         content.imageProperties.maximumSize = content.imageProperties.reservedLayoutSize = CGSizeMake(36, 36);
@@ -1050,7 +1107,7 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
     if (at.row >= (NSInteger)_apps.count) return;
     NSDictionary *app = _apps[at.row];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"newer.ask"), app[@"name"]]
-        message:[NSString stringWithFormat:EL(@"newer.warning"), versionName(_notes[app[@"id"]][@"now"]), app[@"version"], app[@"minimum"]] preferredStyle:UIAlertControllerStyleAlert];
+        message:[NSString stringWithFormat:EL(@"newer.warning"), [self have:app], app[@"version"], app[@"minimum"]] preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"newer.open") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         // The install hook keeps working apps as they are, unless the update was started here.
         NSString *file = allowedFile(app[@"id"]);
@@ -1067,7 +1124,7 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 }
 @end
 
-enum { SectionSwitch, SectionNewer, SectionUpdates, SectionAppsOlder, SectionApps26, SectionFiles, SectionLogs, SectionCount };
+enum { SectionNewer, SectionUpdates, SectionAppsOlder, SectionApps26, SectionFiles, SectionLogs, SectionCount };
 static const NSInteger kFirstOther = kOnlyAsked ? SectionLogs : SectionFiles;       // of the second tab; those before it are on the home tab
 
 static NSString *const kClear = @"logs";    // a request without an app
@@ -1080,7 +1137,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSDictionary *_working;
     NSMutableDictionary<NSString *, NSDate *> *_asked;      // and when
     NSCache<NSString *, UIImage *> *_icons;
-    UISwitch *_switch, *_updates;
+    UISwitch *_updates;
     NSMutableSet<NSString *> *_offered;         // exported files the share sheet was opened for
     NSTimer *_timer;
     BOOL _exporting;
@@ -1096,8 +1153,6 @@ static NSString *const kClear = @"logs";    // a request without an app
     UIBarButtonItem *gear = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"gearshape"] style:UIBarButtonItemStylePlain target:self action:@selector(openCredentials)];
     gear.accessibilityLabel = EL(@"cred.title");
     self.navigationItem.rightBarButtonItem = gear;
-    _switch = [UISwitch new];
-    [_switch addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
     _updates = [UISwitch new];
     [_updates addTarget:self action:@selector(switchedUpdates) forControlEvents:UIControlEventValueChanged];
 
@@ -1123,9 +1178,9 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (void)resume {
     [self pause];
     _timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(refresh) userInfo:nil repeats:YES];
-    _switch.on = reportsNewer(); _updates.on = updatesByItself();
+    _updates.on = updatesByItself();
     if (kOnlyAsked && !_troubleshooting) askForList();
-    if (kOnlyAsked && _switch.on && !_troubleshooting) [NewerVersions.shared load:NO];
+    if (kOnlyAsked && !_troubleshooting) [NewerVersions.shared load:NO];
     [self refresh];
 }
 - (void)pause { [_timer invalidate]; _timer = nil; }
@@ -1145,12 +1200,6 @@ static NSString *const kClear = @"logs";    // a request without an app
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"ok") style:UIAlertActionStyleDefault handler:nil]];
     UIViewController *top = self.tabBarController ?: self;          // the other tab may be in front
     [(top.presentedViewController ?: top) presentViewController:alert animated:YES completion:nil];
-}
-- (void)switched {
-    NSString *error = setSwitch(kOffFile, _switch.on);
-    if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
-    [NewerVersions.shared load:YES];        // also when off: the App Store must not go on offering what it was given before
-    [self.tableView reloadData];
 }
 - (void)switchedUpdates {
     NSString *error = setSwitch(manualFile(), _updates.on);
@@ -1203,7 +1252,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     if (section == SectionApps26) return (NSInteger)[self appsForSection:section].count;
     if (section == SectionUpdates) return kOnlyAsked ? [self updatable].count > 0 : _updates.on ? 1 : 2;
     if (section == SectionLogs) return 4;
-    if (section == SectionNewer) return kOnlyAsked ? 1 + _switch.on : 0;
+    if (section == SectionNewer) return kOnlyAsked ? 2 : 0;
     return 1;
 }
 // A section without rows takes no room.
@@ -1220,7 +1269,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)index {
     const NSInteger section = [self kind:index];
     if (section == SectionLogs) return EL(@"logs.hint");
-    if (section == SectionNewer) return kOnlyAsked && _switch.on ? EL(@"newer.hint") : nil;
+    if (section == SectionNewer) return kOnlyAsked ? EL(@"newer.hint") : nil;
     if (section == SectionFiles) return kOnlyAsked ? EL(@"storage.hint") : nil;
     if (section == SectionAppsOlder) return kOnlyAsked ? EL(@"apps.hint17") : _apps.count ? EL(@"apps.hint") : nil;
     if (section == SectionApps26) {
@@ -1230,24 +1279,14 @@ static NSString *const kClear = @"logs";    // a request without an app
     }
     if (section == SectionUpdates) return kOnlyAsked ? nil : _updates.on ? EL(@"updates.on")
         : EL(@"updates.off");
-    if (kOnlyAsked) {
-        if (!_switch.on) return EL(@"hook.off");
-        // The installer's answer depends on whether a credential is saved; say which answer the App Store gets.
-        return [NSString stringWithFormat:@"%@\n\n%@", EL(@"hook.on"),
-            [NSString stringWithFormat:EL(@"hook.reports"), ELFairPlayHasCredentials() ? @"27.2.1" : @"18.7"]];
-    }
-    return _switch.on ? EL(@"store.enabled")
-        : [NSString stringWithFormat:EL(@"store.disabled"), UIDevice.currentDevice.systemVersion];
+    return nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     const NSInteger kind = [self kind:at.section];
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
-    if (kind == SectionSwitch) {
-        content.text = kOnlyAsked ? EL(@"hook") : EL(@"store.compatibility");
-        cell.accessoryView = _switch;
-    } else if (kind == SectionUpdates && (kOnlyAsked || at.row == 1)) {
+    if (kind == SectionUpdates && (kOnlyAsked || at.row == 1)) {
         const NSUInteger count = [self updatable].count;
         content.text = count ? [NSString stringWithFormat:EL(@"updates.all.count"), (unsigned long)count] : EL(@"updates.all");
         content.textProperties.color = count ? self.view.tintColor : UIColor.secondaryLabelColor;
@@ -1255,7 +1294,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     } else if (kind == SectionUpdates) {
         content.text = EL(@"updates");
         cell.accessoryView = _updates;
-    } else if (kind == SectionNewer && at.row == _switch.on) {
+    } else if (kind == SectionNewer && at.row == 1) {
         content = [UIListContentConfiguration valueCellConfiguration];
         content.text = EL(@"versions"); content.secondaryText = [NSString stringWithFormat:@"%lu", (unsigned long)VersionsController.updated.count];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -1318,7 +1357,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     UITableViewCell *cell = [table cellForRowAtIndexPath:at];
     const NSInteger kind = [self kind:at.section];
     if (kind == SectionLogs && at.row == 0) [self.navigationController pushViewController:[LogController new] animated:YES];
-    if (kind == SectionNewer) [self.navigationController pushViewController:at.row == _switch.on ? [VersionsController new] : [NewerController new] animated:YES];
+    if (kind == SectionNewer) [self.navigationController pushViewController:at.row == 1 ? [VersionsController new] : [NewerController new] animated:YES];
     if (kind == SectionFiles) [self.navigationController pushViewController:[StoredController new] animated:YES];
     if (kind == SectionLogs && at.row == 1) [self.navigationController pushViewController:[CrashController new] animated:YES];
     if (kind == SectionLogs && at.row == 2 && !_exporting) [self exportFrom:cell];
@@ -1827,7 +1866,7 @@ static void presentCredentials(UIViewController *from) {
     removeZips();                           // of an export that was cut off
     // Not here: the answer comes from another process. What was asked for before it did not get through, so ask again.
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        if (allowNetwork() && reportsNewer()) dispatch_async(dispatch_get_main_queue(), ^{ [NewerVersions.shared load:YES]; });
+        if (allowNetwork()) dispatch_async(dispatch_get_main_queue(), ^{ [NewerVersions.shared load:YES]; });
     });
     // encore-patch sends them in this app's name.
     [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError *error) {}];

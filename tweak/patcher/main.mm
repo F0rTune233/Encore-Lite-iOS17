@@ -152,11 +152,27 @@ static void say(NSString *format, ...) {
 static NSString *const kFairPlayDir = @"/private/var/tmp/encore-fairplay";
 static NSString *text(id v);            // defined with the file helpers below
 
+// The App Store's metadata next to an installed app: the item ID and the storefront it was bought in. Apps bought
+// with different Apple IDs can come from different storefronts.
+static NSDictionary *iTunesMetadataForApp(NSString *appPath) {
+    return [NSDictionary dictionaryWithContentsOfFile:
+        [appPath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
+}
+static NSString *storefrontOfApp(NSDictionary *metadata) {
+    id download = metadata[@"com.apple.iTunesStore.downloadInfo"];
+    id account = [download isKindOfClass:NSDictionary.class] ? download[@"accountInfo"] : nil;
+    NSDictionary *info = [account isKindOfClass:NSDictionary.class] ? account : nil;
+    for (NSString *key in @[@"AccountStoreFront", @"accountStoreFront", @"storefront", @"storeFront", @"StoreFront"]) {
+        NSString *value = text(info[key] ?: metadata[key]);
+        if (value.length) return [value componentsSeparatedByString:@"-"].firstObject;
+    }
+    return @"";
+}
+
 // The Apple ID in the App Store's metadata of an installed app, if it tells one. Different iTunes versions use
 // different keys for it.
 static NSString *fairplayAppleIDForAppPath(NSString *appPath) {
-    NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:
-        [appPath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
+    NSDictionary *metadata = iTunesMetadataForApp(appPath);
     for (NSString *key in @[@"appleId", @"apple-id", @"userName", @"downloader-id"]) {
         NSString *value = text(metadata[key]);
         if (value.length) return value;
@@ -1528,8 +1544,18 @@ static void report() {
     static std::mutex one; std::lock_guard<std::mutex> lock(one);
     NSArray *skipped = [NSArray arrayWithContentsOfFile:statePath(@"skip.plist")];
     NSDictionary *failures = [NSDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")];
-    NSMutableArray *out = [NSMutableArray array];
+    NSMutableArray *out = [NSMutableArray array], *installed = [NSMutableArray array];
     for (auto &a : installedApps()) @autoreleasepool {
+        // Every app, including those that need no patch: the control app asks Apple about all of them to find updates
+        // that the iOS 18.7 update list no longer names (versions that need iOS 26 or later).
+        NSDictionary *info = infoOf(a.path), *metadata = iTunesMetadataForApp(a.path);
+        NSString *version = text(info[@"CFBundleShortVersionString"]); if (!version.length) version = a.version;
+        id item = metadata[@"itemId"];
+        NSString *track = [item isKindOfClass:NSNumber.class] ? [item stringValue] : text(item);
+        id ratings = metadata[@"appAgeRatings"];
+        NSString *region = [ratings isKindOfClass:NSDictionary.class] ? text([[ratings allKeys] firstObject]) : @"";
+        [installed addObject:@{@"id": a.identifier, @"name": a.name, @"version": version ?: @"", @"minimum": a.minimum ?: @"",
+                               @"track": track ?: @"", @"storefront": storefrontOfApp(metadata), @"region": region ?: @""}];
         // Apps that run as the App Store delivered them (including those whose Info.plist asks for a newer iOS but whose
         // program does not) need no patch; keep them out of the list.
         if ((!a.needsNewer && !a.decrypted) || access(a.path.fileSystemRepresentation, F_OK)) continue;
@@ -1556,6 +1582,7 @@ static void report() {
         [out addObject:entry];
     }
     tell(@"status.plist", out);
+    tell(@"installed-apps.plist", installed);
     // What the FairPlay tab can decrypt to an IPA: installed apps whose program is still encrypted, whether or not
     // they need a newer iOS. Read from the load commands only.
     NSMutableArray *encrypted = [NSMutableArray array];
@@ -1941,6 +1968,7 @@ static bool serveRequests() {
 // Patches what the App Store installed or updated since the last run. An app that fails is tried again on later runs
 // (the phone may have been locked), three times for each version.
 // Says whether another pass is needed: launchd does not report apps that arrive meanwhile.
+static void noteVersions();
 static bool automaticPass() {
     shortenLog();
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:kWork error:nil])        // of a killed run
@@ -1948,6 +1976,7 @@ static bool automaticPass() {
     removeOldExports();
     serveRequests();
     sleep(4);                               // an app is registered shortly after its folder appears
+    noteVersions();                         // versions replaced since the last pass, including the App Store's own updates
     const struct timespec before = appsChanged();
     int patched = 0; auto apps = installedApps(); const bool manual = manualUpdates();
     refreshEmbedded(apps, manual);

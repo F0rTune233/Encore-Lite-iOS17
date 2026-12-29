@@ -29,7 +29,7 @@ Synced from upstream 0.5.0 to 0.5.5:
   an error ([ExceptionPorts17.c](../tweak/ios17/compat/ExceptionPorts17.c), 0.5.5).
 - The control app allows itself Wi-Fi and mobile data again after each registration (0.5.4), so an update of the package no
   longer leaves it without network; Export Logs reports the current state. App Store requests also replace the iOS version
-  and build in their User-Agent each time the compatibility switch changes (0.5.1).
+  and build in their User-Agent whenever the reported version changes (0.5.1; the compatibility switch was removed in ios26.37).
 - The isolated-deinit backport (`shims/missing/runtime/DeinitOnExecutor.c`) runs the isolated deinit of a default actor in
   place when the last reference is released off its executor, as Apple's runtime does after its internal `tryLock`.
   Enqueuing that deinit as a job on the actor itself retained it while being deallocated, so iOS 17's runtime aborted in
@@ -69,6 +69,23 @@ the memory limit, and features that need a whole framework of iOS 18, such as Vi
 Apps that require iOS 26 can be downloaded, decrypted and patched when a credential is saved (below); features that need iOS 26 frameworks
 which were not backported may still be missing.
 
+## Changes since 0.4.15-ios17.0-ios26.36
+
+- **Apps You Can Update finds updates that need iOS 26 or later again.** Since the update list is fetched as iOS 18.7,
+  the App Store no longer names those updates. The list now reads every installed app from `installed-apps.plist`
+  (written by `encore-patch`), asks Apple's public lookup service about them in batches, grouped by the storefront in
+  each app's `iTunesMetadata.plist`, and lists a newer version whose minimum iOS is above 18.7. iOS 26 versions need a
+  saved credential; apps that need no patch are checked too, while still staying out of the Apps lists.
+- **Previous Versions records updates in the extended build again.** `noteVersions()` now runs in `encore-patch auto`
+  as well as `requests`. The version replaced by an App Store update is written to `versions.plist` before the new one
+  is patched; Previous Versions still only lists apps whose installed version needs a newer iOS than the phone.
+- **The App Store compatibility switch is gone.** Smart per-app version reporting is always on: update lists as iOS
+  18.7, downloads as 17.0/18.7/27.2.1 according to each app's minimum iOS (27.2.1 only when a credential is saved).
+  The old `/private/var/tmp/encore-installer.off` file is ignored and removed at install. "Get Newer iOS Apps" no
+  longer appears on the home tab. The credential manager and routing are unchanged.
+- **More diagnostics.** Export Logs now also includes `versions.plist` and `installed-apps.plist` (app IDs, versions and
+  storefront numbers; no credentials).
+
 ## Changes since 0.4.15-ios17.0-ios26.35
 
 - **Apps that need no patch are no longer listed.** `report()` now omits apps that run as the App Store delivered them,
@@ -91,14 +108,16 @@ Released as [ios26.36](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/
 - **App updates are installed and then adapted.** The App Store offers versions for iOS 18 (and iOS 26 while a credential is
   saved) also for installed apps; the extended build lets those updates install and `encore-patch` adapts them afterwards,
   as the package for iOS 18 does. The standard iOS 17 build keeps its update hold and `/private/var/tmp/encore-update.<bundle id>`
-  markers. `Apps You Can Update` still lists them and can start an update now; it no longer blocks other paths. To make the
-  list, the control app asks Apple's public lookup service (`itunes.apple.com/lookup`) what the apps with an update need.
+  markers. `Apps You Can Update` checks every installed app with Apple's public lookup service (`itunes.apple.com/lookup`)
+  and lists the versions that need more than the iOS 18.7 update-list baseline; the App Store's own update list cannot
+  name those, because it is also fetched as iOS 18.7.
 - **Crash reporters are refused from 17.2 on.** Since iOS 17.2 the kernel can end an app whose crash reporter asks for its exceptions the usual
   way; Claude was gone at launch. `compat/ExceptionPorts17.c` answers such a request with no handlers and a success, only in the libraries
   for 17.2 and 17.3; an error made Microsoft Teams give back ports it never had and end too.
 - **Previous versions are noted for apps that need patching.** `versions.plist`, in the state folder, has the version of
-  each such app and the ones before, with the App Store's identifier of the version. Apps that run as the App Store
-  delivered them are not listed and do not keep Previous Versions entries.
+  each such app and the ones before, with the App Store's identifier of the version. In the extended build
+  `encore-patch auto` records them as well; apps that run as the App Store delivered them are not listed and do not keep
+  Previous Versions entries.
 - **A library for each system.** 17.0, 17.1, 17.2 and 17.3 each have their own `EncoreApps16.dylib` (the name the shims look for). iOS 17
   already has much of what iOS 16 lacks, such as Observation and SwiftData, and a type that exists twice breaks apps, so a library
   never has a type its system has.
@@ -124,7 +143,8 @@ Released as [ios26.36](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/
   are managed from the gear and decryption happens automatically during Patch. Exporting an app as an IPA,
   TestFlight betas, and the App Store page without its "Requires iOS" banner are for iOS 16 only.
 
-`/private/var/tmp/encore-installer.off` turns the hook off, as on iOS 16.
+App Store compatibility is always on; there is no switch. An old `/private/var/tmp/encore-installer.off` file is no
+longer read and is removed when the package is installed.
 
 ## iOS 26+ compatibility (experimental)
 

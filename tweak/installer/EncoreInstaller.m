@@ -3,7 +3,8 @@
 // Loaded into installd and its helpers, where the installer compares an app's minimum version with the system's, and
 // into appstored, where the App Store tells Apple which version to send. Apps from Apple are left alone. Also loaded into
 // the App Store and TestFlight for their local compatibility checks.
-// Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
+// Compatibility is always on in the iOS 17 packages: there is no switch. The store versions chosen below are always
+// reported, each app download according to its minimum iOS.
 // Built with ENCORE_SYSTEM=17, an app that works on this iOS is not replaced by a version that needs a newer one unless the
 // control app allowed it for this app within the last day (kAllowed, followed by its identifier). The iOS 26 extended build
 // installs those updates too and adapts them afterwards, like the package for iOS 18; there is no hold there.
@@ -36,7 +37,13 @@ static NSString *const kLegacyVersion = @"17.0", *const kLegacyBuild = @"21A329"
 #ifndef ENCORE_SYSTEM
 #define ENCORE_SYSTEM 16
 #endif
-static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
+static BOOL enabled(void) {
+#if ENCORE_SYSTEM >= 17
+    return YES;                         // the compatibility switch was removed
+#else
+    return access("/private/var/tmp/encore-installer.off", F_OK) != 0;
+#endif
+}
 static BOOL sValidationHooked;
 static void recordInstallerAction(NSString *line);
 static BOOL isAppStoreProcess(void) {
@@ -49,9 +56,9 @@ static BOOL isStoreDaemonProcess(void) {
 }
 #if ENCORE_SYSTEM >= 17 && !defined(ENCORE_IOS26)
 static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
-static BOOL installs(void) { return enabled(); }
-static NSString *storeVersion(void) { return enabled() ? kVersion : nil; }
-static NSString *storeBuild(void) { return enabled() ? kBuild : nil; }
+static BOOL installs(void) { return YES; }
+static NSString *storeVersion(void) { return kVersion; }
+static NSString *storeBuild(void) { return kBuild; }
 static NSString *pageVersion(void) { return storeVersion(); }
 #else
 // Those come from decrypt.day, once the App Store offers them.
@@ -105,26 +112,24 @@ static void announceDownloadVersion(NSString *version) {
 }
 // The extended build opens apps that require iOS 26 when a FairPlay credential is saved: encore-patch decrypts them
 // itself after the App Store installs them. The App Store is told the newer system only then, so it does not download
-// an app this phone cannot open. Without a credential the switch keeps iOS 18 apps coming, as before.
-static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll || (enabled() && ELFairPlayReadyForInstaller()); }
+// an app this phone cannot open. Without a credential it keeps iOS 18 apps coming, as before.
+static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll || ELFairPlayReadyForInstaller(); }
 static NSString *storeVersion(void) {
     if (isStoreDaemonProcess()) {
         NSString *active = activeDownloadVersion();
-        if (enabled() && active.length) return active;
-        return enabled() ? kVersion : nil;             // update lists stay on the iOS 18 baseline
+        return active.length ? active : kVersion;      // update lists stay on the iOS 18 baseline
     }
-    return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil;
+    return asksForNewest() ? kNewestVersion : kVersion;
 }
 static NSString *storeBuild(void) {
     if (isStoreDaemonProcess()) {
         NSString *active = activeDownloadVersion();
-        if (enabled() && active.length) return buildForVersion(active);
-        return enabled() ? kBuild : nil;
+        return active.length ? buildForVersion(active) : kBuild;
     }
-    return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil;
+    return asksForNewest() ? kNewestBuild : kBuild;
 }
 // What the App Store's pages are told, which decide whether there is a button to tap.
-static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff || (enabled() && ELFairPlayReadyForInstaller()) ? kNewestVersion : enabled() ? kVersion : nil; }
+static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff || ELFairPlayReadyForInstaller() ? kNewestVersion : kVersion; }
 #else
 static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll; }
 static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
@@ -472,7 +477,7 @@ static NSString *minimumForBuy(NSDictionary *body, NSString **trackOut, NSString
 }
 static BOOL smartBuyRouting(void) { return isAppStoreProcess() || isStoreDaemonProcess(); }
 static NSString *versionForMinimum(NSString *minimum) {
-    if (!enabled() || !minimum.length) return nil;
+    if (!minimum.length) return nil;
     const uint32_t required = ELVersionNumber(minimum);
     if (!required) return nil;
     if (required <= ELVersionNumber(kLegacyVersion)) return kLegacyVersion;
@@ -824,7 +829,7 @@ static void hookTestFlight(void) {
 // requests carry. It is the App Store process only; apps and other daemons are untouched.
 static const NSOperatingSystemVersion appStoreOS = {27, 2, 1};
 static IMP realStoreOS, realStoreOSString, realStoreAtLeast, realStoreDeviceVersion;
-static BOOL appStoreReportsNewer(void) { return enabled() && ELFairPlayReadyForInstaller() && [pageVersion() isEqual:kNewestVersion]; }
+static BOOL appStoreReportsNewer(void) { return ELFairPlayReadyForInstaller() && [pageVersion() isEqual:kNewestVersion]; }
 static NSOperatingSystemVersion appStoreVersion(id self, SEL cmd) {
     if (appStoreReportsNewer()) return appStoreOS;
     return ((NSOperatingSystemVersion (*)(id, SEL))realStoreOS)(self, cmd);
