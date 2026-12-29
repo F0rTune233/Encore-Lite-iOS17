@@ -1,54 +1,60 @@
-// SwiftUI 17 materials sample the backdrop. The specular wash and rim
-// remain visible even when there is no detail to blur, e.g. a black canvas.
-// Pure regular glass (no tint) also gets an opaque backing: on a flat or
-// static backdrop the material alone nearly disappears, leaving the
-// control's shape and labels hard to read. Clear and tinted glass keep
-// their translucency.
 import SwiftUI
 
+// Never put a solid plate behind a live Material. On an empty canvas the
+// wash and the two opposing highlights still describe the contour.
 struct EncoreGlassSurface<S: Shape>: View {
     let shape: S
     let clear: Bool
     let tint: Color?
+    let pressed: Bool
+    let prominent: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    nonisolated init(shape: S, clear: Bool, tint: Color?) {
+    nonisolated init(shape: S, clear: Bool, tint: Color?, pressed: Bool = false, prominent: Bool = false) {
         self.shape = shape
         self.clear = clear
         self.tint = tint
+        self.pressed = pressed
+        self.prominent = prominent
     }
-
-    private var pureRegularGlass: Bool { !clear && tint == nil }
 
     var body: some View {
         let dark = scheme == .dark
         let high = contrast == .increased
+        let base = Color(white: dark ? 0.16 : 0.96)
         let edge = dark ? Color.white : Color.black
         let material: Material = clear ? .ultraThin : .thin
+        let glint = Color.white.opacity(pressed ? 0.94 : (dark ? 0.58 : 0.82))
+        let shade = edge.opacity(high ? 0.70 : (dark ? 0.23 : 0.22))
         ZStack {
             if opaque {
-                shape.fill(Color(white: dark ? 0.19 : 0.95))
+                shape.fill(base)
             } else {
-                if pureRegularGlass {
-                    shape.fill(Color(white: dark ? 0.16 : 0.96))
-                }
                 shape.fill(material)
+                shape.fill(base.opacity(clear ? 0.035 : (high ? 0.42 : 0.16)))
             }
-            if let tint { shape.fill(tint.opacity(clear ? 0.10 : 0.18)) }
+            if prominent {
+                shape.fill(.tint.opacity(opaque ? 1 : 0.90))
+            } else if let tint {
+                shape.fill(tint.opacity(clear ? 0.14 : 0.24))
+            }
             shape.fill(LinearGradient(
-                colors: [.white.opacity(dark ? (clear ? 0.10 : 0.16) : 0.32),
-                         .white.opacity(dark ? 0.035 : 0.06), edge.opacity(0.055)],
+                colors: [.white.opacity(pressed ? 0.34 : (clear ? 0.10 : 0.18)),
+                         .white.opacity(pressed ? 0.12 : 0.015), .black.opacity(dark ? 0.09 : 0.045)],
                 startPoint: .topLeading, endPoint: .bottomTrailing))
-            // Clip half of the stroke so the rim never exceeds the caller's shape.
+            // Keep shadows off the material itself so it can sample the backdrop.
             shape.stroke(LinearGradient(
-                colors: [edge.opacity(high ? 0.70 : (dark ? 0.40 : 0.21)),
-                         edge.opacity(high ? 0.40 : (dark ? 0.16 : 0.11)),
-                         edge.opacity(high ? 0.55 : (dark ? 0.28 : 0.16))],
+                colors: [glint, shade, glint, shade],
                 startPoint: .topLeading, endPoint: .bottomTrailing),
-                lineWidth: high ? 3 : 2).clipShape(shape)
+                lineWidth: high ? 3 : 2)
+                .clipShape(shape)
+                .shadow(color: .black.opacity(dark ? 0.32 : 0.18), radius: 2, y: 1)
         }
+        .scaleEffect(pressed && !reduceMotion ? 1.035 : 1)
+        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.74), value: pressed)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

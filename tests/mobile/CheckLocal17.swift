@@ -65,6 +65,28 @@ import AppKit
             let rep = NSBitmapImageRep(cgImage: image)
             let output = URL(fileURLWithPath: dark ? "glass-dark.png" : "glass-light.png")
             try rep.representation(using: .png, properties: [:])!.write(to: output)
+
+            // Use the same geometry for every state. A press must change
+            // pixels without resizing the surrounding toolbar.
+            var samples: [Data] = []
+            for state in ["regular", "clear", "pressed", "tinted", "prominent"] {
+                let plate = EncoreGlassSurface(shape: Capsule(), clear: state == "clear",
+                                               tint: state == "tinted" ? .blue : nil, pressed: state == "pressed",
+                                               prominent: state == "prominent")
+                    .frame(width: 100, height: 44)
+                    .padding(12)
+                    .background(LinearGradient(colors: [.orange, .purple, .blue],
+                                               startPoint: .leading, endPoint: .trailing))
+                    .environment(\.colorScheme, dark ? .dark : .light)
+                let preview = ImageRenderer(content: plate)
+                preview.scale = 2
+                guard let result = preview.cgImage else { fatalError("no glass sample") }
+                precondition(result.width == 248 && result.height == 136)
+                let png = NSBitmapImageRep(cgImage: result).representation(using: .png, properties: [:])!
+                samples.append(png)
+                try png.write(to: URL(fileURLWithPath: "glass-\(dark ? "dark" : "light")-\(state).png"))
+            }
+            precondition(Set(samples).count == samples.count, "glass variants rendered identically")
         }
         print("Rendered two 44pt controls with a 10pt gap")
     }

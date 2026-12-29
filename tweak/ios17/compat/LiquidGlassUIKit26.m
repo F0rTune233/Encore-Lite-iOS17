@@ -100,13 +100,7 @@ __attribute__((visibility("default")))
 // ---- UIVisualEffectView graceful fallback for UIGlassEffect / UIGlassContainerEffect ------------
 
 extern id encoreGlassBlur(BOOL clear);
-extern void encoreUpdateGlassRim(id host, BOOL enabled, id color, BOOL opaqueBacking);
-
-// Pure regular glass (style 0, no tint) needs a solid backing on iOS 17;
-// clear glass (style 1) and tinted glass keep their translucency.
-static BOOL encoreGlassNeedsOpaqueBacking(UIGlassEffect *effect) {
-    return effect.style != 1 && effect.tintColor == nil;
-}
+extern void encoreUpdateGlassRim(id host, BOOL enabled, id color, BOOL clear, BOOL interactive);
 
 static id encoreSanitizeEffect(id effect) {
     if ([effect isKindOfClass:UIGlassEffect.class]) {
@@ -123,7 +117,7 @@ static id encoreVisualInit(id self, SEL _cmd, id effect) {
     id host = origVisualInit(self, _cmd, encoreSanitizeEffect(effect));
     if ([effect isKindOfClass:UIGlassEffect.class]) {
         UIGlassEffect *glass = (UIGlassEffect *)effect;
-        encoreUpdateGlassRim(host, YES, glass.tintColor, encoreGlassNeedsOpaqueBacking(glass));
+        encoreUpdateGlassRim(host, YES, glass.tintColor, glass.style == 1, glass.isInteractive);
     }
     return host;
 }
@@ -133,7 +127,7 @@ static void encoreVisualSetEffect(id self, SEL _cmd, id effect) {
     origVisualSetEffect(self, _cmd, encoreSanitizeEffect(effect));
     BOOL enabled = [effect isKindOfClass:UIGlassEffect.class];
     UIGlassEffect *glass = enabled ? (UIGlassEffect *)effect : nil;
-    encoreUpdateGlassRim(self, enabled, glass.tintColor, glass ? encoreGlassNeedsOpaqueBacking(glass) : NO);
+    encoreUpdateGlassRim(self, enabled, glass.tintColor, glass.style == 1, glass.isInteractive);
 }
 
 static void addBoolProp(Class cls, const char *getterName, const char *setterName) {

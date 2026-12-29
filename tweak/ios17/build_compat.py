@@ -246,6 +246,28 @@ REQUIRED_UI = {SUBTITLE, SUBTITLE + 'QOMQ', TIP_POPOVER, TIP_POPOVER + 'QOMQ', '
                    '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc'}
 TIP_CONTROLLER_17 = '_$s6TipKit0A23UIPopoverViewControllerC_10sourceItem13actionHandlerACx_So0c12Presentatione6SourceG0_pyAA4TipsO6ActionVctcAA0A0RzlufC'
 GLASS_EFFECT = '_$s7SwiftUI4ViewPAAE11glassEffect_2inQrAA5GlassV_qd__tAA5ShapeRd__lF'
+GLASS_MODIFIERS = {
+    GLASS_EFFECT,
+    '_$s7SwiftUI4ViewPAAE13glassEffectID_2inQrqd__Sg_AA9NamespaceV0F0VtSHRd__s8SendableRd__lF',
+    '_$s7SwiftUI4ViewPAAE16glassEffectUnion2id9namespaceQrqd__Sg_AA9NamespaceV2IDVtSHRd__s8SendableRd__lF',
+    '_$s7SwiftUI4ViewPAAE21glassEffectTransitionyQrAA05GlasseF0VF',
+}
+REQUIRED_UI.update(GLASS_MODIFIERS | {s + 'QOMQ' for s in GLASS_MODIFIERS})
+REQUIRED_UI.update({
+    '_$s7SwiftUI23DefaultGlassEffectShapeVACycfC',
+    '_$s7SwiftUI23DefaultGlassEffectShapeVMa',
+    '_$s7SwiftUI23DefaultGlassEffectShapeVMn',
+    '_$s7SwiftUI16GlassButtonStyleVyAcA0C0VcfC',
+    '_$s7SwiftUI20PrimitiveButtonStylePA2A05GlassdE0VRszrlE5glassyAeA0F0VFZ',
+    '_$s7SwiftUI5GlassV5clearACvgZ', '_$s7SwiftUI5GlassV7regularACvgZ',
+    '_$s7SwiftUI5GlassV4tintyAcA5ColorVSgF', '_$s7SwiftUI5GlassV11interactiveyACSbF',
+    '_OBJC_CLASS_$_UIGlassEffect', '_OBJC_METACLASS_$_UIGlassEffect',
+    '_OBJC_CLASS_$_UIGlassContainerEffect', '_OBJC_METACLASS_$_UIGlassContainerEffect',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV5glassAEyFZ',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV10clearGlassAEyFZ',
+    '_$sSo8UIButtonC5UIKitE13ConfigurationV19prominentClearGlassAEyFZ',
+})
 # Swift's opaque type lookup follows the descriptor independently of the
 # modifier call. Checking the function alone would miss a null reference.
 SEARCH_MODIFIERS = {
@@ -267,11 +289,8 @@ REQUIRED_UI.update({
     '_$s7SwiftUI13ToolbarSpacerVAA012CustomizableC7ContentAAWP',
     '_$s7SwiftUI12TupleContentVMa', '_$s7SwiftUI12TupleContentVMn',
     '_$s7SwiftUI12TupleContentVyxxQp_QPGAA4ViewAARvzAaERzlMc',
-    GLASS_EFFECT, GLASS_EFFECT + 'QOMQ',
     '_$s7SwiftUI13ToolbarSpacerV_9placementAcA0D6SizingV_AA0C13ItemPlacementVtcfC',
-    '_$s7SwiftUI12SpacerSizingV5fixedACvgZ', '_$s7SwiftUI5GlassV7regularACvgZ',
-    '_$sSo8UIButtonC5UIKitE13ConfigurationV5glassAEyFZ',
-    '_$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ',
+    '_$s7SwiftUI12SpacerSizingV5fixedACvgZ',
     '_$s6TipKit0A0PAAE16resetEligibilityyyYaF',
     '_$s6TipKit0A0PAAE16resetEligibilityyyYaFTu',
     '_$s6TipKit0A23UIPopoverViewControllerC_10sourceItem13actionHandlerAcA0A0_p_So0c12Presentatione6SourceG0_pyAA4TipsO6ActionVctcfC',
@@ -296,16 +315,10 @@ IOS26_EXTRA_WANTED = [
     # The newer compiler can emit this as a weak import even when the SDK
     # omits it from its stubs. TaskEntries forwards to iOS 17 cancellation.
     '_swift_task_isCancelledWithFlags',
-    '_OBJC_CLASS_$_UIGlassEffect', '_OBJC_METACLASS_$_UIGlassEffect',
-    '_OBJC_CLASS_$_UIGlassContainerEffect', '_OBJC_METACLASS_$_UIGlassContainerEffect',
     '_OBJC_CLASS_$_UIScrollEdgeEffect', '_OBJC_METACLASS_$_UIScrollEdgeEffect',
     '_OBJC_CLASS_$_UIScrollEdgeEffectStyle', '_OBJC_METACLASS_$_UIScrollEdgeEffectStyle',
     '_OBJC_CLASS_$_UIScrollEdgeElementContainerInteraction', '_OBJC_METACLASS_$_UIScrollEdgeElementContainerInteraction',
     '_OBJC_CLASS_$_UITabAccessory', '_OBJC_METACLASS_$_UITabAccessory',
-    '_$sSo8UIButtonC5UIKitE13ConfigurationV5glassAEyFZ',
-    '_$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ',
-    '_$sSo8UIButtonC5UIKitE13ConfigurationV10clearGlassAEyFZ',
-    '_$sSo8UIButtonC5UIKitE13ConfigurationV19prominentClearGlassAEyFZ',
     # Framework additions the known Antigravity and Pure Writer builds import strongly.
     '_$s8StoreKit19InvalidRequestErrorVMn',
     '_$s8StoreKit19InvalidRequestErrorV4codes5Int64Vvg',
@@ -743,6 +756,17 @@ def main():
             print('UI symbols supplied by the OS:', sorted(REQUIRED_UI & have17))
             if missing:
                 sys.exit('Missing UI symbols: ' + ', '.join(sorted(missing)))
+            # Verify the SDK's actual spellings, including generic witnesses and
+            # opaque descriptors. The client is never linked into the library.
+            client = OUT / 'GlassClient26.o'
+            subprocess.run(['xcrun', 'swiftc', '-sdk', SDK, '-target', 'arm64-apple-ios26.0',
+                            '-parse-as-library', '-emit-object', ROOT / 'tests/mobile/GlassClient26.swift',
+                            '-o', client], check=True)
+            names = subprocess.check_output(['nm', '-u', client], text=True).split()
+            glass = {n for n in names if 'glass' in n.lower() and n.startswith(('_$s', '_OBJC_'))}
+            print('iOS 26 SDK glass imports:', len(glass))
+            if GLASS_EFFECT not in glass or glass - real - have17:
+                sys.exit('Check iOS 26 glass imports: ' + ', '.join(sorted(glass - real - have17)))
             if 'mobile/SymbolTransforms.m' not in use or 'mobile/OSVersion.m' not in use:
                 sys.exit('Missing SVG or native version compatibility code')
     # iOS 18 split these off libswiftDarwin, which iOS 17.0 has whole.

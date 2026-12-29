@@ -72,6 +72,21 @@ Not synced: the upstream combined installer/package layout and build without Xco
 (`packs.cpp`, used only by the iOS 16 modern runtime build), the 0.5.3 state-folder/no-op run handling, and the 0.5.5
 library-driven patch classification and "Patch Anyway" (they depend on the unified package and launcher changes).
 
+## Liquid Glass on iOS 17.0 (ios26.38)
+
+The iOS 17.0 runtime approximates explicit glass calls with native materials, a translucent wash, a gradient
+rim and press highlights. SwiftUI supports the default capsule, custom shapes, configurable glass buttons,
+prominent buttons and glass-only matched geometry. Inside a GlassEffectContainer, explicit unions sharing
+a namespace and ID use the first member's material. Aligned shapes within the spacing threshold are bridged.
+UIKit supports UIGlassEffect and the four glass button factories in both Swift and Objective-C.
+Reduce Transparency uses a solid base. Reduce Motion suppresses the press spring and geometry transition.
+
+This does not replace system bars or enable iOS 26 availability branches. There is no optical refraction,
+automatic proximity blending or UIKit container morphing. UIKit container views retain their child effects.
+CI compiles a real SDK client and verifies its glass imports against the library and iOS 17.0 exports.
+The toolbar samples are macOS renders. Check blur, touch handling inside scroll views, rotation, light/dark
+appearance and both accessibility options on a device before relying on visual parity.
+
 ## Tested
 
 The current `ios26.37` build has been built and checked as a package by CI but has not yet been tested on a device.
