@@ -69,6 +69,18 @@ the memory limit, and features that need a whole framework of iOS 18, such as Vi
 Apps that require iOS 26 can be downloaded, decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
 which were not backported may still be missing.
 
+## Changes since 0.4.15-ios17.0-ios26.33
+
+- **The compatibility switch is effective again.** `.33` turned compatibility on automatically when a credential was saved,
+  which overrode turning the switch off and made the App Store keep seeing iOS 27.2.1. `.34` removes those automatic
+  switch changes: with the switch off the App Store sees the real iOS version again. The `.33` update changes remain:
+  updates are not held and the extended package runs `encore-patch auto`, so updates and new installs are adapted
+  automatically.
+- **Update diagnostics.** Every third-party bundle compatibility check now appends one `install-check` line to the
+  installer status log (bundle ID, `minimumOSVersion`, OS being validated, original and final answer, switch state and
+  reported store version). This does not change the decision; it shows whether a failed update reached the installer hook
+  and what version the App Store delivered.
+
 ## Changes since 0.4.15-ios17.0-ios26.32
 
 - **iOS 26 compatibility is automatic, and updates install and adapt normally.** In the extended build, updates of existing

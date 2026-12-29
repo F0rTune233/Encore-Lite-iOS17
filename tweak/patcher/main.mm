@@ -1741,11 +1741,6 @@ static void writeReadyMarker(NSString *path, BOOL ready) {
 }
 static void syncReady(void) {
     const BOOL ready = ELFairPlayHasCredentials();
-#ifdef ENCORE_IOS26
-    // iOS 26 compatibility is automatic when a credential is saved. The switch remains for now: turn it on at every
-    // sync (package install, Encore Lite launch, credential change), but it can still be turned off until the next sync.
-    if (ready) unlink("/private/var/tmp/encore-installer.off");
-#endif
     NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:@"/private/var/tmp/encore-fairplay.ready"];
     NSURL *store = appStoreContainer();
     if (store.path.length) [paths addObject:[store.path stringByAppendingPathComponent:@"Library/Caches/encore-fairplay.ready"]];

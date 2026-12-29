@@ -31,6 +31,7 @@ static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
 #endif
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
 static BOOL sValidationHooked;
+static void recordInstallerAction(NSString *line);
 #if ENCORE_SYSTEM >= 17 && !defined(ENCORE_IOS26)
 static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
 static BOOL installs(void) { return enabled(); }
@@ -117,10 +118,26 @@ static BOOL kept(id bundle) {
 static BOOL kept(id bundle) { return NO; }
 #endif
 
+static NSString *installerBundleString(id bundle, const char *name) {
+    SEL selector = sel_registerName(name);
+    if (!bundle || ![bundle respondsToSelector:selector]) return @"?";
+    id value = ((id (*)(id, SEL))objc_msgSend)(bundle, selector);
+    if ([value isKindOfClass:NSString.class]) return value;
+    return value ? [value description] : @"?";
+}
 static BOOL allow(BOOL answer, id bundle, id version, NSError *__autoreleasing *error) {
-    if (answer || watchLayoutTest(version) || !installs() || !thirdParty(bundle) || kept(bundle)) return answer;
-    if (error) *error = nil;
-    return YES;
+    const BOOL third = thirdParty(bundle);
+    BOOL result = answer;
+    if (!answer && !watchLayoutTest(version) && installs() && third && !kept(bundle)) {
+        if (error) *error = nil;
+        result = YES;
+    }
+    // Leave a trace of every third-party validation so an update that fails before or inside this hook can be told
+    // apart in Export Logs. No install decision is changed by this line.
+    if (third) recordInstallerAction([NSString stringWithFormat:@"%@ install-check bundle=%@ minimum=%@ os=%@ answer=%d result=%d enabled=%d store=%@\n",
+        NSDate.date, installerBundleString(bundle, "identifier"), installerBundleString(bundle, "minimumOSVersion"),
+        version ?: @"-", (int)answer, (int)result, (int)enabled(), storeVersion() ?: @"-"]);
+    return result;
 }
 
 // Whether no app has the identifier of this extension.
@@ -483,17 +500,7 @@ static void appendInstallerStatus(NSString *line, NSString *path) {
     }
     close(fd);
 }
-static void reportState(const char *where) {
-    NSString *marker = ELFairPlayReadyMarkerPath(), *list = ELFairPlayCredentialListPath();
-    NSInteger markersRead = 0;
-    for (NSString *path in ELFairPlayReadyMarkerPaths()) if (access(path.fileSystemRepresentation, R_OK) == 0) markersRead++;
-    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d credentials=%d marker=%d markerRead=%d markersRead=%ld listRead=%d page=%@ store=%@ pagesHook=%d storeHook=%d uaHook=%d aaHook=%d devHook=%d ssHook=%d reqHook=%d validationHook=%d os=%@\n",
-        NSDate.date, where, (int)getuid(), enabled(), ELFairPlayHasCredentials(), ELFairPlayReadyForInstaller(),
-        access(marker.fileSystemRepresentation, R_OK) == 0, (long)markersRead, access(list.fileSystemRepresentation, R_OK) == 0,
-        pageVersion() ?: @"-", storeVersion() ?: @"-", sPagesHooked, sStoreHooked,
-        sUserAgentHooked, sClientInfoHooked, sAppStoredDeviceHooked, sSSDeviceHooked, sRequestHeaderHooked, sValidationHooked,
-        NSProcessInfo.processInfo.operatingSystemVersionString];
-    os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
+static NSArray<NSString *> *installerStatusPaths(void) {
     NSString *name = installerStatusName();
     NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:[@"/private/var/tmp" stringByAppendingPathComponent:name]];
     NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
@@ -514,8 +521,26 @@ static void reportState(const char *where) {
         NSURL *url = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
         if (url.path.length) [paths addObject:[url.path stringByAppendingPathComponent:name]];
     }
+    return paths;
+}
+static void recordInstallerAction(NSString *line) {
+    os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
     NSMutableSet<NSString *> *seen = [NSMutableSet set];
-    for (NSString *path in paths) if (![seen containsObject:path]) { [seen addObject:path]; appendInstallerStatus(line, path); }
+    for (NSString *path in installerStatusPaths()) if (![seen containsObject:path]) { [seen addObject:path]; appendInstallerStatus(line, path); }
+}
+static void reportState(const char *where) {
+    NSString *marker = ELFairPlayReadyMarkerPath(), *list = ELFairPlayCredentialListPath();
+    NSInteger markersRead = 0;
+    for (NSString *path in ELFairPlayReadyMarkerPaths()) if (access(path.fileSystemRepresentation, R_OK) == 0) markersRead++;
+    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d credentials=%d marker=%d markerRead=%d markersRead=%ld listRead=%d page=%@ store=%@ pagesHook=%d storeHook=%d uaHook=%d aaHook=%d devHook=%d ssHook=%d reqHook=%d validationHook=%d os=%@\n",
+        NSDate.date, where, (int)getuid(), enabled(), ELFairPlayHasCredentials(), ELFairPlayReadyForInstaller(),
+        access(marker.fileSystemRepresentation, R_OK) == 0, (long)markersRead, access(list.fileSystemRepresentation, R_OK) == 0,
+        pageVersion() ?: @"-", storeVersion() ?: @"-", sPagesHooked, sStoreHooked,
+        sUserAgentHooked, sClientInfoHooked, sAppStoredDeviceHooked, sSSDeviceHooked, sRequestHeaderHooked, sValidationHooked,
+        NSProcessInfo.processInfo.operatingSystemVersionString];
+    os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    for (NSString *path in installerStatusPaths()) if (![seen containsObject:path]) { [seen addObject:path]; appendInstallerStatus(line, path); }
 }
 
 // ------------------------------------------------------------------------------------------------- TestFlight

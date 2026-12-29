@@ -11,8 +11,8 @@
 "error.setting" = "Could not change this";
 "starting" = "Starting…";
 "store.compatibility" = "App Store compatibility";
-"store.enabled" = "The App Store sees iOS 18.7, or iOS 27.2.1 when a FairPlay credential is saved (the gear at the top right manages them), so it offers apps that need iOS 17, 18 or 26. Updates of existing apps are installed normally and patched automatically afterwards, just like new installs. Compatibility turns itself on whenever a credential is saved. Turn this off only for a test: while a credential is saved it is turned back on at the next launch of Encore Lite.";
-"store.disabled" = "The App Store is temporarily told iOS %@, so it only offers versions that run on this iOS. While a FairPlay credential is saved, compatibility is turned back on at the next launch of Encore Lite or credential change. The update list changes the next time you open the App Store.";
+"store.enabled" = "The App Store sees iOS 18.7, or iOS 27.2.1 when a FairPlay credential is saved (the gear at the top right manages them), so it offers apps that need iOS 17, 18 or 26. Updates of existing apps are installed normally and patched automatically afterwards, just like new installs. Apps You Can Update remains as a shortcut for starting an update now. Turn this off to let the App Store offer only versions that run on this iOS.";
+"store.disabled" = "The App Store sees iOS %@. Apps that need a newer one cannot be downloaded or updated. The update list changes the next time you open the App Store.";
 "updates" = "Update patches automatically";
 "updates.on" = "When a new version of Encore Lite patches differently, it updates all patched apps by itself, one after the other.";
 "updates.off" = "After an update of Encore Lite, patched apps keep their older patch until you choose Update All Patches, or tap one and choose Update Patch. Newly installed apps are still patched by themselves.";
@@ -124,8 +124,8 @@
 "files.delete.warning17" = "This cannot be undone. The app keeps working, but it can no longer be restored or get a newer patch: not here, and not when Encore Lite is removed. To get it back you would have to download it again.";
 "files.stored" = "Stored Files";
 "hook" = "Get Newer iOS Apps";
-"hook.on" = "On: with at least one FairPlay credential saved (manage them with the gear at the top right), the App Store treats this iPhone as iOS 27.2.1, so it can download and install apps that need iOS 26; tapping Patch decrypts them with the matching credential and patches them automatically. Without a credential it sees iOS 18.7, for apps that need iOS 17 or 18. Updates of existing apps are installed normally too and patched automatically. Compatibility turns itself on whenever a credential is saved; the switch is kept for now and can be turned off for a test.";
-"hook.off" = "Temporarily off: the App Store works as usual and only offers apps for your iOS. While a FairPlay credential is saved, compatibility turns back on at the next launch of Encore Lite or credential change. The gear still manages credentials for patching apps you already have. Apps you already patched keep working.";
+"hook.on" = "On: with at least one FairPlay credential saved (manage them with the gear at the top right), the App Store treats this iPhone as iOS 27.2.1, so it can download and install apps that need iOS 26; tapping Patch decrypts them with the matching credential and patches them automatically. Without a credential it sees iOS 18.7, for apps that need iOS 17 or 18. Updates of existing apps are installed normally too and patched automatically.";
+"hook.off" = "Off: the App Store works as usual and only offers apps for your iOS. The gear still manages FairPlay credentials for patching apps you already have. Apps you already patched keep working.";
 "hook.reports" = "The App Store is being told iOS %@.";
 "apps.hint17" = "Apps are patched automatically after an App Store update. Tap an app to patch it now or to undo the patch.";
 "apps17to18" = "iOS 17.1–18 Apps";

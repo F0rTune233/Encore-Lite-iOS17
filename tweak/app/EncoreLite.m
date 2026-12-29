@@ -1117,10 +1117,8 @@ static NSString *const kClear = @"logs";    // a request without an app
     [center addObserver:self selector:@selector(pause) name:UIApplicationWillResignActiveNotification object:nil];
     [center addObserver:self.tableView selector:@selector(reloadData) name:kNewerChanged object:nil];
     [center addObserver:self.tableView selector:@selector(reloadData) name:kCredentialsChanged object:nil];
-    [center addObserver:self selector:@selector(settingsChanged) name:kCredentialsChanged object:nil];
     [self resume];
 }
-- (void)settingsChanged { _switch.on = reportsNewer(); [self.tableView reloadData]; }
 - (void)resume {
     [self pause];
     _timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(refresh) userInfo:nil repeats:YES];
@@ -1548,11 +1546,6 @@ static NSData *credentialFromText(NSString *input) {
     if (!(list == _credentials || [list isEqual:_credentials])) { _credentials = list; [self.tableView reloadData]; }
 }
 - (void)changed {
-#ifdef ENCORE_IOS26
-    // A saved credential turns iOS 26 compatibility on without touching the switch. The switch stays for now so it can
-    // still be turned off for comparison; the next credential change turns it on again.
-    if (ELFairPlayHasCredentials()) (void)setSwitch(kOffFile, YES);
-#endif
     // The update list and the Home footer depend on whether a credential exists.
     ask(@"encore-status", @"sync-ready");       // also refresh the copies installer processes can read (encore-patch)
     [NSNotificationCenter.defaultCenter postNotificationName:kCredentialsChanged object:nil];
@@ -1821,10 +1814,6 @@ static void presentCredentials(UIViewController *from) {
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     migrateLegacyCredential();              // an older credential.bin becomes the first entry of the list right away
-#ifdef ENCORE_IOS26
-    // Keep the temporary switch in step with automatic compatibility when a credential is saved.
-    if (ELFairPlayHasCredentials()) (void)setSwitch(kOffFile, YES);
-#endif
     ask(@"encore-status", @"sync-ready");    // App Store/appstored may read a marker from their own caches instead
     EncoreController *home = [EncoreController new], *help = [EncoreController new]; help.troubleshooting = YES;
     UINavigationController *first = [[UINavigationController alloc] initWithRootViewController:home];
