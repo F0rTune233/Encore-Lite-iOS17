@@ -32,8 +32,8 @@ All of these are global; none refers to an app.
 ## Apps whose minimum iOS is 26
 
 The App Store tweak on the phone reports iOS 18.7. Setting it to 26 does let an iOS 26-only build download
-(NYTimes was tried), but that package ships only the new FairPlay `.v4.supp`/`.v5.supf` files. iOS 16 needs
-the legacy `.supp`/`.supf`, so the kernel kills the process at exec (`fairplayOpen() failed`) and the
+(NYTimes was tried), but that package ships only the new `.v4.supp`/`.v5.supf` encryption files. iOS 16 needs
+the legacy `.supp`/`.supf`, so the kernel kills the process at exec and the
 decrypt helper cannot read the binary. The legacy files carry a signature that cannot be derived from the new
 ones, so such apps cannot run on this phone.
 

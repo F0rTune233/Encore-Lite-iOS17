@@ -16,7 +16,7 @@ symbol resolve from our library, the import table in each Mach-O must point
 at our library's ordinal, and the binary must load it with `LC_LOAD_DYLIB`.
 
 The earlier encrypted Store builds could not be rewritten and re-signed
-safely because their original FairPlay signature protected the encrypted
+safely because their original encryption signature protected the encrypted
 text. On this jailbroken device the pipeline instead:
 
 1. Decrypts the installed bundle on-device (using the vendored ipadecrypt
@@ -69,7 +69,7 @@ Inputs and generated artifacts:
 
 | Path | Purpose |
 | --- | --- |
-| `third_party/ipadecrypt-helper/` | Vendored MIT on-device FairPlay decryption helper source |
+| `third_party/ipadecrypt-helper/` | Vendored MIT on-device decryption helper source |
 | `scripts/build_decrypt_helper.sh` | Builds and signs `build/decrypt/ipadecrypt-helper-arm64` |
 | `scripts/rewrite_app.py` | App-agnostic Mach-O/bundle rewriter and signer |
 | `scripts/rewrite_installed.py` | End-to-end orchestration, probing, deployment and backup |
@@ -86,7 +86,7 @@ Inputs and generated artifacts:
 
 - Decrypted binaries (`cryptid=0`) with original entitlements plus the
   compat entitlement set launch through AppSync Unified without needing a
-  FairPlay check.
+  encryption check.
 - Fast enumeration with Swift overlays matters: for example Claude imports
   `NWPathMonitor` from `Network.framework/Network`, while iOS 16 exports it
   from `libswiftNetwork.dylib`. The compat library re-exports Network,
@@ -186,7 +186,7 @@ still asks for missing symbols from Apple's libraries.
   StoreKit) get a zero-returning stand-in; calls to any other NULL weak symbol still crash that app (see
   RUNTIME.md).
 - A process that vanishes with no new crash report has usually hit iOS's per-app report limit; move old reports aside and relaunch.
-- Apps whose minimum iOS is 26 cannot be decrypted (FairPlay v4/v5 only; see RUNTIME.md).
+- Apps whose minimum iOS is 26 cannot be decrypted (newer encryption formats only; see RUNTIME.md).
 - `rewrite_installed.py --reuse-decrypted` re-applies the rewrite from the last decrypted bundle without a device round trip.
 - App extensions that are loaded via ptrace in the decryption helper may be
   decrypted only for their main executable; framework loading for appexes is
