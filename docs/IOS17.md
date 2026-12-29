@@ -84,6 +84,9 @@ which were not backported may still be missing.
   launches, with no `manager.context` lines), so this round has no new Gemini runtime evidence and the root cause is not
   yet confirmed. The diagnostic header now carries `diag=5`, so a later archive can be told apart from stale copies.
 
+Released as [ios26.33](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.33)
+(CI [`52434182480`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52434182480) passed; not yet tested on a device).
+
 ## Changes since 0.4.15-ios17.0-ios26.31
 
 - **Gemini diagnostics refined again (observation only).** The temporary log now records which onboarding manager is
