@@ -776,9 +776,63 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
 @interface UIImage (Private)
 + (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)identifier format:(int)format scale:(CGFloat)scale;
 @end
+static NSURL *appBundleURL(NSString *identifier) {
+    id proxy = ((id (*)(id, SEL, id))objc_msgSend)(NSClassFromString(@"LSApplicationProxy"), NSSelectorFromString(@"applicationProxyForIdentifier:"), identifier);
+    SEL bundle = NSSelectorFromString(@"bundleURL");
+    id url = proxy && [proxy respondsToSelector:bundle] ? ((id (*)(id, SEL))objc_msgSend)(proxy, bundle) : nil;
+    if (![url isKindOfClass:NSURL.class]) {
+        NSDictionary *record = [NSDictionary dictionaryWithContentsOfFile:stateFile([NSString stringWithFormat:@"apps/%@/record.plist", identifier])];
+        NSString *path = text(record[@"path"]);
+        if (path.length) url = [NSURL fileURLWithPath:path];
+    }
+    return [url isKindOfClass:NSURL.class] ? url : nil;
+}
+// The private icon API asks for the screen's scale; an app that only ships @2x icons (Pure Writer) can come back
+// blank. Prefer the icon file in the app bundle when there is one, then fall back to the private API and its variants.
+static UIImage *bundleIcon(NSString *identifier) {
+    NSURL *url = appBundleURL(identifier); if (!url) return nil;
+    NSString *folder = url.path;
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[folder stringByAppendingPathComponent:@"Info.plist"]];
+    if (![info isKindOfClass:NSDictionary.class]) return nil;
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (NSString *key in @[@"CFBundleIcons", @"CFBundleIcons~ipad"]) {
+        NSDictionary *icons = [info[key] isKindOfClass:NSDictionary.class] ? info[key] : nil;
+        NSDictionary *primary = [icons[@"CFBundlePrimaryIcon"] isKindOfClass:NSDictionary.class] ? icons[@"CFBundlePrimaryIcon"] : nil;
+        NSString *iconName = text(primary[@"CFBundleIconName"]);
+        if (iconName.length) [names addObject:iconName];
+        for (id file in primary[@"CFBundleIconFiles"]) if ([file isKindOfClass:NSString.class] && [file length]) [names addObject:file];
+    }
+    NSString *legacy = text(info[@"CFBundleIconFile"]);
+    if (legacy.length) [names addObject:legacy];
+    NSBundle *bundle = [NSBundle bundleWithURL:url];
+    for (NSString *name in names) {
+        if ([name.pathExtension length]) {
+            UIImage *image = [UIImage imageWithContentsOfFile:[folder stringByAppendingPathComponent:name]];
+            if (image) return image;
+        } else {
+            for (NSString *suffix in @[@"@3x", @"@2x", @""]) {
+                UIImage *image = [UIImage imageWithContentsOfFile:[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%@%@.png", name, suffix]]];
+                if (image) return image;
+            }
+        }
+        if (bundle) {
+            UIImage *image = [UIImage imageNamed:name inBundle:bundle compatibleWithTraitCollection:nil];
+            if (image) return image;
+        }
+    }
+    for (NSString *file in @[@"AppIcon60x60@3x.png", @"AppIcon60x60@2x.png", @"AppIcon76x76@2x~ipad.png", @"Icon@3x.png", @"Icon@2x.png", @"Icon.png"]) {
+        UIImage *image = [UIImage imageWithContentsOfFile:[folder stringByAppendingPathComponent:file]];
+        if (image) return image;
+    }
+    return nil;
+}
 static UIImage *iconOf(NSString *identifier) {
-    UIImage *icon = [UIImage respondsToSelector:@selector(_applicationIconImageForBundleIdentifier:format:scale:)]
-        ? [UIImage _applicationIconImageForBundleIdentifier:identifier format:0 scale:UIScreen.mainScreen.scale] : nil;
+    UIImage *icon = bundleIcon(identifier);
+    if (!icon && [UIImage respondsToSelector:@selector(_applicationIconImageForBundleIdentifier:format:scale:)])
+        for (NSNumber *scale in @[@(UIScreen.mainScreen.scale), @2, @1]) {
+            icon = [UIImage _applicationIconImageForBundleIdentifier:identifier format:0 scale:scale.doubleValue];
+            if (icon) break;
+        }
     return icon ?: [UIImage systemImageNamed:@"app.dashed"];
 }
 
@@ -899,7 +953,13 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 @implementation VersionsController { NSArray<NSDictionary *> *_apps; }
 + (NSArray<NSDictionary *> *)updated {
     NSDictionary *notes = versionNotes(); NSMutableArray *out = [NSMutableArray array];
+    NSString *system = UIDevice.currentDevice.systemVersion;
+    NSArray *newer = appList();
     for (NSString *identifier in notes) if ([notes[identifier][@"before"] count]) {
+        NSString *minimum = text(notes[identifier][@"now"][@"minimum"]);
+        BOOL needsNewer = minimum.length ? compareVersions(minimum, system) == NSOrderedDescending : NO;
+        if (!minimum.length) for (NSDictionary *app in newer) if ([app[@"id"] isEqual:identifier]) needsNewer = YES;
+        if (!needsNewer) continue;                  // normal updates are not Encore's Previous Versions
         NSMutableDictionary *app = [notes[identifier] mutableCopy]; app[@"id"] = identifier; [out addObject:app];
     }
     return [out sortedArrayUsingComparator:^(NSDictionary *a, NSDictionary *b) { return [b[@"before"][0][@"until"] compare:a[@"before"][0][@"until"]]; }];
@@ -921,6 +981,7 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
         content.image = iconOf(app[@"id"]);
         content.imageProperties.maximumSize = content.imageProperties.reservedLayoutSize = CGSizeMake(36, 36);
         content.imageProperties.tintColor = UIColor.tertiaryLabelColor;
+        content.imageProperties.cornerRadius = 8;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     }
     cell.contentConfiguration = content;
@@ -973,6 +1034,7 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
         content.image = iconOf(app[@"id"]);
         content.imageProperties.maximumSize = content.imageProperties.reservedLayoutSize = CGSizeMake(36, 36);
         content.imageProperties.tintColor = UIColor.tertiaryLabelColor;
+        content.imageProperties.cornerRadius = 8;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     }
     cell.contentConfiguration = content;
@@ -1237,6 +1299,7 @@ static NSString *const kClear = @"logs";    // a request without an app
         content.image = icon;
         content.imageProperties.maximumSize = content.imageProperties.reservedLayoutSize = CGSizeMake(36, 36);
         content.imageProperties.tintColor = UIColor.tertiaryLabelColor;
+        content.imageProperties.cornerRadius = 8;
         if ([_working[@"id"] isEqual:identifier] || _asked[identifier]) {
             UIActivityIndicatorView *busy = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
             [busy startAnimating]; cell.accessoryView = busy;

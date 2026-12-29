@@ -67,6 +67,34 @@ static NSString *accountTag(id account) {
             (unsigned long long)fingerprint(identifier)];
 }
 
+// The storage/manager may be constructed before this library's constructor runs (its init methods were not seen in
+// the .30 log). At the first manager getter, try KVC and the ObjC ivar list for the account ID/onboarding storage so
+// the log still shows which account scope is in use. Only object-valued ivars are printed, through accountTag.
+static void logManagerContext(id manager) {
+    static void *last = NULL;
+    if (!manager || last == (__bridge void *)manager) return;
+    last = (__bridge void *)manager;
+    id account = nil, storage = nil;
+    @try { account = [manager valueForKey:@"accountID"]; } @catch (NSException *e) {}
+    if (!account) @try { account = [manager valueForKey:@"gaiaAccountID"]; } @catch (NSException *e) {}
+    @try { storage = [manager valueForKey:@"onboardingStorage"]; } @catch (NSException *e) {}
+    diagLog(@"manager.context account=%@ storage=%@ self=%p", accountTag(account), storage ? NSStringFromClass([storage class]) : @"nil", manager);
+    unsigned int count = 0; Ivar *ivars = class_copyIvarList([manager class], &count);
+    for (unsigned int i = 0; ivars && i < count; i++) {
+        const char *name = ivar_getName(ivars[i]);
+        if (!name || (!strstr(name, "account") && !strstr(name, "storage") && !strstr(name, "gaia"))) continue;
+        id value = nil;
+        @try { value = object_getIvar(manager, ivars[i]); } @catch (NSException *e) {}
+        if (value) diagLog(@"manager.ivar %s class=%@ account=%@", name, NSStringFromClass([value class]), accountTag(value));
+    }
+    free(ivars);
+    if (storage) {
+        id store = nil;
+        @try { store = [storage valueForKey:@"store"]; } @catch (NSException *e) {}
+        if (store) diagLog(@"manager.context store class=%@", NSStringFromClass([store class]));
+    }
+}
+
 static BOOL openDiagLog(void) {
     NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:@"/private/var/tmp/encore-gemini-diag-gemini.log"];
     NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
@@ -169,6 +197,7 @@ ENC_BOOL_GETTER(tosAccepted, "manager.isTermsOfServiceAccepted")
 ENC_BOOL_GETTER(tosFastTrack, "manager.isEligibleForFastTrack")
 static IMP g_tosPresent;
 static BOOL tosPresent(id self, SEL _cmd, id host, BOOL first) {
+    logManagerContext(self);
     diagLog(@"manager.presentZeroStateTermsOfServiceIfNeeded self=%p host=%p first=%d", self, host, (int)first);
     BOOL value = g_tosPresent ? ((BOOL (*)(id, SEL, id, BOOL))g_tosPresent)(self, _cmd, host, first) : NO;
     diagLog(@"manager.presentZeroStateTermsOfServiceIfNeeded -> %d", (int)value);
@@ -182,12 +211,14 @@ ENC_ENTRY_0(tosGetVersion, "manager.getTermsOfServiceVersion")
 ENC_ENTRY_0(tosLogBlockingReason, "manager.logBlockingOOBEEvaluationReason")
 static IMP g_tosDialogType;
 static NSInteger tosDialogType(id self, SEL _cmd) {
+    logManagerContext(self);
     NSInteger value = g_tosDialogType ? ((NSInteger (*)(id, SEL))g_tosDialogType)(self, _cmd) : 0;
     diagLog(@"manager.requiredTermsOfServiceDialogType self=%p -> %ld", self, (long)value);
     return value;
 }
 static IMP g_tosBlockingReason;
 static NSInteger tosBlockingReason(id self, SEL _cmd) {
+    logManagerContext(self);
     NSInteger value = g_tosBlockingReason ? ((NSInteger (*)(id, SEL))g_tosBlockingReason)(self, _cmd) : 0;
     diagLog(@"manager.blockingOOBEEvaluationReason self=%p -> %ld", self, (long)value);
     return value;

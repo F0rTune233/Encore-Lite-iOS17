@@ -2086,11 +2086,15 @@ static void noteVersions() {
         NSMutableDictionary *now = [@{@"version": shown, @"build": a.version, @"minimum": a.minimum} mutableCopy];
         if (store) now[@"store"] = [NSString stringWithFormat:@"%@", store];
         NSMutableDictionary *entry = known ? [known mutableCopy] : [NSMutableDictionary dictionary];
-        if (before && !same) {
+        if (before && !same && ELVersionNumber(a.minimum) > ELHostVersion()) {
             NSMutableDictionary *gone = [before mutableCopy]; gone[@"until"] = NSDate.date;
             NSArray *list = [@[gone] arrayByAddingObjectsFromArray:entry[@"before"] ?: @[]];        // the latest first
             entry[@"before"] = list.count > 20 ? [list subarrayWithRange:NSMakeRange(0, 20)] : list;
             say(@"%@ was %@, now it is %@", a.name, before[@"version"], shown);
+        } else if (before && !same) {
+            // A normal update whose new version already runs on this iOS is not one of Encore's updates; do not keep
+            // its older versions in Previous Versions (the lists in the control app are for apps that need patching).
+            [entry removeObjectForKey:@"before"];
         }
         entry[@"now"] = now; entry[@"name"] = a.name; if (track) entry[@"track"] = [NSString stringWithFormat:@"%@", track];
         all[a.identifier] = entry;
