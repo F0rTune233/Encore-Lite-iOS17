@@ -81,6 +81,9 @@ which were not backported may still be missing.
   reported store version). This does not change the decision; it shows whether a failed update reached the installer hook
   and what version the App Store delivered.
 
+Released as [ios26.34](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.34)
+(CI [`52437154314`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52437154314) passed; not yet tested on a device).
+
 ## Changes since 0.4.15-ios17.0-ios26.32
 
 - **iOS 26 compatibility is automatic, and updates install and adapt normally.** In the extended build, updates of existing
