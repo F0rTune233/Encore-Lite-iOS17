@@ -1483,6 +1483,7 @@ static NSData *credentialFromText(NSString *input) {
 }
 - (void)changed {
     // The update list and the Home footer depend on whether a credential exists.
+    ask(@"encore-status", @"sync-ready");       // also refresh the copies installer processes can read (encore-patch)
     [NSNotificationCenter.defaultCenter postNotificationName:kCredentialsChanged object:nil];
     [NewerVersions.shared load:YES];
 }
@@ -1749,6 +1750,7 @@ static void presentCredentials(UIViewController *from) {
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     migrateLegacyCredential();              // an older credential.bin becomes the first entry of the list right away
+    ask(@"encore-status", @"sync-ready");    // App Store/appstored may read a marker from their own caches instead
     EncoreController *home = [EncoreController new], *help = [EncoreController new]; help.troubleshooting = YES;
     UINavigationController *first = [[UINavigationController alloc] initWithRootViewController:home];
     UINavigationController *second = [[UINavigationController alloc] initWithRootViewController:help];

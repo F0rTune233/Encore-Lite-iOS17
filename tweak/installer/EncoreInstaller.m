@@ -355,9 +355,11 @@ static void appendInstallerStatus(NSString *line, NSString *path) {
 }
 static void reportState(const char *where) {
     NSString *marker = ELFairPlayReadyMarkerPath(), *list = ELFairPlayCredentialListPath();
-    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d credentials=%d marker=%d markerRead=%d listRead=%d page=%@ store=%@ pagesHook=%d storeHook=%d os=%@\n",
+    NSInteger markersRead = 0;
+    for (NSString *path in ELFairPlayReadyMarkerPaths()) if (access(path.fileSystemRepresentation, R_OK) == 0) markersRead++;
+    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d credentials=%d marker=%d markerRead=%d markersRead=%ld listRead=%d page=%@ store=%@ pagesHook=%d storeHook=%d os=%@\n",
         NSDate.date, where, (int)getuid(), enabled(), ELFairPlayHasCredentials(), ELFairPlayReadyForInstaller(),
-        access(marker.fileSystemRepresentation, R_OK) == 0, access(list.fileSystemRepresentation, R_OK) == 0,
+        access(marker.fileSystemRepresentation, R_OK) == 0, (long)markersRead, access(list.fileSystemRepresentation, R_OK) == 0,
         pageVersion() ?: @"-", storeVersion() ?: @"-", sPagesHooked, sStoreHooked, NSProcessInfo.processInfo.operatingSystemVersionString];
     os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
     NSString *name = installerStatusName();

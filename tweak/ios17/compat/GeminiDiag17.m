@@ -6,6 +6,7 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#include <dispatch/dispatch.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdarg.h>

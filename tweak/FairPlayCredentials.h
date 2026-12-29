@@ -34,6 +34,23 @@ static inline NSString *ELFairPlayReadyMarkerPath(void) {
     return [ELFairPlayFolderPath() stringByAppendingString:@".ready"];
 }
 
+// Installer processes run under different sandboxes. Besides the marker beside the list, accept a copy in caches and
+// shared system groups that App Store, appstored and installd can read. The root daemon writes those copies; the
+// control app alone cannot (its sandbox only allows /private/var/tmp among these).
+static inline NSArray<NSString *> *ELFairPlayReadyMarkerPaths(void) {
+    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:ELFairPlayReadyMarkerPath()];
+    NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    if (caches.length) [paths addObject:[caches stringByAppendingPathComponent:@"encore-fairplay.ready"]];
+    for (NSString *dir in @[@"/private/var/mobile/Library/Caches", @"/private/var/installd/Library/Caches",
+                            @"/private/var/root/Library/Caches",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd/Library/Caches",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.ondemandresources/Library/Caches",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.osanalytics/Library/Caches"])
+        [paths addObject:[dir stringByAppendingPathComponent:@"encore-fairplay.ready"]];
+    return paths;
+}
+
 static inline NSString *ELFairPlaySingleCredentialPath(void) {
     return [ELFairPlayFolderPath() stringByAppendingPathComponent:@"credential.bin"];
 }
@@ -110,8 +127,11 @@ static inline BOOL ELFairPlayHasCredentials(void) {
 
 static inline BOOL ELFairPlayReadyForInstaller(void) {
     if (ELFairPlayHasCredentials()) return YES;
-    struct stat st;
-    return !lstat(ELFairPlayReadyMarkerPath().fileSystemRepresentation, &st) && S_ISREG(st.st_mode);
+    for (NSString *path in ELFairPlayReadyMarkerPaths()) {
+        struct stat st;
+        if (!lstat(path.fileSystemRepresentation, &st) && S_ISREG(st.st_mode)) return YES;
+    }
+    return NO;
 }
 
 static inline void ELFairPlayUpdateReadyMarker(void) {

@@ -1708,6 +1708,51 @@ static void forgetFailure(NSString *identifier) {
     NSMutableDictionary *failures = [NSMutableDictionary dictionaryWithContentsOfFile:file];
     [failures removeObjectForKey:identifier]; [failures writeToFile:file atomically:YES];
 }
+// App Store/appstored run with sandboxes that may not allow /private/var/tmp. Besides the marker beside the credential
+// list, the root daemon writes copies into their own caches and the installcoordinationd system group, which they can
+// read. The control app only writes /private/var/tmp; it asks for this through the "sync-ready" request whenever the
+// list changes, and the package does the same when it is installed.
+static NSURL *appStoreContainer(void) {
+    Class proxyClass = NSClassFromString(@"LSApplicationProxy");
+    if (proxyClass) {
+        @try {
+            id proxy = [proxyClass performSelector:@selector(applicationProxyForIdentifier:) withObject:@"com.apple.AppStore"];
+            if (proxy && [proxy respondsToSelector:@selector(dataContainerURL)]) {
+                id url = [proxy performSelector:@selector(dataContainerURL)];
+                if ([url isKindOfClass:NSURL.class]) return url;
+            }
+        } @catch (NSException *e) {}
+    }
+    NSString *root = @"/private/var/mobile/Containers/Data/Application";
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:root error:nil]) {
+        NSString *base = [root stringByAppendingPathComponent:name];
+        if ([NSFileManager.defaultManager fileExistsAtPath:[base stringByAppendingPathComponent:@"Library/Preferences/com.apple.AppStore.plist"]])
+            return [NSURL fileURLWithPath:base];
+    }
+    return nil;
+}
+static void writeReadyMarker(NSString *path, BOOL ready) {
+    if (!ready) { unlink(path.fileSystemRepresentation); return; }
+    NSString *dir = path.stringByDeletingLastPathComponent;
+    BOOL isDir = NO;
+    if (![NSFileManager.defaultManager fileExistsAtPath:dir isDirectory:&isDir] && !isDir)
+        [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    if ([@"1" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil]) chmod(path.fileSystemRepresentation, 0644);
+}
+static void syncReady(void) {
+    const BOOL ready = ELFairPlayHasCredentials();
+    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:@"/private/var/tmp/encore-fairplay.ready"];
+    NSURL *store = appStoreContainer();
+    if (store.path.length) [paths addObject:[store.path stringByAppendingPathComponent:@"Library/Caches/encore-fairplay.ready"]];
+    for (NSString *dir in @[@"/private/var/mobile/Library/Caches", @"/private/var/installd/Library/Caches", @"/private/var/root/Library/Caches",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd/Library/Caches",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.ondemandresources/Library/Caches",
+                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.osanalytics/Library/Caches"])
+        [paths addObject:[dir stringByAppendingPathComponent:@"encore-fairplay.ready"]];
+    for (NSString *path in paths) writeReadyMarker(path, ready);
+    say(@"ready markers: %d paths, credentials=%d, App Store container=%@", (int)paths.count, ready, store.path ?: @"?");
+}
 // The App Store and appstored may not be allowed to write /private/var/tmp. They write their diagnostics into their own
 // caches/containers; as root, this daemon copies those files (and Gemini's own diagnostic log) into a file the control
 // app can read and include in Export Logs.
@@ -1759,6 +1804,7 @@ static NSString *serve(NSString *identifier, NSString *action) {
     if ([action isEqual:@"clean"]) return nil;
     if ([action isEqual:@"clear-logs"]) { clearLogs(); return nil; }
     if ([action isEqual:@"collect-logs"]) { collectDiagnostics(); return nil; }
+    if ([action isEqual:@"sync-ready"]) { syncReady(); return nil; }
     if ([action isEqual:@"fairplay-ipa"]) return decryptRequestedIpa();
     App a = findApp(identifier); NSDictionary *record = recordOf(identifier);
     if ([action isEqual:@"leave"]) {
@@ -1824,7 +1870,7 @@ static bool serveRequests() {
         if (fd >= 0) { if (fstat(fd, &st) || !S_ISREG(st.st_mode) || read(fd, what, sizeof what - 1) < 0) what[0] = 0; close(fd); }
         remove(path);                       // first, so that a request that ends badly is not repeated
         NSString *action = [@(what) ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"collect-logs", @"export", @"fairplay-ipa", @"fairplay-decrypt"] containsObject:action]) continue;
+        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"collect-logs", @"sync-ready", @"export", @"fairplay-ipa", @"fairplay-decrypt"] containsObject:action]) continue;
         say(@"%@: asked for: %@", identifier, action);
         NSString *error = @"", *file = nil; any = true;
         try { file = serve(identifier, action); } catch (const std::exception &e) { error = @(e.what()) ?: @"unknown error"; say(@"%@: %@", identifier, error); }

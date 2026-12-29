@@ -23,4 +23,8 @@ for f in @SYSTEM@/private/var/tmp/encore-fairplay/credentials.plist @SYSTEM@/pri
         break
     fi
 done
+# Ask the root daemon to put the readiness marker where App Store/appstored can read it too (their sandboxes may not
+# allow /private/var/tmp). The daemon watches this folder.
+mkdir -p @SYSTEM@/private/var/tmp/encore-choices
+printf sync-ready > @SYSTEM@/private/var/tmp/encore-choices/ready
 exit 0
