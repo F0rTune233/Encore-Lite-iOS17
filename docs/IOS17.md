@@ -69,6 +69,22 @@ the memory limit, and features that need a whole framework of iOS 18, such as Vi
 Apps that require iOS 26 can be downloaded, decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
 which were not backported may still be missing.
 
+## Changes since 0.4.15-ios17.0-ios26.30
+
+- **Gemini diagnostics go deeper.** The temporary log for `com.google.gemini` now also records the account object class
+  and `identifier`/`gaiaID` fingerprint (`GIPNoAccountID` is printed by name, Gaia IDs only as length and FNV-1a
+  hash), `GEMTermsOfServiceManagerImpl -requiredTermsOfServiceDialogType`, `-getTermsOfServiceVersion`,
+  `-logBlockingOOBEEvaluationReason`, and `GEMBlockingOOBEInterstitialCoordinator -startInWindow:onCompletion:`. When
+  Export Logs runs, the root daemon also lists Gemini's and Google's app-group containers for files related to
+  `KeyValuePersistenceStore`, `onboarding` or `tagore` (account-like path components are hashed) and appends that to
+  `encore-gemini-diag.log`. This only observes; it does not change TOS state or consent.
+- **Update holding is now stated in the control app.** `store.enabled` and `hook.on` (English and Simplified Chinese)
+  explain that updates of existing apps which need a newer iOS are held unless started from **Apps You Can Update**;
+  new app installs are unaffected. This behaviour itself is unchanged from `.30`.
+
+Released as [ios26.31](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.31)
+(CI [`52425809244`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52425809244) passed; not yet tested on a device).
+
 ## Changes since 0.4.15-ios17.0-ios26.29
 
 - **The App Store was told a version/build pair that does not exist.** Compatibility mode reported iOS `27.2` with build
