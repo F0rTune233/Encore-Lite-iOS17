@@ -1,10 +1,10 @@
 # The Sileo package
 
-> **iOS 17 package:** This document describes the original iOS 16 package (`dev.px86.encore-lite`). The iOS 17 packages
-> in this repository are `dev.px86.encore-lite17`, built with `tweak/ios17/package.py`; [IOS17.md](IOS17.md) is their
+> **iOS 17 package:** This document describes the original iOS 16 package (`dev.px86.encore-lite`). The iOS 17 package
+> in this repository is `dev.px86.encore-lite17`, built with `tweak/ios17/package.py`; [IOS17.md](IOS17.md) is its
 > guide. The installer, patcher and control app share sources; the iOS 17 differences are listed in IOS17.md. Sections
 > about decrypt.day, EncoreStore, exporting an IPA and the compatibility switch describe the iOS 16 package; the switch
-> exists only there, while iOS 17 builds report the versions chosen per app without a switch.
+> exists only there, while the iOS 17 package reports the versions chosen per app without a switch.
 
 `dev.px86.encore-lite` does on the phone what `scripts/rewrite_installed.py` does from a Mac, for apps on iOS 16's SwiftUI.
 It is published at <https://repo.px86.dev>. The iOS 27 SwiftUI family is Apple's code, so it is not part of the package: apps

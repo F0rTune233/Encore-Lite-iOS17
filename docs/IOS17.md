@@ -1,8 +1,8 @@
-# iOS 17
+# iOS 17.0
 
-`dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0. The source supports rootless
-(`iphoneos-arm64`) and RootHide (`iphoneos-arm64e`) builds; the current CI release is the **RootHide** package for
-iOS 17.0 and contains only the iOS 17.0 compatibility library (see [Current release and support](#current-release-and-support)).
+`dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0 with RootHide (`iphoneos-arm64e`).
+The package contains only the iOS 17.0 compatibility library; only iOS 17.0 is supported (see
+[Current release and support](#current-release-and-support)).
 With a saved credential the extended package also downloads, decrypts and patches apps that require iOS 26 or later
 (experimental; see [iOS 26+ compatibility](#ios-26-compatibility-experimental)).
 For installation and day-to-day use, see [README-iOS17.md](../README-iOS17.md).
@@ -21,11 +21,8 @@ The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/
 (CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513)). It is the RootHide package
 `dev.px86.encore-lite17_0.4.15-ios17.0-ios26.37_iphoneos-arm64e.deb`.
 
-- The artifact contains `usr/lib/encore-lite/17.0` only. `encore-patch` chooses the folder for the running iOS version
-  (`forSystem`), so use this release on **iOS 17.0**. On 17.1, 17.2 or 17.3 it would look for a folder the package
-  does not contain.
-- The source can build 17.1–17.3 libraries and a rootless package; the GitHub workflow currently builds only 17.0 for
-  RootHide. See [Building it](#building-it).
+- The artifact contains `usr/lib/encore-lite/17.0` only and is intended for **iOS 17.0** with RootHide
+  (`iphoneos-arm64e`). Other iOS versions are not supported.
 - The previous release, `ios26.36`, remains on the release page for rollback.
 
 ## Extended branch and upstream 0.5.x
@@ -44,8 +41,6 @@ Synced from upstream 0.5.0 through 0.5.6:
   ([Resolvers17.s](../tweak/ios17/compat/Resolvers17.s)).
 - ElleKit 1.2 repair ([shims/common/ElleKitRepair.h](../shims/common/ElleKitRepair.h), 0.5.5): two mistakes in ElleKit 1.2 can
   end an app as it opens. Libraries for apps replace, for ElleKit alone, `memcpy` and `thread_suspend` with bounded versions.
-- Microsoft Teams on 17.2 and 17.3: a refused exception request now reports success with no handlers instead of returning
-  an error ([ExceptionPorts17.c](../tweak/ios17/compat/ExceptionPorts17.c), 0.5.5).
 - `widget-memory` uses the upstream 0.5.6 performance fix (issue 136): it watches widget extensions and reads their memory
   limits twenty times a second, but lists processes only after a spawn, so a settled daemon uses about 0.1% of a processor
   instead of 7% or more. The 0.5.6 network-proxy configuration symbols for apps built for iOS 17+ are exported too
@@ -80,15 +75,11 @@ library-driven patch classification and "Patch Anyway" (they depend on the unifi
 ## Tested
 
 The current `ios26.37` build has been built and checked as a package by CI but has not yet been tested on a device.
-The reports below are for earlier builds.
+Only iOS 17.0 is supported; the report below is for an earlier 17.0 build.
 
 | System | Device | |
 |---|---|---|
 | iOS 17.0 | iPhone 12 mini, Dopamine | ChatGPT, Claude, Gemini, Google Meet, Life Time, Muse, Perplexity and Slack open |
-| iOS 17.1.1 | iPhone 15 Pro, Dopamine | 0.4.11 installs and patches ChatGPT, Claude, FlashScore, Google Calendar, Grok, Mastodon, Muse, Perplexity and Shazam; what 0.4.11 fixes was tested on 17.0 only |
-| iOS 17.2.1 | iPhone 15 Pro Max, RootHide | Claude opens with 0.4.12; nothing else was reported |
-| iOS 17.2 to 17.3.1, rootless | none | never ran |
-| iOS 17.3, 17.3.1 | none | the library is built from the system's exports, and never ran with 0.4.12 |
 
 That an app opens does not say that all of it works. Known problems: Airalo ends itself in its payment library, ChatGPT's widget exceeds
 the memory limit, and features that need a whole framework of iOS 18, such as Vision's new requests, are not there.
@@ -140,16 +131,13 @@ Released as [ios26.36](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/
   markers. `Apps You Can Update` checks every installed app with Apple's public lookup service (`itunes.apple.com/lookup`)
   and lists the versions that need more than the iOS 18.7 update-list baseline; the App Store's own update list cannot
   name those, because it is also fetched as iOS 18.7.
-- **Crash reporters are refused from 17.2 on.** Since iOS 17.2 the kernel can end an app whose crash reporter asks for its exceptions the usual
-  way; Claude was gone at launch. `compat/ExceptionPorts17.c` answers such a request with no handlers and a success, only in the libraries
-  for 17.2 and 17.3; an error made Microsoft Teams give back ports it never had and end too.
 - **Previous versions are noted for apps that need patching.** `versions.plist`, in the state folder, has the version of
   each such app and the ones before, with the App Store's identifier of the version. In the extended build
   `encore-patch auto` records them as well; apps that run as the App Store delivered them are not listed and do not keep
   Previous Versions entries.
-- **A library for each system.** 17.0, 17.1, 17.2 and 17.3 each have their own `EncoreApps16.dylib` (the name the shims look for). iOS 17
-  already has much of what iOS 16 lacks, such as Observation and SwiftData, and a type that exists twice breaks apps, so a library
-  never has a type its system has.
+- **A library for iOS 17.0.** The package ships `EncoreApps16.dylib` built for iOS 17.0 (the name the shims look for). iOS 17
+  already has much of what iOS 16 lacks, such as Observation and SwiftData, and a type that exists twice breaks apps, so the
+  library never has a type its system has.
 - **Swift's hook sections are renamed.** An app can bring its own conformance lookups in a section named after the Swift runtime,
   `__swift60_hooks` or later. iOS 17's runtime reads `__swift59_hooks`, so the patcher gives the section that name (Claude).
 - **Names with a pack of conformances are rewritten.** iOS 17's Swift cannot read `HX` in a mangled type name.
@@ -252,23 +240,14 @@ python3 tweak/ios17/reference.py 17.0 <folder containing dyld_shared_cache_arm64
 bash scripts/modern/swiftrt/fetch_sources.sh
 ```
 
-Then run the two build commands above. `reference.py` writes `build/ios17/ref/<version>`; `build_compat.py` reads the
-SDK, `build/ios17/sdk.txt` and `ref/<version>/have.txt`. The CI uses the cached TBDS and currently builds only 17.0, so
-the release package contains only `usr/lib/encore-lite/17.0`.
+Then run the two build commands above. `reference.py` writes `build/ios17/ref/17.0`; `build_compat.py` reads the SDK,
+`build/ios17/sdk.txt` and `ref/17.0/have.txt`. Only iOS 17.0 is built; the package contains only
+`usr/lib/encore-lite/17.0`.
 
-`package.py --roothide` makes the RootHide package (`iphoneos-arm64e`); without it the package is rootless
-(`iphoneos-arm64`). `package.py --release` keeps the plain version; without it a test package gets a time suffix.
-`--ios26` selects the extended installer and app. The `ios26.N` suffix is set in `tweak/ios17/package.py`; the base
-version is in `tweak/ios17/package/control`. The GitHub workflow builds both the standalone runtime and the `.deb` on
-every push. The package is written to `build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64e.deb` for RootHide
-(or `_iphoneos-arm64.deb` without `--roothide`).
-
-To include 17.1, 17.2 and 17.3 as well, prepare each version with `reference.py`, build each library with
-`build_compat.py`, and pass all four to `package.py`:
-
-```sh
-python3 tweak/ios17/package.py --roothide --release --ios26 17.0 17.1 17.2 17.3
-```
+`package.py --roothide --release --ios26 17.0` makes the RootHide package (`iphoneos-arm64e`) in
+`build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64e.deb`. The `ios26.N` suffix is set in
+`tweak/ios17/package.py`; the base version is in `tweak/ios17/package/control`. The GitHub workflow builds both the
+standalone runtime and the `.deb` on every push.
 
 `build_compat.py` compiles the shims this repository has for iOS 16 together with [tweak/ios17/compat](../tweak/ios17/compat), and exports
 what the SDK or iOS 18.6 has and the system lacks. `salvage.py` and `without_dups.py` leave out declarations the system has.
@@ -277,7 +256,7 @@ what the SDK or iOS 18.6 has and the system lacks. `salvage.py` and `without_dup
 
 ```
 encore-patch needs > needs.tsv                      on the phone: every name the installed apps for a newer iOS count on
-python3 tweak/ios17/needs.py needs.tsv 17.0 17.1    those that neither the system nor the library has, most wanted first
+python3 tweak/ios17/needs.py needs.tsv 17.0         those that neither the system nor the library has, most wanted first
 python3 tweak/ios17/coverage.py 17.0                how much of shims/missing/wanted.txt is covered
 ```
 

@@ -11,8 +11,7 @@ the current release. It is the RootHide package `dev.px86.encore-lite17` for `ip
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
-iOS 17.0. The source can build libraries for 17.1, 17.2 and 17.3 as well, and can make a rootless package, but the
-GitHub workflow currently builds only 17.0 for RootHide. See [Building it](docs/IOS17.md#building-it).
+iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
 
 ## What changed in ios26.37
 

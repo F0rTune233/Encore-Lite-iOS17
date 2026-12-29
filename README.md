@@ -13,8 +13,8 @@ See [docs/TWEAK.md](docs/TWEAK.md).
 
 The repository also carries the separate iOS 17 package `dev.px86.encore-lite17` for RootHide (`iphoneos-arm64e`):
 start with [README-iOS17.md](README-iOS17.md), then [docs/IOS17.md](docs/IOS17.md) for behavior, credentials, update
-checks and builds. The current CI release targets iOS 17.0 and contains the iOS 17.0 compatibility library; 17.1–17.3
-and rootless variants can be built from source. With a saved credential, iOS 26+ apps are experimental.
+checks and builds. The current release targets iOS 17.0 with RootHide (`iphoneos-arm64e`), and only iOS 17.0 is
+supported. With a saved credential, iOS 26+ apps are experimental.
 
 This is a research project tested on one device (iPhone X, iOS 16.7). You can [build the Lite compatibility library](#build-encoreapps16)
 from a fresh checkout. Other workflows still require additional inputs.

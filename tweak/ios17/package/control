@@ -9,7 +9,6 @@ Suggests: ai.akemi.appsyncunified | xyz.cypwn.appsyncunified | net.angelxwind.ap
 Conflicts: dev.px86.encore-lite
 Replaces: dev.px86.encore-lite
 Description: Run App Store apps that need up to iOS 18 on iOS 17.0 (Dopamine-RootHide).
- Open Encore Lite to patch apps, check updates, view previous versions and manage
- credentials. The extended build also adapts apps automatically after installation
- and updates; iOS 26+ apps are experimental and need a saved credential. Not every
- app works.
+ Get an app from the App Store as usual, then open Encore Lite and choose
+ Patch. Nothing is patched by itself. After an update of the app from the App
+ Store it has to be patched again. Not every app works.
