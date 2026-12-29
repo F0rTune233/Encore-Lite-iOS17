@@ -249,7 +249,7 @@ GLASS_EFFECT = '_$s7SwiftUI4ViewPAAE11glassEffect_2inQrAA5GlassV_qd__tAA5ShapeRd
 GLASS_MODIFIERS = {
     GLASS_EFFECT,
     '_$s7SwiftUI4ViewPAAE13glassEffectID_2inQrqd__Sg_AA9NamespaceV0F0VtSHRd__s8SendableRd__lF',
-    '_$s7SwiftUI4ViewPAAE16glassEffectUnion2id9namespaceQrqd__Sg_AA9NamespaceV2IDVtSHRd__s8SendableRd__lF',
+    '_$s7SwiftUI4ViewPAAE16glassEffectUnion2id9namespaceQrqd__Sg_AA9NamespaceV2IDVtSHRd__lF',
     '_$s7SwiftUI4ViewPAAE21glassEffectTransitionyQrAA05GlasseF0VF',
 }
 REQUIRED_UI.update(GLASS_MODIFIERS | {s + 'QOMQ' for s in GLASS_MODIFIERS})
@@ -258,6 +258,8 @@ REQUIRED_UI.update({
     '_$s7SwiftUI23DefaultGlassEffectShapeVMa',
     '_$s7SwiftUI23DefaultGlassEffectShapeVMn',
     '_$s7SwiftUI16GlassButtonStyleVyAcA0C0VcfC',
+    '_$s7SwiftUI20PrimitiveButtonStylePA2A05GlassdE0VRszrlE5glassAEvgZ',
+    '_$s7SwiftUI20PrimitiveButtonStylePA2A014GlassProminentdE0VRszrlE05glassG0AEvgZ',
     '_$s7SwiftUI20PrimitiveButtonStylePA2A05GlassdE0VRszrlE5glassyAeA0F0VFZ',
     '_$s7SwiftUI5GlassV5clearACvgZ', '_$s7SwiftUI5GlassV7regularACvgZ',
     '_$s7SwiftUI5GlassV4tintyAcA5ColorVSgF', '_$s7SwiftUI5GlassV11interactiveyACSbF',

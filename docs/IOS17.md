@@ -81,9 +81,18 @@ a namespace and ID use the first member's material. Aligned shapes within the sp
 UIKit supports UIGlassEffect and the four glass button factories in both Swift and Objective-C.
 Reduce Transparency uses a solid base. Reduce Motion suppresses the press spring and geometry transition.
 
+**App locks and menus.** The fallback cannot infer authentication state. Both UI frameworks use the same
+size rule in points. Compact controls with a short side under 72 stay translucent. Panels get a solid
+backing, including menus built with only a glass container. At 200 by 320 or larger in either orientation,
+the backing fills the entire rectangle, including capsule corners. This trades some transparency in large
+cards for legibility and privacy. It never changes the Face ID result. A missing, delayed, clipped or
+faded overlay, or content drawn on top of it, can still expose information. Test launch, app switching,
+cancel, failure and retry with non-sensitive data on the device before trusting a particular app lock.
+
 This does not replace system bars or enable iOS 26 availability branches. There is no optical refraction,
 automatic proximity blending or UIKit container morphing. UIKit container views retain their child effects.
 CI compiles a real SDK client and verifies its glass imports against the library and iOS 17.0 exports.
+It compares light and dark cover pixels over opposite backdrops and checks the menu interior and corners.
 The toolbar samples are macOS renders. Check blur, touch handling inside scroll views, rotation, light/dark
 appearance and both accessibility options on a device before relying on visual parity.
 

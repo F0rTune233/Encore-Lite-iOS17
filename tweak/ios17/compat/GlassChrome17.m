@@ -2,6 +2,10 @@
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #import <objc/runtime.h>
 
+// GlassSurface17.swift owns the shared control / panel / cover policy.
+extern int32_t encoreGlassBacking17(double width, double height);
+enum { EncoreGlassControl = 0, EncoreGlassCover = 2 };
+
 UIVisualEffect *encoreGlassBlur(BOOL clear) {
     return [UIBlurEffect effectWithStyle:clear ? UIBlurEffectStyleSystemUltraThinMaterial : UIBlurEffectStyleSystemThinMaterial];
 }
@@ -62,6 +66,7 @@ UIVisualEffect *encoreGlassBlur(BOOL clear) {
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         self.clipsToBounds = YES;
         self.opaque = NO;
+        self.layer.backgroundColor = UIColor.systemBackgroundColor.CGColor;
         _edge = [CAGradientLayer layer];
         _outline = [CALayer layer];
         _outline.borderColor = UIColor.whiteColor.CGColor;
@@ -81,7 +86,9 @@ UIVisualEffect *encoreGlassBlur(BOOL clear) {
     [super layoutSubviews];
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
-    BOOL solid = UIAccessibilityIsReduceTransparencyEnabled();
+    int32_t backing = encoreGlassBacking17(self.bounds.size.width, self.bounds.size.height);
+    BOOL cover = backing == EncoreGlassCover;
+    BOOL solid = backing != EncoreGlassControl || UIAccessibilityIsReduceTransparencyEnabled();
     UIColor *ink = dark ? UIColor.whiteColor : UIColor.blackColor;
     UIColor *base = [UIColor colorWithWhite:dark ? 0.16 : 0.96 alpha:1];
     UIColor *tint = [self.wash resolvedColorWithTraitCollection:self.traitCollection];
@@ -90,7 +97,7 @@ UIVisualEffect *encoreGlassBlur(BOOL clear) {
     CALayer *corners = self.host.layer.cornerRadius > 0 ? self.host.layer : self.superview.layer;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    wash.cornerRadius = self.outline.cornerRadius = corners.cornerRadius;
+    wash.cornerRadius = self.outline.cornerRadius = cover ? 0 : corners.cornerRadius;
     wash.maskedCorners = self.outline.maskedCorners = corners.maskedCorners;
     wash.cornerCurve = self.outline.cornerCurve = corners.cornerCurve;
     self.edge.frame = self.outline.frame = self.highlight.frame = self.bounds;
@@ -98,12 +105,13 @@ UIVisualEffect *encoreGlassBlur(BOOL clear) {
     wash.startPoint = self.edge.startPoint = CGPointZero;
     wash.endPoint = self.edge.endPoint = CGPointMake(1, 1);
     wash.backgroundColor = [base colorWithAlphaComponent:solid ? 1 : (self.clearGlass ? 0.035 : (high ? 0.42 : 0.16))].CGColor;
-    wash.colors = @[(id)[UIColor.whiteColor colorWithAlphaComponent:self.clearGlass ? 0.10 : 0.18].CGColor,
+    wash.colors = cover ? nil : @[(id)[UIColor.whiteColor colorWithAlphaComponent:self.clearGlass ? 0.10 : 0.18].CGColor,
                     (id)[tint ?: UIColor.whiteColor colorWithAlphaComponent:tint ? amount * CGColorGetAlpha(tint.CGColor) : 0.015].CGColor,
                     (id)[UIColor.blackColor colorWithAlphaComponent:dark ? 0.09 : 0.045].CGColor];
     id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.58 : 0.82].CGColor;
     id shade = (id)[ink colorWithAlphaComponent:high ? 0.70 : 0.23].CGColor;
     self.edge.colors = @[glint, shade, glint, shade];
+    self.edge.hidden = self.highlight.hidden = cover;
     [CATransaction commit];
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {

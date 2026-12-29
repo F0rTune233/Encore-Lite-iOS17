@@ -107,27 +107,32 @@ static id encoreSanitizeEffect(id effect) {
         return encoreGlassBlur(((UIGlassEffect *)effect).style == 1);
     }
     if ([effect isKindOfClass:[UIGlassContainerEffect class]]) {
-        return nil;
+        return encoreGlassBlur(NO);
     }
     return effect;
+}
+
+static void encoreApplyGlass(id host, id effect) {
+    if ([effect isKindOfClass:UIGlassEffect.class]) {
+        UIGlassEffect *glass = (UIGlassEffect *)effect;
+        encoreUpdateGlassRim(host, YES, glass.tintColor, glass.style == 1, glass.isInteractive);
+    } else {
+        // A container may be the only material behind a menu's action rows.
+        encoreUpdateGlassRim(host, [effect isKindOfClass:UIGlassContainerEffect.class], nil, NO, NO);
+    }
 }
 
 static id (*origVisualInit)(id, SEL, id);
 static id encoreVisualInit(id self, SEL _cmd, id effect) {
     id host = origVisualInit(self, _cmd, encoreSanitizeEffect(effect));
-    if ([effect isKindOfClass:UIGlassEffect.class]) {
-        UIGlassEffect *glass = (UIGlassEffect *)effect;
-        encoreUpdateGlassRim(host, YES, glass.tintColor, glass.style == 1, glass.isInteractive);
-    }
+    encoreApplyGlass(host, effect);
     return host;
 }
 
 static void (*origVisualSetEffect)(id, SEL, id);
 static void encoreVisualSetEffect(id self, SEL _cmd, id effect) {
     origVisualSetEffect(self, _cmd, encoreSanitizeEffect(effect));
-    BOOL enabled = [effect isKindOfClass:UIGlassEffect.class];
-    UIGlassEffect *glass = enabled ? (UIGlassEffect *)effect : nil;
-    encoreUpdateGlassRim(self, enabled, glass.tintColor, glass.style == 1, glass.isInteractive);
+    encoreApplyGlass(self, effect);
 }
 
 static void addBoolProp(Class cls, const char *getterName, const char *setterName) {

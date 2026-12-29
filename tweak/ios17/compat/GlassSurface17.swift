@@ -1,7 +1,58 @@
 import SwiftUI
 
-// Never put a solid plate behind a live Material. On an empty canvas the
-// wash and the two opposing highlights still describe the contour.
+// Shared with the UIKit rim. Only compact controls should sample text
+// behind them. A panel needs a readable base even with .clear or a tint.
+// A screen-sized cover must also fill the corners of a default capsule.
+enum EncoreGlassBacking: Int32 {
+    case control, panel, cover
+
+    static func resolve(_ size: CGSize) -> Self {
+        let short = min(size.width, size.height)
+        let long = max(size.width, size.height)
+        if !short.isFinite || !long.isFinite || short <= 0 { return .cover }
+        if short >= 200 && long >= 320 { return .cover }
+        if short >= 72 { return .panel }
+        return .control
+    }
+}
+
+@_cdecl("encoreGlassBacking17")
+public func encoreGlassBacking17(_ width: Double, _ height: Double) -> Int32 {
+    EncoreGlassBacking.resolve(CGSize(width: width, height: height)).rawValue
+}
+
+// Keep this separate from the animated highlights and matched geometry.
+// The backing exists from the first layout until the app removes the effect.
+struct EncoreGlassBase<S: Shape>: View {
+    let shape: S
+    var container = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let base = Color(white: scheme == .dark ? 0.16 : 0.96)
+        GeometryReader { proxy in
+            switch EncoreGlassBacking.resolve(proxy.size) {
+            case .cover:
+                base.ignoresSafeArea().transition(.identity)
+            case .panel:
+                shape.fill(base)
+                    .shadow(color: .black.opacity(0.18), radius: 9, y: 4)
+                    .transition(.identity)
+            case .control:
+                // A one-row menu may have no glass children of its own.
+                if container {
+                    shape.fill(.thinMaterial)
+                }
+            }
+        }
+        .transaction { $0.animation = nil }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// The specular wash and opposing highlights keep the contour visible over
+// a uniform background. Only the decoration moves when pressed.
 struct EncoreGlassSurface<S: Shape>: View {
     let shape: S
     let clear: Bool

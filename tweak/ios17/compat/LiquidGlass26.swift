@@ -128,7 +128,10 @@ private struct EncoreGlassModifier<S: Shape>: ViewModifier {
                                                glass: glass, pressed: interactive && pressing)]
                         }
                 } else {
-                    surface
+                    ZStack {
+                        EncoreGlassBase(shape: shape)
+                        surface
+                    }
                 }
             }
         }
@@ -230,6 +233,9 @@ public struct GlassEffectContainer<Content: View>: View {
                 }
             }
             .transformPreference(EncoreGlassMembers.self) { $0.removeAll() }
+            .background {
+                EncoreGlassBase(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), container: true)
+            }
     }
 }
 
@@ -311,7 +317,8 @@ extension View {
     nonisolated public func glassEffectID(_ id: (some Hashable & Sendable)?, in namespace: Namespace.ID) -> some View {
         environment(\.encoreGlassID, id.map { EncoreGlassID(value: AnyHashable($0), namespace: namespace) })
     }
-    nonisolated public func glassEffectUnion(id: (some Hashable & Sendable)?, namespace: Namespace.ID) -> some View {
+    // The SDK's preconcurrency entry point mangles only the Hashable constraint.
+    nonisolated public func glassEffectUnion(id: (some Hashable)?, namespace: Namespace.ID) -> some View {
         environment(\.encoreGlassUnion, id.map { EncoreGlassID(value: AnyHashable($0), namespace: namespace) })
     }
     nonisolated public func glassEffectTransition(_ transition: GlassEffectTransition) -> some View {

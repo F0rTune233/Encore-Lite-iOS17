@@ -4,6 +4,56 @@ import SwiftUI
 import AppKit
 
 @main struct CheckLocal17 {
+    @MainActor static func verifyGlassBacking(dark: Bool) throws {
+        // Render the same glass over opposite backdrops. A nonzero blur
+        // radius is not sufficient: even the corners must hide the content.
+        @MainActor func render<V: View>(_ view: V, size: CGSize, over background: Color) -> NSBitmapImageRep {
+            let renderer = ImageRenderer(content: view
+                .frame(width: size.width, height: size.height)
+                .background(background)
+                .environment(\.colorScheme, dark ? .dark : .light))
+            renderer.scale = 1
+            guard let image = renderer.cgImage else { fatalError("missing glass backing") }
+            return NSBitmapImageRep(cgImage: image)
+        }
+        precondition(encoreGlassBacking17(44, 44) == 0 && encoreGlassBacking17(320, 52) == 0)
+        precondition(encoreGlassBacking17(196, 130) == 1 && encoreGlassBacking17(0, 0) == 2)
+        for size in [CGSize(width: 320, height: 480), CGSize(width: 480, height: 320),
+                     CGSize(width: 768, height: 1024)] {
+            precondition(encoreGlassBacking17(size.width, size.height) == 2)
+            let cover = ZStack {
+                EncoreGlassBase(shape: Capsule())
+                EncoreGlassSurface(shape: Capsule(), clear: true, tint: .blue)
+            }
+            let a = render(cover, size: size, over: .black)
+            let b = render(cover, size: size, over: .white)
+            for x in [0, a.pixelsWide / 2, a.pixelsWide - 1] {
+                for y in [0, a.pixelsHigh / 2, a.pixelsHigh - 1] {
+                    guard let pixel = a.colorAt(x: x, y: y) else { fatalError("no pixel") }
+                    precondition(pixel == b.colorAt(x: x, y: y), "cover leaks at \(x), \(y)")
+                }
+            }
+        }
+        let panel = EncoreGlassBase(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), container: true)
+        let size = CGSize(width: 196, height: 130)
+        let black = render(panel, size: size, over: .black)
+        let white = render(panel, size: size, over: .white)
+        precondition(black.colorAt(x: 98, y: 65) == white.colorAt(x: 98, y: 65))
+        precondition(black.colorAt(x: 0, y: 0) != white.colorAt(x: 0, y: 0))
+        let menu = VStack(alignment: .leading, spacing: 12) {
+            Label("Copy", systemImage: "doc.on.doc")
+            Label("Share", systemImage: "square.and.arrow.up")
+            Label("Delete", systemImage: "trash").foregroundStyle(.red)
+        }
+        .frame(width: 196, height: 130)
+        .background(panel)
+        .padding(16)
+        let preview = render(menu, size: CGSize(width: 228, height: 162), over: .blue)
+        let path = URL(fileURLWithPath: dark ? "glass-dark-menu.png" : "glass-light-menu.png")
+        try preview.representation(using: .png, properties: [:])!.write(to: path)
+        print("Verified glass cover and menu backing, dark:", dark)
+    }
+
     @MainActor static func main() throws {
         typealias DB = EncoreDatabaseChecks
         precondition(DB.sqliteReason("SQLite error 2067: secret") == "约束冲突 (2067)")
@@ -48,6 +98,7 @@ import AppKit
         precondition(store.object(forKey: Checks.marker) == nil && store.string(forKey: "existing") == "kept")
         print("Isolated writes, SQLite, preferences and error handling passed")
         for dark in [false, true] {
+            try verifyGlassBacking(dark: dark)
             let sample = HStack(spacing: 0) {
                 Image(systemName: "cloud").frame(width: 44, height: 34)
                     .background { EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil) }
