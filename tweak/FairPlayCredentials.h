@@ -27,6 +27,13 @@ static inline NSString *ELFairPlayCredentialListPath(void) {
     return [ELFairPlayFolderPath() stringByAppendingPathComponent:@"credentials.plist"];
 }
 
+// Installer processes (App Store, appstored, installd) may not be able to read the 0600 list inside the 0700 folder.
+// A world-readable marker beside it, in /private/var/tmp, tells them whether a credential is saved. It contains no
+// secret: just "1". The control app keeps it in sync; the installer falls back to it only when it cannot read the list.
+static inline NSString *ELFairPlayReadyMarkerPath(void) {
+    return [ELFairPlayFolderPath() stringByAppendingString:@".ready"];
+}
+
 static inline NSString *ELFairPlaySingleCredentialPath(void) {
     return [ELFairPlayFolderPath() stringByAppendingPathComponent:@"credential.bin"];
 }
@@ -101,6 +108,25 @@ static inline BOOL ELFairPlayHasCredentials(void) {
     return ELFairPlayCredentials().count > 0;
 }
 
+static inline BOOL ELFairPlayReadyForInstaller(void) {
+    if (ELFairPlayHasCredentials()) return YES;
+    struct stat st;
+    return !lstat(ELFairPlayReadyMarkerPath().fileSystemRepresentation, &st) && S_ISREG(st.st_mode);
+}
+
+static inline void ELFairPlayUpdateReadyMarker(void) {
+    NSString *marker = ELFairPlayReadyMarkerPath();
+    if (!ELFairPlayHasCredentials()) { unlink(marker.fileSystemRepresentation); return; }
+    NSString *temporary = [marker stringByAppendingString:@".new"];
+    unlink(temporary.fileSystemRepresentation);
+    mode_t old = umask(022);
+    BOOL ok = [@"1" writeToFile:temporary atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    umask(old);
+    if (!ok) return;
+    chmod(temporary.fileSystemRepresentation, 0644);
+    if (rename(temporary.fileSystemRepresentation, marker.fileSystemRepresentation)) unlink(temporary.fileSystemRepresentation);
+}
+
 // Entries that name `appleID` first, then the rest, keeping the order within each group. An empty or nil
 // Apple ID keeps the user's order: the patcher then tries every credential in turn.
 static inline NSArray<NSDictionary *> *ELFairPlayOrderedCredentials(NSString *appleID) {
@@ -151,5 +177,6 @@ static inline BOOL ELFairPlayWriteCredentialList(NSArray *entries, NSString **er
         return NO;
     }
     chmod(path.fileSystemRepresentation, 0600);
+    ELFairPlayUpdateReadyMarker();
     return YES;
 }

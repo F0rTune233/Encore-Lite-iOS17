@@ -65,7 +65,7 @@ static BOOL openApp(NSString *identifier) {
     return ((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, NSSelectorFromString(@"openApplicationWithBundleID:"), identifier);
 }
 static NSString *stateFile(NSString *name) { return [stateFolder() stringByAppendingPathComponent:name]; }
-static NSArray<NSString *> *logFiles(void) { return @[jailbreakPath(@"/var/log/encore-patch.log"), jailbreakPath(@"/var/log/encore-decrypt.log")]; }
+static NSArray<NSString *> *logFiles(void) { return @[jailbreakPath(@"/var/log/encore-patch.log"), jailbreakPath(@"/var/log/encore-decrypt.log"), @"/private/var/tmp/encore-installer-status.log"]; }
 
 static NSString *packageVersion(void) {
     static NSString *version; static dispatch_once_t once;
@@ -1393,11 +1393,14 @@ static NSString *const kClear = @"logs";    // a request without an app
 // While the list does not exist those files still decide (FairPlayCredentials.h); once credentials.plist exists, even as
 // an empty list, it is the truth, so removing the last credential cannot bring an old file back.
 static void migrateLegacyCredential(void) {
-    if (ELFairPlayReadCredentialList() != nil) return;
-    NSArray<NSDictionary *> *legacy = ELFairPlayLegacyCredentials();
-    if (!legacy.count) return;
-    NSString *error = nil;
-    if (!ELFairPlayWriteCredentialList(legacy, &error)) NSLog(@"Encore Lite: could not migrate credential.bin: %@", error);
+    if (ELFairPlayReadCredentialList() == nil) {
+        NSArray<NSDictionary *> *legacy = ELFairPlayLegacyCredentials();
+        if (legacy.count) {
+            NSString *error = nil;
+            if (!ELFairPlayWriteCredentialList(legacy, &error)) NSLog(@"Encore Lite: could not migrate credential.bin: %@", error);
+        }
+    }
+    ELFairPlayUpdateReadyMarker();          // also for a list written by an earlier build without the marker
 }
 static NSString *fairplayTrimmed(id value) { return [text(value) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]; }
 static NSString *fairplayDisplayName(NSDictionary *entry, NSUInteger index) {

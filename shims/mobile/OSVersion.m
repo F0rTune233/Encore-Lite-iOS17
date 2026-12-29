@@ -2,8 +2,10 @@
 // version they read at runtime ("Update iOS to use ..."), sometimes requiring
 // the latest point release of their minimum major version. When the app's
 // MinimumOSVersion is above this device's version, answer the version queries
-// made from the app's own code with the newest release of that major line,
-// <major>.9.9. Runtime checks for features of later majors (e.g. iOS 26 APIs)
+// made from the app's own code with the latest real release of that major line
+// (18.7, 26.7, 27.2); other majors keep <major>.9.9. A fictitious 18.9.9 was
+// treated as an unknown OS by server-driven onboarding: Google's TOS/OOBE
+// update gate then kept asking for it on every launch. Runtime checks for features of later majors (e.g. iOS 26 APIs)
 // still fail, as they would on a real device at that major. Calls from system
 // frameworks still see the real version. Compiler availability checks
 // (#available) must stay truthful: some apps' statically linked checks read
@@ -76,19 +78,31 @@ static NSString *readOverrideVersion(NSString *bundleID) {
     return nil;
 }
 
+static NSOperatingSystemVersion parseVersion(NSString *text) {
+    NSArray<NSString *> *parts = [text componentsSeparatedByString:@"."];
+    return (NSOperatingSystemVersion){
+        parts.count > 0 ? parts[0].integerValue : 0,
+        parts.count > 1 ? parts[1].integerValue : 0,
+        parts.count > 2 ? parts[2].integerValue : 0
+    };
+}
+
+// The latest real release of a major line, for servers and apps that compare against one.
+static NSString *latestVersion(NSInteger major) {
+    if (major == 18) return @"18.7";
+    if (major == 26) return @"26.7";
+    if (major == 27) return @"27.2";
+    return [NSString stringWithFormat:@"%ld.9.9", (long)major];
+}
+
 __attribute__((constructor))
 static void installReportedVersion(void) {
     NSString *bundleID = NSBundle.mainBundle.bundleIdentifier;
     NSString *minimum = encoreRequiredVersion(NSBundle.mainBundle.infoDictionary);
     NSString *override = readOverrideVersion(bundleID);
     if (!minimum && !override.length) return;
-    NSOperatingSystemVersion target = minimum ? (NSOperatingSystemVersion){[minimum componentsSeparatedByString:@"."][0].integerValue, 9, 9}
-                                              : (NSOperatingSystemVersion){0, 0, 0};
-    if (override.length) {
-        NSArray<NSString *> *parts = [override componentsSeparatedByString:@"."];
-        target = (NSOperatingSystemVersion){parts[0].integerValue,
-            parts.count > 1 ? parts[1].integerValue : 0, parts.count > 2 ? parts[2].integerValue : 0};
-    }
+    NSInteger major = minimum ? [minimum componentsSeparatedByString:@"."][0].integerValue : 0;
+    NSOperatingSystemVersion target = parseVersion(override.length ? override : latestVersion(major));
     NSProcessInfo *process = NSProcessInfo.processInfo;
     if ((override.length || target.majorVersion > process.operatingSystemVersion.majorVersion) &&
         target.majorVersion != 0 && ![process isOperatingSystemAtLeastVersion:target]) {

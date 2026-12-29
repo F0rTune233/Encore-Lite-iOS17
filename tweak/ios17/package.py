@@ -67,6 +67,16 @@ def decrypter():                # scripts/build_decrypt_helper.sh, which links a
     return out
 
 
+def widget():                   # shims/widget-memory: the memory limit of third-party widget extensions
+    out = WORK / 'encore-widget-memory'
+    run('clang', *IOS, '-Wall', '-framework', 'CoreFoundation', ROOT / 'shims/widget-memory/encore-widget-memory.c', '-o', out)
+    if ROOTHIDE:
+        run('ldid', '-S%s' % (ROOT / 'tweak/package/widget-memory.plist'), out)
+    else:
+        run('ldid', '-S', out)
+    return out
+
+
 def installer():
     out = WORK / 'EncoreInstaller.dylib'
     run('clang', *IOS, '-arch', 'arm64', '-arch', 'arm64e', '-fobjc-arc', '-Wall', '-Werror', '-dynamiclib', '-install_name', '/' + JB + TWEAKS + out.name,
@@ -116,8 +126,8 @@ def main():
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
     with ThreadPoolExecutor() as pool:
-        tasks = [pool.submit(f) for f in (patcher, decrypter, installer, app)]
-        patch, helper, hook, control = (f.result() for f in tasks)
+        tasks = [pool.submit(f) for f in (patcher, decrypter, widget, installer, app)]
+        patch, helper, widgets, hook, control = (f.result() for f in tasks)
     libraries, texts = {}, {}
     for system in SYSTEMS:
         compat = OUT / 'ref' / system / 'compat'
@@ -135,6 +145,7 @@ def main():
     files = {
         'usr/bin/encore-patch': (patch, 0o755),
         'usr/libexec/encore-lite/decrypt': (helper, 0o755),
+        'usr/libexec/encore-lite/widget-memory': (widgets, 0o755),
         **libraries, **texts,
         TWEAKS + 'EncoreInstaller.dylib': (hook, 0o755),
         TWEAKS + 'EncoreInstaller.plist': (filter_, 0o644),
@@ -150,6 +161,10 @@ def main():
         Label='dev.px86.encore-lite17.requests', ProgramArguments=[PREFIX + '/usr/bin/encore-patch', 'requests'], RunAtLoad=True, UserName='root',
         WatchPaths=[SYSTEM + '/var/containers/Bundle/Application', SYSTEM + '/private/var/tmp/encore-choices'], ProcessType='Interactive', EnablePressuredExit=False,
         StandardOutPath=log, StandardErrorPath=log, EnvironmentVariables={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'})), 0o644)
+    data[JB + 'Library/LaunchDaemons/dev.px86.encore-lite17.widget-memory.plist'] = (plistlib.dumps(dict(
+        Label='dev.px86.encore-lite17.widget-memory', ProgramArguments=[PREFIX + '/usr/libexec/encore-lite/widget-memory'], RunAtLoad=True, UserName='root',
+        KeepAlive=True, ProcessType='Interactive', EnablePressuredExit=False,
+        EnvironmentVariables={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'})), 0o644)
     if ROOTHIDE: assert not any(b'/var/jb' in data[n][0] for n in data if n.endswith('.plist')), 'a path of a rootless jailbreak'
     for name, (content, _mode) in data.items(): assert b'/Users/' not in content, 'a path of this computer in ' + name
     fill = lambda name: (HERE / 'package' / name).read_text().replace('@ROOT@', PREFIX).replace('@SYSTEM@', SYSTEM).replace('@ARCHITECTURE@', ARCHITECTURE)
@@ -158,7 +173,7 @@ def main():
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
             **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
     if IOS26:
-        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.27', control_)
+        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.28', control_)
         # decrypt.day is gone. Remove its old switch, which could still make the
         # App Store tweak or installer look for it, and reload the App Store.
         extra_post = (

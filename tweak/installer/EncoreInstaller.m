@@ -50,11 +50,11 @@ static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayO
 // The extended build opens apps that require iOS 26 when a FairPlay credential is saved: encore-patch decrypts them
 // itself after the App Store installs them. The App Store is told the newer system only then, so it does not download
 // an app this phone cannot open. Without a credential the switch keeps iOS 18 apps coming, as before.
-static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll || (enabled() && ELFairPlayHasCredentials()); }
+static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll || (enabled() && ELFairPlayReadyForInstaller()); }
 static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
 static NSString *storeBuild(void) { return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil; }
 // What the App Store's pages are told, which decide whether there is a button to tap.
-static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff || (enabled() && ELFairPlayHasCredentials()) ? kNewestVersion : enabled() ? kVersion : nil; }
+static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff || (enabled() && ELFairPlayReadyForInstaller()) ? kNewestVersion : enabled() ? kVersion : nil; }
 #else
 static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll; }
 static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
@@ -200,6 +200,7 @@ static void hookInstaller(void) {
 
 // The request that asks for an app names the system version in its body.
 static NSString *sRealVersion, *sRealBuild;      // before the hook
+static BOOL sPagesHooked, sStoreHooked;          // what the App Store's and appstored's checks are given
 // A request also names the system in its User-Agent ("... iOS/16.4 ... build/20E247 ..."). appstored composes that text once and keeps it, so after
 // the switch was changed it went on asking as before. (px86 0.5.1.)
 static NSURLRequest *withStoreAgent(NSURLRequest *request) {
@@ -235,6 +236,7 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
 static void hookStore(void) {
     dlopen("/System/Library/PrivateFrameworks/AppleMediaServices.framework/AppleMediaServices", RTLD_LAZY);
     Class device = object_getClass(objc_getClass("AMSDevice")), session = objc_getClass("AMSURLSession");
+    BOOL installed = NO;
     for (NSString *name in @[@"productVersion", @"buildVersion"]) {
         SEL s = NSSelectorFromString(name); const BOOL build = [name isEqual:@"buildVersion"];
         NSString *real = [objc_getClass("AMSDevice") respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(objc_getClass("AMSDevice"), s) : nil;
@@ -244,6 +246,7 @@ static void hookStore(void) {
             NSString *newer = build ? storeBuild() : storeVersion();
             return newer ?: ((id (*)(id, SEL))old)(self, s);
         });
+        installed = installed || old != NULL;
     }
     {
         SEL s = sel_registerName("dataTaskWithRequest:completionHandler:");
@@ -259,6 +262,7 @@ static void hookStore(void) {
             return ((id (*)(id, SEL, id))old)(self, s, withStoreVersion(request));
         });
     }
+    sStoreHooked = installed;
 }
 
 // ------------------------------------------------------------------------------------------------- list of updates
@@ -324,6 +328,25 @@ static void hookPages(void) {
         const NSInteger wanted = number(major), newestMajor = newest[0].integerValue, newestMinor = newest[1].integerValue;
         return (wanted < newestMajor || (wanted == newestMajor && number(minor) <= newestMinor));
     });
+    sPagesHooked = old != NULL;
+}
+
+// What the App Store's processes were actually given. The control app includes this file in Export Logs.
+static void reportState(const char *where) {
+    NSString *line = [NSString stringWithFormat:@"%@ %s enabled=%d credentials=%d marker=%d page=%@ store=%@ pagesHook=%d storeHook=%d\n",
+        NSDate.date, where, enabled(), ELFairPlayHasCredentials(), ELFairPlayReadyForInstaller(), pageVersion() ?: @"-", storeVersion() ?: @"-",
+        sPagesHooked, sStoreHooked];
+    os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
+    int fd = open("/private/var/tmp/encore-installer-status.log", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);
+    if (fd < 0) return;
+    fchmod(fd, 0666);
+    const char *text = line.UTF8String; size_t left = strlen(text);
+    while (left) {
+        ssize_t n = write(fd, text, left);
+        if (n <= 0) break;
+        text += n; left -= (size_t)n;
+    }
+    close(fd);
 }
 
 // ------------------------------------------------------------------------------------------------- TestFlight
@@ -385,6 +408,40 @@ static void hookTestFlight(void) {
     }
 }
 
+#ifdef ENCORE_IOS26
+// The App Store process itself also asks UIKit and Foundation how new the system is (the page script is not the only
+// check on iOS 17). While compatibility is on and a credential is saved, its own code sees the same 27.2 the buy
+// requests carry. It is the App Store process only; apps and other daemons are untouched.
+static const NSOperatingSystemVersion appStoreOS = {27, 2, 0};
+static IMP realStoreOS, realStoreOSString, realStoreAtLeast, realStoreDeviceVersion;
+static BOOL appStoreReportsNewer(void) { return enabled() && ELFairPlayReadyForInstaller() && [pageVersion() isEqual:kNewestVersion]; }
+static NSOperatingSystemVersion appStoreVersion(id self, SEL cmd) {
+    if (appStoreReportsNewer()) return appStoreOS;
+    return ((NSOperatingSystemVersion (*)(id, SEL))realStoreOS)(self, cmd);
+}
+static NSString *appStoreVersionString(id self, SEL cmd) {
+    if (appStoreReportsNewer()) return [NSString stringWithFormat:@"Version %@ (Build %@)", kNewestVersion, kNewestBuild];
+    return ((NSString *(*)(id, SEL))realStoreOSString)(self, cmd);
+}
+static BOOL appStoreAtLeast(id self, SEL cmd, NSOperatingSystemVersion wanted) {
+    if (!appStoreReportsNewer()) return ((BOOL (*)(id, SEL, NSOperatingSystemVersion))realStoreAtLeast)(self, cmd, wanted);
+    if (wanted.majorVersion != appStoreOS.majorVersion) return wanted.majorVersion < appStoreOS.majorVersion;
+    if (wanted.minorVersion != appStoreOS.minorVersion) return wanted.minorVersion < appStoreOS.minorVersion;
+    return wanted.patchVersion <= appStoreOS.patchVersion;
+}
+static NSString *appStoreDeviceVersion(id self, SEL cmd) {
+    if (appStoreReportsNewer()) return kNewestVersion;
+    return ((NSString *(*)(id, SEL))realStoreDeviceVersion)(self, cmd);
+}
+static void hookAppStoreVersion(void) {
+    Class process = object_getClass(NSProcessInfo.processInfo);
+    realStoreOS = replaceVersion(process, @selector(operatingSystemVersion), (IMP)appStoreVersion);
+    realStoreOSString = replaceVersion(process, @selector(operatingSystemVersionString), (IMP)appStoreVersionString);
+    realStoreAtLeast = replaceVersion(process, @selector(isOperatingSystemAtLeastVersion:), (IMP)appStoreAtLeast);
+    realStoreDeviceVersion = replaceVersion(objc_getClass("UIDevice"), sel_registerName("systemVersion"), (IMP)appStoreDeviceVersion);
+}
+#endif
+
 __attribute__((constructor)) static void start(void) {
     // Nothing at all while the App Store is still being loaded: EncoreStore.m says why.
     if (!strcmp(getprogname(), "AppStore")) {
@@ -394,7 +451,16 @@ __attribute__((constructor)) static void start(void) {
 #ifdef ENCORE_IOS26
                 || major == 17
 #endif
-            ) hookPages();
+            ) {
+                hookPages();
+#ifdef ENCORE_IOS26
+                // The App Store's own code also asks AppleMediaServices how new the phone is; without this, iOS 26 apps
+                // still show their banner and a download is refused even when the page script thinks the system is new.
+                hookStore();
+                hookAppStoreVersion();
+#endif
+                reportState("AppStore");
+            }
         });
         return;
     }
@@ -408,6 +474,7 @@ __attribute__((constructor)) static void start(void) {
         }
         hookInstaller();
         if (!strcmp(getprogname(), "appstored")) { hookStore(); hookUpdates(); }
+        reportState(getprogname());
         os_log(OS_LOG_DEFAULT, "EncoreInstaller: loaded in %{public}s", getprogname());
     }
 }

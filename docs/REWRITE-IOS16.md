@@ -151,9 +151,12 @@ add Swift 6 behavior in front of them:
   sandbox receipt and `.appStore` otherwise.
 - **Reported OS version**: when an app's `MinimumOSVersion` major is above
   iOS 16, Objective-C version queries made from the app's own code
-  (`NSProcessInfo`, `UIDevice.systemVersion`) report `<major>.9.9`. This
+  (`NSProcessInfo`, `UIDevice.systemVersion`) report the latest real release
+  of that major line (18.7, 26.7, 27.2; other majors `<major>.9.9`). This
   passes "requires the latest iOS 18" gates while runtime checks for later
-  majors stay false. `#available` and `sysctl`/`uname` stay truthful;
+  majors stay false. Real versions replaced `<major>.9.9` because server-driven
+  onboarding treated the fictitious 18.9.9 as an unknown OS and repeated its
+  TOS/OOBE update gate (Gemini). `#available` and `sysctl`/`uname` stay truthful;
   some apps' statically linked `#available` support reads
   `kern.osproductversion`, so spoofing it enables iOS 26 code paths.
   Troubleshooting override: `/private/var/tmp/encore-osversion-<bundle id>`.

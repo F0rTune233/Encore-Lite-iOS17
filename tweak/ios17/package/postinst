@@ -5,9 +5,21 @@ PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
 [ "$1" = configure ] || exit 0
 mkdir -p @ROOT@/var/log
 for name in installd appstored installcoordinationd com.apple.MobileInstallationHelperService; do killall -9 "$name" 2>/dev/null; done
-job=@ROOT@/Library/LaunchDaemons/dev.px86.encore-lite17.requests.plist
-launchctl unload "$job" 2>/dev/null
-launchctl load "$job"
+for job in dev.px86.encore-lite17.requests dev.px86.encore-lite17.widget-memory; do
+    plist=@ROOT@/Library/LaunchDaemons/$job.plist
+    launchctl unload "$plist" 2>/dev/null
+    launchctl load "$plist"
+done
 uicache -p @ROOT@/Applications/EncoreLite.app 2>/dev/null
 encore-patch network || true                 # iPhones made for China
+# The installer processes may not be able to read the 0600 credential list inside its 0700 folder. A world-readable
+# marker beside it tells them that a credential is saved (it contains no secret).
+for f in @SYSTEM@/private/var/tmp/encore-fairplay/credentials.plist @SYSTEM@/private/var/tmp/encore-fairplay/credential.bin; do
+    if [ -f "$f" ]; then
+        printf 1 > @SYSTEM@/private/var/tmp/encore-fairplay.ready
+        chown 501:501 @SYSTEM@/private/var/tmp/encore-fairplay.ready 2>/dev/null || true
+        chmod 644 @SYSTEM@/private/var/tmp/encore-fairplay.ready
+        break
+    fi
+done
 exit 0

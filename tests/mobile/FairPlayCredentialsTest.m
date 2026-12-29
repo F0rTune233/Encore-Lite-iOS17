@@ -23,6 +23,7 @@ int main(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *folder = ELFairPlayFolderPath();
     [fm removeItemAtPath:folder error:nil];
+    [fm removeItemAtPath:ELFairPlayReadyMarkerPath() error:nil];
 
     // Nothing saved: no list, no legacy file, no credentials.
     check(ELFairPlayReadCredentialList() == nil, @"absent credentials.plist reads as nil");
@@ -57,6 +58,7 @@ int main(void) {
     check([list[0][@"credential"] isEqualToData:first] && [list[1][@"credential"] isEqualToData:second], @"credential bytes round-trip");
     check([list[0][@"created"] isKindOfClass:NSDate.class], @"created date round-trips");
     check(ELFairPlayHasCredentials(), @"HasCredentials is true");
+    check(ELFairPlayReadyForInstaller(), @"installer sees the ready marker");
     check(![ELFairPlayCredentials()[0][@"credential"] isEqualToData:legacy], @"legacy file is hidden by the list");
 
     // Owner-only permissions.
@@ -93,6 +95,7 @@ int main(void) {
     check(ELFairPlayReadCredentialList().count == 0, @"empty list reads as zero, not nil");
     check(ELFairPlayCredentials().count == 0, @"empty list hides the legacy credential");
     check(!ELFairPlayHasCredentials(), @"removing every credential sticks");
+    check(!ELFairPlayReadyForInstaller(), @"removing the last credential removes the ready marker");
     check(ELFairPlayLegacyCredentials().count == 1, @"legacy helper still exists before the old file is deleted");
 
     // A damaged list is authoritative too: it must not resurrect the old credential.
@@ -101,6 +104,7 @@ int main(void) {
     check(ELFairPlayReadCredentialList().count == 0, @"damaged list reads as zero");
     check(ELFairPlayCredentials().count == 0, @"damaged list hides the legacy credential");
 
+        [fm removeItemAtPath:ELFairPlayReadyMarkerPath() error:nil];
         [fm removeItemAtPath:folder error:nil];
         printf("%d failure%s\n", failures, failures == 1 ? "" : "s");
         return failures ? 1 : 0;

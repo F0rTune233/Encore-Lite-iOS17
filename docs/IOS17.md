@@ -69,6 +69,34 @@ the memory limit, and features that need a whole framework of iOS 18, such as Vi
 Apps that require iOS 26 can be downloaded, decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
 which were not backported may still be missing.
 
+## Changes since 0.4.15-ios17.0-ios26.27
+
+- **App Store version reporting fixed for iOS 26 downloads.** Two things could leave the App Store on iOS 18.7:
+  the App Store/appstored processes might not be able to read the 0600 credential list inside its 0700 folder, and the
+  App Store process had only its web-page script hooked, not its own `NSProcessInfo`/`UIDevice` and AppleMediaServices
+  version queries. The control app now keeps a world-readable, secret-free marker `/private/var/tmp/encore-fairplay.ready`
+  (`1` when at least one credential is saved, removed with the last one); `postinst` creates it for an existing list. The
+  installer uses it when it cannot read the list, and in the App Store process also hooks `NSProcessInfo`,
+  `UIDevice.systemVersion` and `AMSDevice` to report iOS 27.2/24B156 while compatibility is on and a credential is saved.
+  The installer writes `AppStore`, `appstored` and `installd` state to `/private/var/tmp/encore-installer-status.log`
+  (which Export Logs includes): process, enabled, credentials, marker, page/store version, and whether each hook was
+  installed.
+- **Upstream 0.5.6 widget-memory performance fix integrated.** The iOS 17 extended package now ships
+  `usr/libexec/encore-lite/widget-memory` and its launch daemon. It includes upstream commits `de67356`/`9223759`
+  ("Back off widget-memory polling after startup and fork settling" and "Hold the widgets' memory limit without listing
+  every process twenty times a second"): widget limits are read every 50 ms only while a widget is starting or has just
+  been woken, and processes are listed only after a spawn. Settled, this uses about 0.1% of a processor instead of 7% or
+  more (upstream issue 136). RootHide builds sign the daemon with the platform/no-container/no-sandbox entitlements so it
+  can see other processes.
+- **Reported app OS version is now a real release.** `shims/mobile/OSVersion.m` used to tell apps whose minimum is newer
+  than the device `<major>.9.9` (for example 18.9.9). A non-existent OS version can make server-driven onboarding treat
+  the client as unknown and keep requiring a TOS/OOBE update; this is the leading hypothesis for Gemini showing
+  "Let's get started" every launch. It now reports a real latest release of the minimum major line: 18.7, 26.7 or 27.2
+  (other majors keep `.9.9`). This is a generic change to the compatibility layer, not a Gemini-specific hook. The
+  troubleshooting override `/private/var/tmp/encore-osversion-<bundle id>` still works, so the same test can be repeated
+  with another value. This needs a device test; if the dialog remains, the next step is the runtime diagnostic in
+  `local/audit/gemini-onboarding-deep.md`.
+
 ## Changes since 0.4.15-ios17.0-ios26.26
 
 - **FairPlay credentials are now a list.** A gear in the top-right of the home tab opens the credential manager.
@@ -122,7 +150,7 @@ which were not backported may still be missing.
   [StoreVersion.m](../tweak/tests/StoreVersion.m) checks the reported version with and without a credential and the sqlite cleanup of
   waiting updates. CI also checks both conformance symbols and the text-attachment constructor in the built library.
 - Neither the credential UI nor the iOS 26 download/patch path has been verified on a device in this release.
-- **Gemini's repeated "Let's get started" TOS dialog is not fixed in this release.** Static analysis of Gemini 1.2026.5070000
+- **Gemini's repeated "Let's get started" TOS dialog was not fixed in .27; .28 tests the OS-version hypothesis above.** Static analysis of Gemini 1.2026.5070000
   found the onboarding flags are kept in Google's account-scoped disk `KeyValuePersistenceStore` (not Keychain and not
   `UserDefaults`), and acceptance also involves the `GetTermsOfServiceVersion`/`AcceptTermsOfService` RPCs and server-driven or
   blocking-OOBE flags. The earlier app-group and `UserDefaults` checks therefore do not test this store. No missing Encore symbol
@@ -242,6 +270,9 @@ choosing the `credential.bin` made by `credential-retrieval`; an optional label 
 `Documents/fairplay-ios-bundle/credential.bin`, is migrated into the list. An existing list, even an empty one, hides those older
 copies, so deleting the last credential in the manager sticks. The full credential is never shown, written to the logs or included
 in an exported log archive; only a short fingerprint is displayed.
+Because the App Store, appstored and installd processes may not be able to read that owner-only list, the control app also keeps
+a secret-free `/private/var/tmp/encore-fairplay.ready` marker (`1` while a credential is saved); the installer uses it only as a
+fallback and never exposes the credential itself.
 
 When a credential is saved, `encore-patch` reads the Apple ID from the installed app's `iTunesMetadata.plist` and tries the
 credentials that name it first, then every other one, each on a fresh copy. If none opens the app, the original decrypt helper is
