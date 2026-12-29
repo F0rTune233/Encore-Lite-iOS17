@@ -69,6 +69,37 @@ the memory limit, and features that need a whole framework of iOS 18, such as Vi
 Apps that require iOS 26 can be downloaded, decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
 which were not backported may still be missing.
 
+## Changes since 0.4.15-ios17.0-ios26.28
+
+- **The App Store still saw iOS 18.7, so iOS 18 apps downloaded but iOS 26 apps did not.** Device testing of `.28` showed
+  that the installer processes never created the status file in `/private/var/tmp`, and the App Store had only reached
+  18.7. The readiness marker beside the credential list was therefore not visible to App Store/appstored. The root daemon
+  now has a `sync-ready` request that copies the marker into the App Store's own caches, the mobile/installd/root caches,
+  and the `systemgroup.com.apple.installcoordinationd` (and ondemandresources/osanalytics) system groups; the installer
+  checks every copy. The control app sends `sync-ready` on launch and after credential changes; `postinst` sends it on
+  upgrade as well. `postinst` also terminates App Store itself, so the new `EncoreInstaller.dylib` is loaded into a fresh
+  process (reopen the App Store after installing).
+- **Installer status and diagnostics are collected from sandboxes.** Each installer process writes
+  `encore-installer-status-<process>.log` to its own caches/temporary directory as well as `/private/var/tmp`; the line
+  records `uid`, `enabled`, `credentials`, `marker`, `markerRead`, `markersRead`, `listRead`, `page`, `store`,
+  `pagesHook`, `storeHook` and `os`. The root daemon's `collect-logs` request (sent by Export Logs) gathers those files and
+  Gemini's diagnostics into `/private/var/tmp/encore-installer-status.log` and `encore-gemini-diag.log`, with a source
+  path before each. If Export Logs waits longer than about 8 seconds, export again when patching has stopped.
+- **Gemini's `<major>.9.9` hypothesis was rejected on device.** Reporting 18.7 instead of 18.9.9 did not stop the repeated
+  "Let's get started" dialog. `.29` therefore adds temporary runtime diagnostics in `GeminiDiag17.m` for
+  `com.google.gemini` only: the onboarding storage's account ID (length and FNV-1a fingerprint, never the full value),
+  TOS/onboarding/OOBE getters and setters, the TOS manager's presentation/accept entry points, and the workspace OOBE
+  update and forced-onboarding gates. It does not change behaviour or consent state. The log's location and the test
+  steps are in that file's comments and in the release notes.
+- **Get Newer iOS Apps and existing-app updates.** The switch makes the App Store request versions for iOS 27.2, so the
+  "latest" version of an existing app may require iOS 18 or 26. Encore blocks those updates outside **Apps You Can
+  Update**, by design, to keep automatic updates and Update All from replacing a working app; new app installs are not
+  affected. Letting ordinary updates proceed would require per-app version reporting in the App Store requests, which is
+  not part of this release.
+
+Released as [ios26.29](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.29)
+(CI [`52421322675`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52421322675) passed; not yet tested on a device).
+
 ## Changes since 0.4.15-ios17.0-ios26.27
 
 - **App Store version reporting fixed for iOS 26 downloads.** Two things could leave the App Store on iOS 18.7:
@@ -94,8 +125,7 @@ which were not backported may still be missing.
   "Let's get started" every launch. It now reports a real latest release of the minimum major line: 18.7, 26.7 or 27.2
   (other majors keep `.9.9`). This is a generic change to the compatibility layer, not a Gemini-specific hook. The
   troubleshooting override `/private/var/tmp/encore-osversion-<bundle id>` still works, so the same test can be repeated
-  with another value. This needs a device test; if the dialog remains, the next step is the runtime diagnostic in
-  `local/audit/gemini-onboarding-deep.md`.
+  with another value. Device testing in `.28` did not stop the dialog; `.29` adds runtime diagnostics instead.
 
 Released as [ios26.28](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.28)
 (CI [`52415448646`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52415448646) passed; not yet tested on a device).
