@@ -69,6 +69,29 @@ the memory limit, and features that need a whole framework of iOS 18, such as Vi
 Apps that require iOS 26 can be downloaded, decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
 which were not backported may still be missing.
 
+## Changes since 0.4.15-ios17.0-ios26.29
+
+- **The App Store was told a version/build pair that does not exist.** Compatibility mode reported iOS `27.2` with build
+  `24B156`, but Apple's releases pair `24B156` with **iOS 27.2.1** (and iOS 18.7 with `22H20`). iOS 18 apps still
+  downloaded because 18.7/22H20 is valid; iOS 26 apps saw the invalid combination. The target is now **27.2.1 / 24B156**
+  everywhere: the installer, the App Store's native `NSProcessInfo`/`UIDevice` values, the page script's
+  `isOSAtLeast:::` comparison (which now also compares the patch version), the control app's text and the tests.
+- **Missing store daemons and version sources were added.** The App Store spoof now also runs in `appstorecomponentsd`
+  and `itunesstored`, and hooks `Device -productVersion` (the cached value used by app-thinning variant filtering),
+  `SSDevice -productVersion`, `AMSUserAgent`'s cached/registration methods (so a real-OS User-Agent is not reused),
+  `AADeviceInfo -clientInfoHeader` (rewrites `X-MMe-Client-Info`), the App Store's `NSMutableURLRequest`
+  `ams_addUserAgentHeaderFromClient:`/`ams_addMMeClientInfoAndDeviceHeaders`, and installd's
+  `MIBundle -currentOSVersionForValidationUsingPlatform:withError:` (returns the target version; leaves `BuildVersion`
+  and its migration record alone). Requests to `bag.itunes.apple.com` and `*.mzstatic.com` keep the real OS so iOS 17
+  does not download JetPack JS built for iOS 18+/27+.
+- `postinst` now terminates `AppStore`, `appstorecomponentsd`, `itunesstored` and the other installer processes so new
+  hooks load. Status lines add `uaHook`, `aaHook`, `devHook`, `ssHook`, `reqHook` and `validationHook` next to the
+  existing `markersRead`/`page`/`store` fields. The credential-marker copies and Gemini diagnostics from `.29` remain;
+  `.30` does not change the "Get Newer iOS Apps" update-blocking behaviour.
+
+Released as [ios26.30](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.30)
+(CI [`52423554162`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52423554162) passed; not yet tested on a device).
+
 ## Changes since 0.4.15-ios17.0-ios26.28
 
 - **The App Store still saw iOS 18.7, so iOS 18 apps downloaded but iOS 26 apps did not.** Device testing of `.28` showed
