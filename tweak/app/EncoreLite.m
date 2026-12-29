@@ -852,7 +852,7 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
         [byCountry[code] addObject:track]; installed[track] = identifier;
     }
     NSMutableArray *found = [NSMutableArray array]; __block NSError *failed = nil; dispatch_group_t group = dispatch_group_create();
-    // With compatibility on and a credential saved, EncoreInstaller tells the App Store iOS 27.2 and can install iOS 26
+    // With compatibility on and a credential saved, EncoreInstaller tells the App Store iOS 27.2.1 and can install iOS 26
     // apps, so their updates are listed too. Whether an update needs a newer iOS is still measured against this phone's
     // real iOS: that is what the user has to patch for.
     const BOOL offers26 = reportsNewer() && ELFairPlayHasCredentials();
@@ -1170,7 +1170,7 @@ static NSString *const kClear = @"logs";    // a request without an app
         if (!_switch.on) return EL(@"hook.off");
         // The installer's answer depends on whether a credential is saved; say which answer the App Store gets.
         return [NSString stringWithFormat:@"%@\n\n%@", EL(@"hook.on"),
-            [NSString stringWithFormat:EL(@"hook.reports"), ELFairPlayHasCredentials() ? @"27.2" : @"18.7"]];
+            [NSString stringWithFormat:EL(@"hook.reports"), ELFairPlayHasCredentials() ? @"27.2.1" : @"18.7"]];
     }
     return _switch.on ? EL(@"store.enabled")
         : [NSString stringWithFormat:EL(@"store.disabled"), UIDevice.currentDevice.systemVersion];

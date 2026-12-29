@@ -29,6 +29,7 @@ static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
 #define ENCORE_SYSTEM 16
 #endif
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
+static BOOL sValidationHooked;
 #if ENCORE_SYSTEM >= 17 && !defined(ENCORE_IOS26)
 static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
 static BOOL installs(void) { return enabled(); }
@@ -40,7 +41,8 @@ static NSString *pageVersion(void) { return storeVersion(); }
 static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
 #endif
 // Those come from decrypt.day, once the App Store offers them.
-static NSString *const kNewestVersion = @"27.2", *const kNewestBuild = @"24B156";
+// A real pair: 24B156 is the build of iOS 27.2.1 (not 27.2). Apple's store sees the version and build together.
+static NSString *const kNewestVersion = @"27.2.1", *const kNewestBuild = @"24B156";
 // Apps from decrypt.day (tweak/store) are installed with the version spoof off.
 static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayOff; }
 
@@ -194,22 +196,76 @@ static void hookInstaller(void) {
             return leftBehind(self) ? allow(NO, self, nil, error) : NO;
         });
     }
+    {   // iOS 17 validates the minimum OS through this method too, for the app and its extensions. Point it at the
+        // version the store is told; leave the build version and its migration record alone.
+        SEL s = sel_registerName("currentOSVersionForValidationUsingPlatform:withError:");
+        __block IMP old = NULL;
+        old = hook(objc_getClass("MIBundle"), sel_getName(s), ^id(id self, NSUInteger *platform, NSError **error) {
+            NSString *version = storeVersion();
+            if (version.length) {
+                if (platform) *platform = 1;                 // MIPlatformiOS
+                return version;
+            }
+            return ((id (*)(id, SEL, NSUInteger *, NSError **))old)(self, s, platform, error);
+        });
+        sValidationHooked = old != NULL;
+    }
 }
 
 // ----------------------------------------------------------------------------------------------- downloading
 
 // The request that asks for an app names the system version in its body.
 static NSString *sRealVersion, *sRealBuild;      // before the hook
-static BOOL sPagesHooked, sStoreHooked;          // what the App Store's and appstored's checks are given
+static BOOL sPagesHooked, sStoreHooked, sUserAgentHooked, sClientInfoHooked;
+static BOOL sAppStoredDeviceHooked, sSSDeviceHooked, sRequestHeaderHooked;
+static BOOL protectedStoreHost(NSURL *url) {
+    NSString *host = url.host.lowercaseString;
+    return host.length && ([host isEqual:@"bag.itunes.apple.com"] || [host isEqual:@"apps.mzstatic.com"] || [host hasSuffix:@".mzstatic.com"]);
+}
+static NSString *agentWithVersion(NSString *agent, NSString *version, NSString *build) {
+    if (!agent.length || !version.length) return agent;
+    NSString *now = [agent stringByReplacingOccurrencesOfString:@"(?<![A-Za-z])iOS/[0-9.]+" withString:[@"iOS/" stringByAppendingString:version]
+                                                      options:NSRegularExpressionSearch range:NSMakeRange(0, agent.length)];
+    if (build.length) now = [now stringByReplacingOccurrencesOfString:@"(?<![A-Za-z])build/[0-9A-Za-z]+" withString:[@"build/" stringByAppendingString:build]
+                                                           options:NSRegularExpressionSearch range:NSMakeRange(0, now.length)];
+    return now;
+}
+static NSString *clientInfoWithVersion(NSString *header, NSString *version, NSString *build) {
+    if (!header.length || !version.length) return header;
+    NSRange start = [header rangeOfString:@"<iPhone OS;"];
+    if (start.location == NSNotFound) return header;
+    NSRange rest = NSMakeRange(NSMaxRange(start), header.length - NSMaxRange(start));
+    NSRange close = [header rangeOfString:@">" options:0 range:rest];
+    if (close.location == NSNotFound) return header;
+    NSRange inside = NSMakeRange(NSMaxRange(start), close.location - NSMaxRange(start));
+    NSRange sep = [header rangeOfString:@";" options:0 range:inside];
+    if (sep.location == NSNotFound) return header;
+    NSString *oldBuild = [header substringWithRange:NSMakeRange(NSMaxRange(sep), close.location - NSMaxRange(sep))];
+    NSString *replacement = [NSString stringWithFormat:@"<iPhone OS;%@;%@>", version, build.length ? build : oldBuild];
+    return [header stringByReplacingCharactersInRange:NSMakeRange(start.location, close.location - start.location + 1) withString:replacement];
+}
+static void rewriteStoreRequestHeaders(NSMutableURLRequest *request) {
+    if (protectedStoreHost(request.URL)) return;
+    NSString *version = storeVersion(), *build = storeBuild();
+    if (!version.length) return;
+    NSString *agent = [request valueForHTTPHeaderField:@"User-Agent"];
+    if (agent.length) {
+        NSString *now = agentWithVersion(agent, version, build);
+        if (![now isEqual:agent]) [request setValue:now forHTTPHeaderField:@"User-Agent"];
+    }
+    NSString *info = [request valueForHTTPHeaderField:@"X-MMe-Client-Info"];
+    if (info.length) {
+        NSString *now = clientInfoWithVersion(info, version, build);
+        if (![now isEqual:info]) [request setValue:now forHTTPHeaderField:@"X-MMe-Client-Info"];
+    }
+}
 // A request also names the system in its User-Agent ("... iOS/16.4 ... build/20E247 ..."). appstored composes that text once and keeps it, so after
 // the switch was changed it went on asking as before. (px86 0.5.1.)
 static NSURLRequest *withStoreAgent(NSURLRequest *request) {
+    if (protectedStoreHost(request.URL)) return request;         // bag/JetPack must stay on the real OS
     NSString *agent = [request valueForHTTPHeaderField:@"User-Agent"], *version = storeVersion() ?: sRealVersion, *build = storeBuild() ?: sRealBuild;
-    if (!agent.length || !version.length || !build.length) return request;
-    NSString *now = [agent stringByReplacingOccurrencesOfString:@"(?<![A-Za-z])iOS/[0-9.]+" withString:[@"iOS/" stringByAppendingString:version]
-                                                        options:NSRegularExpressionSearch range:NSMakeRange(0, agent.length)];
-    now = [now stringByReplacingOccurrencesOfString:@"(?<![A-Za-z])build/[0-9A-Za-z]+" withString:[@"build/" stringByAppendingString:build]
-                                            options:NSRegularExpressionSearch range:NSMakeRange(0, now.length)];
+    if (!agent.length || !version.length) return request;
+    NSString *now = agentWithVersion(agent, version, build);
     if ([now isEqual:agent]) return request;
     NSMutableURLRequest *copy = [request mutableCopy];
     [copy setValue:now forHTTPHeaderField:@"User-Agent"];
@@ -235,6 +291,9 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
 
 static void hookStore(void) {
     dlopen("/System/Library/PrivateFrameworks/AppleMediaServices.framework/AppleMediaServices", RTLD_LAZY);
+    dlopen("/System/Library/PrivateFrameworks/AppStoreDaemon.framework/AppStoreDaemon", RTLD_LAZY);
+    dlopen("/System/Library/PrivateFrameworks/AppleAccount.framework/AppleAccount", RTLD_LAZY);
+    dlopen("/System/Library/PrivateFrameworks/iTunesStore.framework/iTunesStore", RTLD_LAZY);
     Class device = object_getClass(objc_getClass("AMSDevice")), session = objc_getClass("AMSURLSession");
     BOOL installed = NO;
     for (NSString *name in @[@"productVersion", @"buildVersion"]) {
@@ -247,6 +306,75 @@ static void hookStore(void) {
             return newer ?: ((id (*)(id, SEL))old)(self, s);
         });
         installed = installed || old != NULL;
+    }
+    {
+        Class agentClass = objc_getClass("AMSUserAgent");
+        if (agentClass) {
+            Class meta = object_getClass(agentClass);
+            SEL cached = sel_registerName("cachedUserAgentForBundleIdentifier:");
+            __block IMP old = NULL;
+            old = hook(meta, sel_getName(cached), ^id(id self, id bundle) {
+                if (storeVersion().length) return nil;          // do not keep a User-Agent with the real OS
+                return ((id (*)(id, SEL, id))old)(self, cached, bundle);
+            });
+            sUserAgentHooked = old != NULL;
+            SEL cache = sel_registerName("cacheUserAgent:forBundleIdentifier:");
+            __block IMP oldCache = NULL;
+            oldCache = hook(meta, sel_getName(cache), ^void(id self, id userAgent, id bundle) {
+                if (storeVersion().length) return;
+                ((void (*)(id, SEL, id, id))oldCache)(self, cache, userAgent, bundle);
+            });
+        }
+    }
+    {
+        Class infoClass = objc_getClass("AADeviceInfo");
+        if (infoClass) {
+            SEL s = sel_registerName("clientInfoHeader"); __block IMP old = NULL;
+            old = hook(infoClass, sel_getName(s), ^id(id self) {
+                NSString *orig = ((id (*)(id, SEL))old)(self, s);
+                NSString *version = storeVersion(), *build = storeBuild();
+                return version.length && orig.length ? clientInfoWithVersion(orig, version, build) : orig;
+            });
+            sClientInfoHooked = old != NULL;
+        }
+    }
+    if (!strcmp(getprogname(), "appstored")) {
+        Class appDevice = objc_getClass("Device");
+        if (appDevice) {
+            SEL s = sel_registerName("productVersion"); __block IMP old = NULL;
+            old = hook(appDevice, sel_getName(s), ^id(id self) {
+                NSString *version = storeVersion();
+                return version.length ? version : ((id (*)(id, SEL))old)(self, s);
+            });
+            sAppStoredDeviceHooked = old != NULL;
+        }
+    }
+    if (!strcmp(getprogname(), "itunesstored")) {
+        Class legacy = objc_getClass("SSDevice");
+        if (legacy) {
+            SEL s = sel_registerName("productVersion"); __block IMP old = NULL;
+            old = hook(legacy, sel_getName(s), ^id(id self) {
+                NSString *version = storeVersion();
+                return version.length ? version : ((id (*)(id, SEL))old)(self, s);
+            });
+            sSSDeviceHooked = old != NULL;
+        }
+    }
+    if (!strcmp(getprogname(), "AppStore")) {
+        Class request = objc_getClass("NSMutableURLRequest");
+        if (request) {
+            SEL ua = sel_registerName("ams_addUserAgentHeaderFromClient:"); __block IMP oldUA = NULL;
+            oldUA = hook(request, sel_getName(ua), ^void(id self, id client) {
+                ((void (*)(id, SEL, id))oldUA)(self, ua, client);
+                rewriteStoreRequestHeaders(self);
+            });
+            SEL info = sel_registerName("ams_addMMeClientInfoAndDeviceHeaders"); __block IMP oldInfo = NULL;
+            oldInfo = hook(request, sel_getName(info), ^void(id self) {
+                ((void (*)(id, SEL))oldInfo)(self, info);
+                rewriteStoreRequestHeaders(self);
+            });
+            sRequestHeaderHooked = oldUA != NULL || oldInfo != NULL;
+        }
     }
     {
         SEL s = sel_registerName("dataTaskWithRequest:completionHandler:");
@@ -324,9 +452,13 @@ static void hookPages(void) {
     old = hook(objc_getClass("JetEngine.JSHostObject"), sel_getName(s), ^BOOL(id self, id major, id minor, id patch) {
         if (((BOOL (*)(id, SEL, id, id, id))old)(self, s, major, minor, patch)) return YES;
         NSArray<NSString *> *newest = [pageVersion() componentsSeparatedByString:@"."];
-        if (!newest) return NO;
-        const NSInteger wanted = number(major), newestMajor = newest[0].integerValue, newestMinor = newest[1].integerValue;
-        return (wanted < newestMajor || (wanted == newestMajor && number(minor) <= newestMinor));
+        if (newest.count < 2) return NO;
+        const NSInteger wantedMajor = number(major), wantedMinor = number(minor), wantedPatch = number(patch);
+        const NSInteger newestMajor = newest[0].integerValue, newestMinor = newest[1].integerValue;
+        const NSInteger newestPatch = newest.count > 2 ? newest[2].integerValue : 0;
+        if (wantedMajor != newestMajor) return wantedMajor < newestMajor;
+        if (wantedMinor != newestMinor) return wantedMinor < newestMinor;
+        return wantedPatch <= newestPatch;
     });
     sPagesHooked = old != NULL;
 }
@@ -357,10 +489,12 @@ static void reportState(const char *where) {
     NSString *marker = ELFairPlayReadyMarkerPath(), *list = ELFairPlayCredentialListPath();
     NSInteger markersRead = 0;
     for (NSString *path in ELFairPlayReadyMarkerPaths()) if (access(path.fileSystemRepresentation, R_OK) == 0) markersRead++;
-    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d credentials=%d marker=%d markerRead=%d markersRead=%ld listRead=%d page=%@ store=%@ pagesHook=%d storeHook=%d os=%@\n",
+    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d credentials=%d marker=%d markerRead=%d markersRead=%ld listRead=%d page=%@ store=%@ pagesHook=%d storeHook=%d uaHook=%d aaHook=%d devHook=%d ssHook=%d reqHook=%d validationHook=%d os=%@\n",
         NSDate.date, where, (int)getuid(), enabled(), ELFairPlayHasCredentials(), ELFairPlayReadyForInstaller(),
         access(marker.fileSystemRepresentation, R_OK) == 0, (long)markersRead, access(list.fileSystemRepresentation, R_OK) == 0,
-        pageVersion() ?: @"-", storeVersion() ?: @"-", sPagesHooked, sStoreHooked, NSProcessInfo.processInfo.operatingSystemVersionString];
+        pageVersion() ?: @"-", storeVersion() ?: @"-", sPagesHooked, sStoreHooked,
+        sUserAgentHooked, sClientInfoHooked, sAppStoredDeviceHooked, sSSDeviceHooked, sRequestHeaderHooked, sValidationHooked,
+        NSProcessInfo.processInfo.operatingSystemVersionString];
     os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
     NSString *name = installerStatusName();
     NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:[@"/private/var/tmp" stringByAppendingPathComponent:name]];
@@ -447,9 +581,9 @@ static void hookTestFlight(void) {
 
 #ifdef ENCORE_IOS26
 // The App Store process itself also asks UIKit and Foundation how new the system is (the page script is not the only
-// check on iOS 17). While compatibility is on and a credential is saved, its own code sees the same 27.2 the buy
+// check on iOS 17). While compatibility is on and a credential is saved, its own code sees the same 27.2.1 the buy
 // requests carry. It is the App Store process only; apps and other daemons are untouched.
-static const NSOperatingSystemVersion appStoreOS = {27, 2, 0};
+static const NSOperatingSystemVersion appStoreOS = {27, 2, 1};
 static IMP realStoreOS, realStoreOSString, realStoreAtLeast, realStoreDeviceVersion;
 static BOOL appStoreReportsNewer(void) { return enabled() && ELFairPlayReadyForInstaller() && [pageVersion() isEqual:kNewestVersion]; }
 static NSOperatingSystemVersion appStoreVersion(id self, SEL cmd) {
@@ -509,9 +643,12 @@ __attribute__((constructor)) static void start(void) {
             if (major == 16 && [NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.TestFlight"]) hookTestFlight();
             return;
         }
-        hookInstaller();
-        if (!strcmp(getprogname(), "appstored")) { hookStore(); hookUpdates(); }
-        reportState(getprogname());
-        os_log(OS_LOG_DEFAULT, "EncoreInstaller: loaded in %{public}s", getprogname());
+        const char *process = getprogname();
+        const BOOL storeDaemon = !strcmp(process, "appstored") || !strcmp(process, "appstorecomponentsd") || !strcmp(process, "itunesstored");
+        if (strcmp(process, "appstorecomponentsd") && strcmp(process, "itunesstored")) hookInstaller();
+        if (storeDaemon) hookStore();
+        if (!strcmp(process, "appstored")) hookUpdates();
+        reportState(process);
+        os_log(OS_LOG_DEFAULT, "EncoreInstaller: loaded in %{public}s", process);
     }
 }

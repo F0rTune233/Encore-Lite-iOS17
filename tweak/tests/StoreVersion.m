@@ -43,21 +43,21 @@ int main(void) {
         assert(ELAppleIdentifier(@"com.apple.AppStoreConnect") && ELAppleIdentifier(@"COM.Apple.x") && !ELAppleIdentifier(@"com.apples.reader") && !ELAppleIdentifier(@1));
         assert(ELVersionNumber(@"16.4") > ELVersionNumber(@"16.3.1") && ELVersionNumber(@"16.3.2") > ELVersionNumber(@"16.3.1") && !ELVersionNumber(@"16.bad"));
 
-        // The extended build tells the App Store iOS 27.2 only while a FairPlay credential is saved, so it can offer
+        // The extended build tells the App Store iOS 27.2.1 only while a FairPlay credential is saved, so it can offer
         // apps for iOS 26 that encore-patch decrypts and patches itself. Removing the last credential goes back to 18.7.
         NSData *credential = [@"0123456789abcdef" dataUsingEncoding:NSUTF8StringEncoding];
         NSArray *entries = @[@{@"id": NSUUID.UUID.UUIDString, @"label": @"Test", @"appleID": @"user@example.com",
                                @"credential": credential, @"created": NSDate.date}];
         NSString *error = nil;
         assert(ELFairPlayWriteCredentialList(entries, &error));
-        assert([storeVersion() isEqual:@"27.2"] && [storeBuild() isEqual:@"24B156"] && [pageVersion() isEqual:@"27.2"]);
+        assert([storeVersion() isEqual:@"27.2.1"] && [storeBuild() isEqual:@"24B156"] && [pageVersion() isEqual:@"27.2.1"]);
         for (NSNumber *format in @[@(NSPropertyListXMLFormat_v1_0), @(NSPropertyListBinaryFormat_v1_0)]) {
             NSDictionary *sent = asked(buy, body, format.unsignedIntegerValue);
-            assert([sent[@"osVersion"] isEqual:@"27.2"] && [sent[@"mtOsVersion"] isEqual:@"27.2"] && [sent[@"osBuildNumber"] isEqual:@"24B156"]);
+            assert([sent[@"osVersion"] isEqual:@"27.2.1"] && [sent[@"mtOsVersion"] isEqual:@"27.2.1"] && [sent[@"osBuildNumber"] isEqual:@"24B156"]);
         }
 
         // appstored's saved update list is forgotten when the version it is told changes, so updates for iOS 18 do not
-        // stay on offer after credentials raise the version to 27.2, nor those for 26 after the last credential is gone.
+        // stay on offer after credentials raise the version to 27.2.1, nor those for 26 after the last credential is gone.
         NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"encore-update-list-%d", getpid()]];
         NSString *persistence = [folder stringByAppendingPathComponent:@"Persistence"], *store = [persistence stringByAppendingPathComponent:@"storeSystem.db"];
         NSFileManager *files = NSFileManager.defaultManager;
@@ -71,9 +71,9 @@ int main(void) {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         NSString *const key = @"EncoreLiteListVersion";
         [defaults removeObjectForKey:key];
-        forgetOldUpdates();                              // the version is now 27.2
+        forgetOldUpdates();                              // the version is now 27.2.1
         assert(rows(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0 && rows(db, "SELECT count(*) FROM app_updates") == 2);
-        assert(rows(db, "SELECT count(*) FROM mapi_app_update") == 1 && [[defaults stringForKey:key] isEqual:@"27.2"]);
+        assert(rows(db, "SELECT count(*) FROM mapi_app_update") == 1 && [[defaults stringForKey:key] isEqual:@"27.2.1"]);
         // The same version again: a new list is only added to, not forgotten.
         assert(sqlite3_exec(db, "INSERT INTO app_updates VALUES ('waiting', 0), ('also waiting', 0)", NULL, NULL, NULL) == SQLITE_OK);
         forgetOldUpdates();
@@ -81,7 +81,7 @@ int main(void) {
         // A list saved while the store was told 18.7 is forgotten the next time the version is asked for.
         [defaults setObject:@"18.7" forKey:key];
         forgetOldUpdates();
-        assert(rows(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0 && [[defaults stringForKey:key] isEqual:@"27.2"]);
+        assert(rows(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0 && [[defaults stringForKey:key] isEqual:@"27.2.1"]);
         // Removing the last credential brings 18.7 back, and waiting 26 updates go with it.
         assert(sqlite3_exec(db, "INSERT INTO app_updates VALUES ('waiting', 0), ('also waiting', 0)", NULL, NULL, NULL) == SQLITE_OK);
         assert(ELFairPlayWriteCredentialList(@[], &error) && [storeVersion() isEqual:@"18.7"]);

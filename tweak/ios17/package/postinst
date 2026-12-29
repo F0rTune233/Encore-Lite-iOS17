@@ -5,7 +5,7 @@ PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
 [ "$1" = configure ] || exit 0
 mkdir -p @ROOT@/var/log
 # The App Store also keeps its compatibility checks and hooks in the process, so it has to load the new build too.
-for name in installd appstored AppStore installcoordinationd com.apple.MobileInstallationHelperService; do killall -9 "$name" 2>/dev/null; done
+for name in installd appstored AppStore appstorecomponentsd itunesstored installcoordinationd com.apple.MobileInstallationHelperService; do killall -9 "$name" 2>/dev/null; done
 for job in dev.px86.encore-lite17.requests dev.px86.encore-lite17.widget-memory; do
     plist=@ROOT@/Library/LaunchDaemons/$job.plist
     launchctl unload "$plist" 2>/dev/null

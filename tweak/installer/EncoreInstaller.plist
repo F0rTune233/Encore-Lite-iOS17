@@ -8,6 +8,8 @@
     <array>
       <string>com.apple.mobile.installd</string>
       <string>com.apple.appstored</string>
+      <string>com.apple.appstorecomponentsd</string>
+      <string>com.apple.itunesstored</string>
       <string>com.apple.AppStore</string>
       <string>com.apple.TestFlight</string>
       <string>com.apple.installcoordinationd</string>
@@ -17,6 +19,8 @@
     <array>
       <string>installd</string>
       <string>appstored</string>
+      <string>appstorecomponentsd</string>
+      <string>itunesstored</string>
       <string>AppStore</string>
       <string>TestFlight</string>
       <string>installcoordinationd</string>
