@@ -1,0 +1,68 @@
+name: Build AppSync Unified for iOS 17.0 (Dopamine-RootHide)
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "GitHub macOS runner label"
+        required: false
+        default: "macos-26-intel"
+
+jobs:
+  build-appsync-ios17-roothide:
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    env:
+      ENCORE_IOS_MIN: "17.0"
+      ENCORE_IOS_TBDS: ${{ github.workspace }}/build/ios17_tbds
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install prebuilt ldid
+        run: |
+          set -euo pipefail
+          ARCH=$(uname -m)
+          mkdir -p "$HOME/.local/bin"
+          if [ "$ARCH" = "arm64" ]; then
+            LDID_ASSET="ldid_macosx_arm64"
+          else
+            LDID_ASSET="ldid_macosx_x86_64"
+          fi
+          curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/${LDID_ASSET}" -o "$HOME/.local/bin/ldid"
+          chmod +x "$HOME/.local/bin/ldid"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          NEWEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$NEWEST_XCODE" ]; then
+            sudo xcode-select -s "$NEWEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Restore iOS 17.0 TBDs cache (for libmis symbol check)
+        uses: actions/cache/restore@v4
+        with:
+          path: build/ios17_tbds
+          key: ios17-0-arm64e-tbds-v1
+
+      - name: Build AppSync Unified iOS 17 RootHide .deb
+        run: python3 appsync-ios17-roothide/build_appsync_ios17.py
+
+      - name: Inspect built binaries and .deb
+        run: |
+          set -euo pipefail
+          for d in build/appsync-ios17/device/*.dylib; do
+            echo "=== $d ==="
+            lipo -info "$d"
+            otool -L "$d"
+            ldid -e "$d" || true
+          done
+          DEB=$(ls build/appsync-ios17/*.deb | head -n 1)
+          ls -lh "$DEB"
+          shasum -a 256 "$DEB"
+          ar t "$DEB"
+
+      - name: Upload AppSync Unified iOS 17 RootHide .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: appsync-unified-ios17-roothide-deb
+          path: build/appsync-ios17/*.deb
+          if-no-files-found: error
