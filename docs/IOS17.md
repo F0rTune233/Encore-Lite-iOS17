@@ -256,7 +256,8 @@ the release package contains only `usr/lib/encore-lite/17.0`.
 (`iphoneos-arm64`). `package.py --release` keeps the plain version; without it a test package gets a time suffix.
 `--ios26` selects the extended installer and app. The `ios26.N` suffix is set in `tweak/ios17/package.py`; the base
 version is in `tweak/ios17/package/control`. The GitHub workflow builds both the standalone runtime and the `.deb` on
-every push.
+every push. The package is written to `build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64e.deb` for RootHide
+(or `_iphoneos-arm64.deb` without `--roothide`).
 
 To include 17.1, 17.2 and 17.3 as well, prepare each version with `reference.py`, build each library with
 `build_compat.py`, and pass all four to `package.py`:
