@@ -1,4 +1,4 @@
-"""The package for rootless iOS 17.0 to 17.3.1: build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64.deb
+"""The package for iOS 17.0: build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64.deb
 
   package.py --roothide   the same for RootHide: ..._iphoneos-arm64e.deb. As in ../build.py, its files have no /var/jb before them, and
                           its tools take the phone's own files as /rootfs/...
@@ -28,11 +28,11 @@ SDK = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'],
 ROOTHIDE = '--roothide' in sys.argv
 RELEASE = '--release' in sys.argv
 IOS26 = '--ios26' in sys.argv
-IOS26_REVISION = 39
+IOS26_REVISION = 40
 BASE_VERSION = re.search(r'^Version: ([0-9.]+)-ios', (HERE / 'package/control').read_text(), re.M)[1]
-IOS = ['-target', 'arm64-apple-ios16.0', '-isysroot', SDK, '-O2', '-DENCORE_SYSTEM=17', *(['-DENCORE_IOS26'] if IOS26 else [])]
+IOS = ['-target', 'arm64-apple-ios17.0', '-isysroot', SDK, '-O2', '-DENCORE_SYSTEM=17', *(['-DENCORE_IOS26'] if IOS26 else [])]
 CHOSEN = tuple(a for a in sys.argv[1:] if a not in ('--roothide', '--release', '--ios26'))
-SYSTEMS = CHOSEN or ('17.0', '17.1', '17.2', '17.3')            # encore-patch takes the folder of the phone's version (forSystem in main.mm)
+SYSTEMS = CHOSEN or ('17.0',)
 JB = '' if ROOTHIDE else 'var/jb/'
 PREFIX = '' if ROOTHIDE else '/var/jb'
 SYSTEM = '/rootfs' if ROOTHIDE else ''              # before one of iOS's own files, for the jailbreak's tools
@@ -62,7 +62,7 @@ def patcher():
     return out
 
 
-def decrypter():                # scripts/build_decrypt_helper.sh, which links against the stubs of iOS 16, with the SDK's instead
+def decrypter():
     source = ROOT / 'third_party/ipadecrypt-helper'
     out = WORK / 'decrypt'
     run('clang', *IOS, '-mcpu=apple-a9', '-Wno-deprecated-declarations', '-Wno-unused-function', *sorted(source.glob('*.c')), '-lz', '-o', out)
@@ -96,6 +96,7 @@ def app():
     run('clang', *IOS, '-fobjc-arc', '-Wall', source / 'EncoreLite.m', '-lz', '-o', out / 'EncoreLite',
         *(x for f in ('UIKit', 'Foundation', 'CoreGraphics', 'UserNotifications', 'WebKit') for x in ('-framework', f)))
     info = plistlib.loads((source / 'Info.plist').read_bytes())
+    info['MinimumOSVersion'] = '17.0'
     info['CFBundleShortVersionString'] = BASE_VERSION
     if IOS26:
         info['CFBundleVersion'] = str(IOS26_REVISION)

@@ -156,7 +156,6 @@ SALVAGED = [
     ('EncoreData', ['../tweak/ios17/compat/SwiftData17.swift'], 'SwiftData', []),
     ('EncoreTips', ['../tweak/ios17/compat/Tips17.swift'], 'TipKit', []),
     ('EncoreInt128', folder('missing/runtime/Int128'), 'Swift', ['-Onone', '-enable-builtin-module'] + [a for v in ('6.0', '6.2', '6.4') for a in ('-Xfrontend', '-define-availability', '-Xfrontend', 'SwiftStdlib %s:iOS 17.0' % v)]),
-    ('EncoreLimitedAvailability', ['older16/LimitedAvailability.swift'], 'SwiftUI', []),
     ('EncoreWebSignIn', ['../tweak/ios17/compat/WebSignIn17.swift'], '_AuthenticationServices_SwiftUI', []),
     ('EncoreConcurrencyMore', ['missing/runtime/ConcurrencyMore.swift', 'missing/runtime/JobPriority.swift'], 'Swift', ['-Xfrontend', '-enable-builtin-module']),
     ('EncoreIntentMore', folder('intents'), 'AppIntents', []),
@@ -168,8 +167,10 @@ SALVAGED = [
       ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'), ('WebKitProxies', 'WebKit'), ('PassKitLater', 'PassKit'), ('FileTypes', 'UniformTypeIdentifiers'),
       ('ShazamKit', 'ShazamKit'), ('Contacts', 'Contacts'))),
 ]
-CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/ControlTaps.m', 'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c',
-            'mobile/TaskLocalValues.c', 'mobile/BNNSGraph.c', 'mobile/MetalVersions.m', 'mobile/RetargetMetallib.cpp', 'mobile/HostHitTest.m', 'mobile/SystemGesture.c', 'missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
+# Use the iOS 17 hosting view and control recognizers. HostHitTest and
+# ControlTaps install iOS 16-only overrides. Keep GesturePriority for iOS 18.
+CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/ExecutorCheck.c',
+            'mobile/TaskLocalValues.c', 'mobile/BNNSGraph.c', 'mobile/MetalVersions.m', 'mobile/RetargetMetallib.cpp', 'mobile/SystemGesture.c', 'missing/swiftui/Popover.c', 'missing/swiftui/Popover.s', '../tweak/ios17/compat/Period17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/NewerSystem.c', 'mobile/ActivityKitRequest.s', 'missing/runtime/TaskEntries.c', 'missing/runtime/DeinitOnExecutor.c', 'missing/runtime/StartOnMainActor.c', '../tweak/ios17/compat/Glyph17.m', '../tweak/ios17/compat/WebCredentials17.m',
             'missing/small/ToolPicker.m', 'mobile/AsyncIteratorThunk.s', 'mobile/AsyncIteratorThunkSize.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/NewerConstants.m', 'mobile/NewerFunctions.m',
             'mobile/MissingFunctions.c', 'mobile/MissingFunctionThunks.s', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'missing/frameworks/Smaller.c',
             'missing/runtime/Descriptors.s', 'runtime/compat.c', 'missing/uikit/UIKitClasses.m', 'missing/uikit/ServiceClasses.m', 'missing/uikit/AVClasses.m',
@@ -181,7 +182,7 @@ CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/Sear
 # Linked whatever is wanted: they work by themselves.
 ALWAYS = ['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
-          '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/HostHitTest.m', 'mobile/ControlTaps.m', 'mobile/SystemGesture.c',
+          '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
           '../tweak/ios17/compat/Period17.c',
           '../tweak/ios17/compat/Encore17.c', '../tweak/ios17/compat/GeminiDiag17.m']
@@ -354,6 +355,17 @@ IOS26_EXTRA_WANTED = [
 ]
 
 if IOS26:
+    # 17.0 owns ScrollTarget but lacks the SDK's Equatable conformance
+    # and hashValue. Don't let its Hashable witness reference either one.
+    EDITS['missing/swiftui/MoreAPI.swift'].append((
+        r'extension EncoreSwiftUIMissing::ScrollTarget: Hashable \{',
+        '''extension EncoreSwiftUIMissing::ScrollTarget: Equatable, Hashable {
+    public var hashValue: Int {
+        var hasher = Hasher()
+        for number in [rect.minX, rect.minY, rect.width, rect.height] { hasher.combine(number) }
+        hasher.combine(anchor)
+        return hasher.finalize()
+    }'''))
     # Older SQLite lacks octet_length. Route open_v2 to a per-connection
     # adapter rather than a process-global SQLite auto-extension.
     FORCED.append('_sqlite3_open_v2')
@@ -361,6 +373,7 @@ if IOS26:
     # salvage could leave only its class in the final package.
     MODULES.extend([
         ('EncoreSearchToolbar26', ['../tweak/ios17/compat/SearchToolbar26.swift'], 'SwiftUI', []),
+        ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
         ('EncoreTipPopover26', ['../tweak/ios17/compat/TipPopover26.swift'], 'TipKit', []),
         ('EncoreSymbolTransition26', ['../tweak/ios17/compat/SymbolTransition26.swift'], 'UIKit',
          ['-import-objc-header', str(HERE / 'compat/SymbolTransition26.h')]),
@@ -565,7 +578,7 @@ def main():
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreSearchToolbar26', '../tweak/ios17/compat/SQLiteOctets17.c',
+        if name in ('EncoreSearchToolbar26', 'EncoreCorners26', '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
                     'modern/uikit/Controls_Glass.m', 'EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m',
@@ -777,7 +790,8 @@ def main():
                             '-o', client], check=True)
             names = subprocess.check_output(['nm', '-u', client], text=True).split()
             features = ('glass', 'buttonsizing', 'buttonrole', 'defaultc5label', 'bottomaccessory',
-                        'labelreservediconwidth', 'labelicontotitlespacing', 'safeareabar')
+                        'labelreservediconwidth', 'labelicontotitlespacing', 'safeareabar',
+                        'concentric', '4edgeo6corner', 'uicorner', 'cornerconfiguration')
             glass = {n for n in names if n.startswith(('_$s', '_OBJC_')) and any(f in n.lower() for f in features)}
             print('iOS 26 SDK glass and bar imports:', len(glass))
             if GLASS_EFFECT not in glass or glass - real - have17:

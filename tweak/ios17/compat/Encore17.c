@@ -21,11 +21,3 @@ __attribute__((visibility("hidden"))) const void *encore_activity_request(void) 
     }
     return found;
 }
-
-// For shims/older16/LimitedAvailability.swift: the value of a SwiftUI attribute.
-__attribute__((visibility("hidden"))) const void *encore_graph_value(unsigned attribute, const void *type) {
-    typedef struct { const void *value; _Bool changed; } Value;
-    static Value (*get)(unsigned, unsigned, const void *);
-    if (!get) get = (Value (*)(unsigned, unsigned, const void *))dlsym(RTLD_DEFAULT, "AGGraphGetValue");
-    return get(attribute, 0, type).value;
-}

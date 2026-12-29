@@ -3,12 +3,12 @@
 import ObjectiveC
 import UIKit
 
-public struct UICornerRadius: Hashable, Sendable {
+public struct UICornerRadius: Hashable, Sendable, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral {
     fileprivate var value: Double
     fileprivate var isConcentric: Bool
 
     private init(_ value: Double, concentric: Bool = false) {
-        self.value = value
+        self.value = value.isFinite ? max(0, value) : 0
         self.isConcentric = concentric
     }
 
@@ -16,12 +16,11 @@ public struct UICornerRadius: Hashable, Sendable {
         UICornerRadius(radius)
     }
 
-    public static func containerConcentric(minimum: Double? = nil) -> UICornerRadius {
-        UICornerRadius(minimum ?? 12.0, concentric: true)
-    }
+    public init(integerLiteral value: Int) { self.init(Double(value)) }
+    public init(floatLiteral value: Double) { self.init(value) }
 
-    public static var containerConcentric: UICornerRadius {
-        UICornerRadius(12.0, concentric: true)
+    public static func containerConcentric(minimum: CGFloat? = nil) -> Self {
+        Self(Double(minimum ?? 0), concentric: true)
     }
 }
 
@@ -75,12 +74,32 @@ public struct UICornerConfiguration: Hashable, Sendable {
         UICornerConfiguration(isCapsule: true, maxCapsuleRadius: maximumRadius)
     }
 
-    public static func uniformTopRadius(_ topRadius: UICornerRadius?, bottomRadius: UICornerRadius?) -> UICornerConfiguration {
-        UICornerConfiguration(topLeft: topRadius, topRight: topRadius, bottomLeft: bottomRadius, bottomRight: bottomRadius)
+    public static func uniformEdges(topRadius: UICornerRadius, bottomRadius: UICornerRadius) -> Self {
+        Self(topLeft: topRadius, topRight: topRadius, bottomLeft: bottomRadius, bottomRight: bottomRadius)
     }
 
-    public static func uniformLeftRadius(_ leftRadius: UICornerRadius?, rightRadius: UICornerRadius?) -> UICornerConfiguration {
-        UICornerConfiguration(topLeft: leftRadius, topRight: rightRadius, bottomLeft: leftRadius, bottomRight: rightRadius)
+    public static func uniformEdges(leftRadius: UICornerRadius, rightRadius: UICornerRadius) -> Self {
+        Self(topLeft: leftRadius, topRight: rightRadius, bottomLeft: leftRadius, bottomRight: rightRadius)
+    }
+
+    public static func uniformTopRadius(_ radius: UICornerRadius, bottomLeftRadius: UICornerRadius? = nil,
+                                        bottomRightRadius: UICornerRadius? = nil) -> Self {
+        Self(topLeft: radius, topRight: radius, bottomLeft: bottomLeftRadius, bottomRight: bottomRightRadius)
+    }
+
+    public static func uniformBottomRadius(_ radius: UICornerRadius, topLeftRadius: UICornerRadius? = nil,
+                                           topRightRadius: UICornerRadius? = nil) -> Self {
+        Self(topLeft: topLeftRadius, topRight: topRightRadius, bottomLeft: radius, bottomRight: radius)
+    }
+
+    public static func uniformLeftRadius(_ radius: UICornerRadius, topRightRadius: UICornerRadius? = nil,
+                                         bottomRightRadius: UICornerRadius? = nil) -> Self {
+        Self(topLeft: radius, topRight: topRightRadius, bottomLeft: radius, bottomRight: bottomRightRadius)
+    }
+
+    public static func uniformRightRadius(_ radius: UICornerRadius, topLeftRadius: UICornerRadius? = nil,
+                                          bottomLeftRadius: UICornerRadius? = nil) -> Self {
+        Self(topLeft: topLeftRadius, topRight: radius, bottomLeft: bottomLeftRadius, bottomRight: radius)
     }
 }
 
@@ -99,23 +118,38 @@ extension UIView {
                 let half = min(bounds.width, bounds.height) * 0.5
                 let r = half > 0 ? half : 18.0
                 if let maxR = newValue.maxCapsuleRadius {
-                    layer.cornerRadius = CGFloat(min(Double(r), maxR))
+                    layer.cornerRadius = CGFloat(max(0, min(Double(r), maxR)))
                 } else {
                     layer.cornerRadius = r
                 }
                 layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
                 return
             }
+            // CALayer supports a corner mask but only one radius. Honor
+            // the largest requested minimum without clipping app content.
             var mask: CACornerMask = []
-            var maxVal: Double = 0
-            if let tl = newValue.topLeft, tl.value > 0 { mask.insert(.layerMinXMinYCorner); maxVal = max(maxVal, tl.value) }
-            if let tr = newValue.topRight, tr.value > 0 { mask.insert(.layerMaxXMinYCorner); maxVal = max(maxVal, tr.value) }
-            if let bl = newValue.bottomLeft, bl.value > 0 { mask.insert(.layerMinXMaxYCorner); maxVal = max(maxVal, bl.value) }
-            if let br = newValue.bottomRight, br.value > 0 { mask.insert(.layerMaxXMaxYCorner); maxVal = max(maxVal, br.value) }
-            layer.cornerRadius = CGFloat(maxVal)
-            if !mask.isEmpty {
-                layer.maskedCorners = mask
+            var largest: CGFloat = 0
+            let inherited = superview?.layer.cornerRadius ?? 0
+            let outer = superview?.bounds ?? frame
+            let left = frame.minX - outer.minX, right = outer.maxX - frame.maxX
+            let top = frame.minY - outer.minY, bottom = outer.maxY - frame.maxY
+            func apply(_ corner: UICornerRadius?, _ bit: CACornerMask, _ inset: CGFloat) {
+                guard let corner else { return }
+                var radius = CGFloat(corner.value)
+                if corner.isConcentric {
+                    radius = max(radius, inherited > 0 ? inherited - max(0, inset) : 12)
+                }
+                if radius > 0 {
+                    mask.insert(bit)
+                    largest = max(largest, radius)
+                }
             }
+            apply(newValue.topLeft, .layerMinXMinYCorner, min(top, left))
+            apply(newValue.topRight, .layerMaxXMinYCorner, min(top, right))
+            apply(newValue.bottomLeft, .layerMinXMaxYCorner, min(bottom, left))
+            apply(newValue.bottomRight, .layerMaxXMaxYCorner, min(bottom, right))
+            layer.cornerRadius = largest
+            layer.maskedCorners = mask
         }
     }
 }

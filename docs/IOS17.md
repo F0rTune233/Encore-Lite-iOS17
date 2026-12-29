@@ -17,8 +17,8 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.39_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 39. GitHub Actions artifacts are separate from tagged releases.
+The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.40_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 40. GitHub Actions artifacts are separate from tagged releases.
 
 The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37)
 (CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513)). It is the RootHide package
@@ -33,6 +33,18 @@ The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/
 This branch retains the separate `dev.px86.encore-lite17` package. The extended workflow builds its library for 17.0.
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
+
+### iOS 17 baseline in ios26.40
+
+The control app, tools and runtime target iOS 17.0. The build skips the older widget availability
+adapter and iOS 16 touch overrides. It still backports APIs introduced after 17.0, including iOS 18
+gesture handling. The historical EncoreApps16.dylib filename is part of the loader contract.
+CI checks every required runtime import against the 17.0 platform index and reports absent weak imports.
+Weak links need separate checks before use.
+
+The iOS 26 concentric shape fallback uses iOS 17's uneven rounded rectangle. It estimates a radius from
+the proposed size when no parent contour is available. UIKit uses the parent layer and current insets,
+with a shared radius across the selected corners. The radii are calculated when the configuration is set.
 
 ### Selected changes in ios26.39
 

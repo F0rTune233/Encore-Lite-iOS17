@@ -44,3 +44,18 @@ import UIKit
     host.contentView.addSubview(UIVisualEffectView(effect: glass))
     return host
 }
+
+@MainActor public func cornerSample() -> some View {
+    VStack {
+        Text("Card").glassEffect(.regular, in: ConcentricRectangle())
+        Text("Inset").glassEffect(.clear, in: .rect(corners: .concentric(minimum: .fixed(12))))
+        ConcentricRectangle(uniformTopCorners: 16, uniformBottomCorners: 8.5)
+    }
+}
+
+@MainActor public func cardCorners() -> [UICornerConfiguration] {
+    [.corners(radius: .containerConcentric(minimum: 6)),
+     .uniformEdges(topRadius: .fixed(20), bottomRadius: .fixed(8)),
+     .uniformTopRadius(.fixed(18)), .uniformLeftRadius(.fixed(16)),
+     .uniformBottomRadius(.fixed(12)), .uniformRightRadius(.fixed(8))]
+}

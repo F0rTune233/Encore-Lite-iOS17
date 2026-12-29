@@ -176,7 +176,16 @@ public protocol DataStoreConfiguration: Hashable {
     func validate() throws
 }
 extension DataStoreConfiguration { public func validate() throws {} }
-extension ModelConfiguration: DataStoreConfiguration { public typealias Store = DefaultStore }
+extension ModelConfiguration: DataStoreConfiguration {
+    public typealias Store = DefaultStore
+
+    // Name the witness explicitly. Otherwise a newer SDK selects its own
+    // ModelConfiguration.validate(), a null weak import on iOS 17.0.
+    // The native container initializer performs the actual store checks.
+    public func validate() throws {
+        if !isStoredInMemoryOnly && !url.isFileURL { throw DataStoreError.unsupportedFeature }
+    }
+}
 
 extension ModelContainer {
     private static func known(_ configurations: [any DataStoreConfiguration]) throws -> [ModelConfiguration] {

@@ -53,13 +53,11 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           xcrun swiftc --version
 
-      - name: Test SVG transforms and iOS 16 baseline
+      - name: Test SVG transforms on the iOS 17 baseline
         run: |
           set -euo pipefail
-          for system in 16 17; do
-            xcrun clang -fobjc-arc -framework Foundation -DENCORE_SYSTEM=$system tests/mobile/CompactSymbols.m -o "$RUNNER_TEMP/check-symbols"
-            "$RUNNER_TEMP/check-symbols"
-          done
+          xcrun clang -fobjc-arc -framework Foundation -DENCORE_SYSTEM=17 tests/mobile/CompactSymbols.m -o "$RUNNER_TEMP/check-symbols"
+          "$RUNNER_TEMP/check-symbols"
 
       - name: Test symbol transition storage, copy and secure coding
         run: |
@@ -178,6 +176,9 @@ jobs:
       - name: Build EncoreApps17.dylib (17.0 + iOS 26 & Liquid Glass)
         timeout-minutes: 20
         run: python3 -u tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
+
+      - name: Check iOS 17.0 runtime target and required imports
+        run: python3 tests/mobile/CheckRuntime17.py build/ios17/ref/17.0/compat/EncoreApps17.dylib ios17.0.idx
 
       - name: Verify Swift 6.2 conformance exports
         run: |
