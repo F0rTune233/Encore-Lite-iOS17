@@ -136,7 +136,7 @@ def main():
             libraries['usr/lib/encore-lite/%s/%s' % (system, name)] = (library(compat / name.replace('EncoreApps16', 'EncoreApps17'), system + '/' + name), 0o755)
         texts.update({'usr/share/encore-lite/%s/%s' % (system, p.name): (p, 0o644) for p in sorted((compat / 'data').iterdir())})
     # TestFlight is left out. Non-extended builds also leave the App Store alone; the extended build
-    # keeps the installer hook there for the compatibility switch.
+    # keeps the installer hook there to report pages and each app's version.
     filter_ = WORK / 'EncoreInstaller.plist'; rules = plistlib.loads((ROOT / 'tweak/installer/EncoreInstaller.plist').read_bytes())
     drop = ('com.apple.TestFlight', 'TestFlight') if IOS26 else ('com.apple.AppStore', 'AppStore', 'com.apple.TestFlight', 'TestFlight')
     for names in rules['Filter'].values():

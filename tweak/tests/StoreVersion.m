@@ -1,5 +1,5 @@
 // clang -fobjc-arc -Wall -Werror -DENCORE_SYSTEM=17 -DENCORE_IOS26 -framework Foundation -lsqlite3 tweak/tests/StoreVersion.m -o /tmp/version && /tmp/version
-// What Apple is asked for. On a Mac none of the switches' files exist: compatibility is on and decrypt.day off.
+// What Apple is asked for. On a Mac none of the switches' files exist: compatibility is always on and decrypt.day off.
 // CI passes -DENCORE_FAIRPLAY_FOLDER='"/tmp/..."' so the credential list is a temporary one.
 #import "../installer/EncoreInstaller.m"
 #include <assert.h>

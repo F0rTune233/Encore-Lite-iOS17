@@ -86,6 +86,9 @@ which were not backported may still be missing.
 - **More diagnostics.** Export Logs now also includes `versions.plist` and `installed-apps.plist` (app IDs, versions and
   storefront numbers; no credentials).
 
+Released as [ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37)
+(CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513) passed; not yet tested on a device).
+
 ## Changes since 0.4.15-ios17.0-ios26.35
 
 - **Apps that need no patch are no longer listed.** `report()` now omits apps that run as the App Store delivered them,
