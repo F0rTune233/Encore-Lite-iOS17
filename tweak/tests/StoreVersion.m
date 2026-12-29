@@ -50,9 +50,17 @@ int main(void) {
                                @"credential": credential, @"created": NSDate.date}];
         // The extended build no longer holds a newer-iOS update: it installs it and adapts it afterwards.
         assert(!kept([NSObject new]));
+        // Per-app routing: compatible apps use the real iOS 17.0; iOS 18 apps use 18.7; only iOS 26 needs the
+        // credential-backed 27.2.1 store version. No credential: a 26 app is not fetched yet.
+        assert([versionForMinimum(@"16.4") isEqual:@"17.0"]);
+        assert([versionForMinimum(@"17.0") isEqual:@"17.0"]);
+        assert([versionForMinimum(@"17.5") isEqual:@"18.7"]);
+        assert([versionForMinimum(@"18.7") isEqual:@"18.7"]);
+        assert(!versionForMinimum(@"26.0"));
         NSString *error = nil;
         assert(ELFairPlayWriteCredentialList(entries, &error));
         assert([storeVersion() isEqual:@"27.2.1"] && [storeBuild() isEqual:@"24B156"] && [pageVersion() isEqual:@"27.2.1"]);
+        assert([versionForMinimum(@"26.0") isEqual:@"27.2.1"]);
         for (NSNumber *format in @[@(NSPropertyListXMLFormat_v1_0), @(NSPropertyListBinaryFormat_v1_0)]) {
             NSDictionary *sent = asked(buy, body, format.unsignedIntegerValue);
             assert([sent[@"osVersion"] isEqual:@"27.2.1"] && [sent[@"mtOsVersion"] isEqual:@"27.2.1"] && [sent[@"osBuildNumber"] isEqual:@"24B156"]);

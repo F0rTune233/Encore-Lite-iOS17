@@ -10,10 +10,13 @@
 #import "../AppleApps.h"
 #import "../DecryptDayMode.h"
 #import "../FairPlayCredentials.h"
+#import "../../shims/common/SystemVersion.h"
 #import <Foundation/Foundation.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <notify.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
@@ -25,6 +28,10 @@
 
 // The newest version whose apps iOS 16 can decrypt: apps that require iOS 26 come only with newer FairPlay data.
 static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
+// The real OS this extended package runs on. A compatible app is fetched as iOS 17.0, not as the spoofed store OS.
+#ifdef ENCORE_IOS26
+static NSString *const kLegacyVersion = @"17.0", *const kLegacyBuild = @"21A329";
+#endif
 
 #ifndef ENCORE_SYSTEM
 #define ENCORE_SYSTEM 16
@@ -32,6 +39,14 @@ static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
 static BOOL sValidationHooked;
 static void recordInstallerAction(NSString *line);
+static BOOL isAppStoreProcess(void) {
+    const char *name = getprogname();
+    return name && !strcmp(name, "AppStore");
+}
+static BOOL isStoreDaemonProcess(void) {
+    const char *name = getprogname();
+    return name && (!strcmp(name, "appstored") || !strcmp(name, "appstorecomponentsd") || !strcmp(name, "itunesstored"));
+}
 #if ENCORE_SYSTEM >= 17 && !defined(ENCORE_IOS26)
 static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
 static BOOL installs(void) { return enabled(); }
@@ -48,12 +63,66 @@ static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayO
 // What Apple is told when an app is asked for, nil for the truth. If only the newest apps come from decrypt.day, the others come from Apple, which
 // must not send a version for iOS 26: this phone could not open it.
 #ifdef ENCORE_IOS26
+// A single-app buy names the app; Apple then uses the reported version to pick both the package and the app-thinning
+// variant. appstored caches its Device/productVersion, so App Store announces the chosen version over Darwin notify
+// just before the buy request. appstored uses it for the next download, then falls back to the iOS 18.7 baseline.
+static NSString *gDownloadVersion; static time_t gDownloadVersionWhen;
+static NSString *buildForVersion(NSString *version) {
+    if ([version isEqual:kNewestVersion]) return kNewestBuild;
+    if ([version isEqual:kVersion]) return kBuild;
+    if ([version isEqual:kLegacyVersion]) return kLegacyBuild;
+    return nil;
+}
+static void noteDownloadVersion(NSString *version) {
+    if (!version.length) return;
+    @synchronized ([NSNull null]) { gDownloadVersion = version; gDownloadVersionWhen = time(NULL); }
+    recordInstallerAction([NSString stringWithFormat:@"%@ download-version %@\n", NSDate.date, version]);
+}
+static void clearDownloadVersion(void) {
+    @synchronized ([NSNull null]) { gDownloadVersion = nil; gDownloadVersionWhen = 0; }
+}
+static NSString *activeDownloadVersion(void) {
+    @synchronized ([NSNull null]) {
+        if (gDownloadVersion && time(NULL) - gDownloadVersionWhen < 90) return gDownloadVersion;
+        return nil;
+    }
+}
+static void listenForDownloadVersions(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        for (NSString *version in @[kLegacyVersion, kVersion, kNewestVersion]) {
+            int token = 0;
+            NSString *name = [@"dev.px86.encore.download." stringByAppendingString:version];
+            notify_register_dispatch(name.UTF8String, &token, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(int t) {
+                noteDownloadVersion(version);
+            });
+        }
+    });
+}
+static void announceDownloadVersion(NSString *version) {
+    if (!version.length || !isAppStoreProcess()) return;
+    notify_post([@"dev.px86.encore.download." stringByAppendingString:version].UTF8String);
+}
 // The extended build opens apps that require iOS 26 when a FairPlay credential is saved: encore-patch decrypts them
 // itself after the App Store installs them. The App Store is told the newer system only then, so it does not download
 // an app this phone cannot open. Without a credential the switch keeps iOS 18 apps coming, as before.
 static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll || (enabled() && ELFairPlayReadyForInstaller()); }
-static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
-static NSString *storeBuild(void) { return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil; }
+static NSString *storeVersion(void) {
+    if (isStoreDaemonProcess()) {
+        NSString *active = activeDownloadVersion();
+        if (enabled() && active.length) return active;
+        return enabled() ? kVersion : nil;             // update lists stay on the iOS 18 baseline
+    }
+    return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil;
+}
+static NSString *storeBuild(void) {
+    if (isStoreDaemonProcess()) {
+        NSString *active = activeDownloadVersion();
+        if (enabled() && active.length) return buildForVersion(active);
+        return enabled() ? kBuild : nil;
+    }
+    return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil;
+}
 // What the App Store's pages are told, which decide whether there is a button to tap.
 static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff || (enabled() && ELFairPlayReadyForInstaller()) ? kNewestVersion : enabled() ? kVersion : nil; }
 #else
@@ -276,9 +345,9 @@ static void rewriteStoreRequestHeaders(NSMutableURLRequest *request) {
 }
 // A request also names the system in its User-Agent ("... iOS/16.4 ... build/20E247 ..."). appstored composes that text once and keeps it, so after
 // the switch was changed it went on asking as before. (px86 0.5.1.)
-static NSURLRequest *withStoreAgent(NSURLRequest *request) {
+static NSURLRequest *withAgentVersion(NSURLRequest *request, NSString *version, NSString *build) {
     if (protectedStoreHost(request.URL)) return request;         // bag/JetPack must stay on the real OS
-    NSString *agent = [request valueForHTTPHeaderField:@"User-Agent"], *version = storeVersion() ?: sRealVersion, *build = storeBuild() ?: sRealBuild;
+    NSString *agent = [request valueForHTTPHeaderField:@"User-Agent"];
     if (!agent.length || !version.length) return request;
     NSString *now = agentWithVersion(agent, version, build);
     if ([now isEqual:agent]) return request;
@@ -286,16 +355,157 @@ static NSURLRequest *withStoreAgent(NSURLRequest *request) {
     [copy setValue:now forHTTPHeaderField:@"User-Agent"];
     return copy;
 }
+#ifdef ENCORE_IOS26
+static NSString *valueForKeys(NSDictionary *dictionary, NSArray<NSString *> *keys) {
+    if (![dictionary isKindOfClass:NSDictionary.class]) return nil;
+    for (NSString *key in keys) {
+        id value = dictionary[key];
+        if ([value isKindOfClass:NSString.class] && [value length]) return value;
+        if ([value isKindOfClass:NSNumber.class]) return [value stringValue];
+    }
+    return nil;
+}
+static NSDictionary<NSString *, NSString *> *queryParameters(NSString *text) {
+    NSMutableDictionary<NSString *, NSString *> *out = [NSMutableDictionary dictionary];
+    for (NSString *part in [text componentsSeparatedByString:@"&"]) {
+        NSRange equal = [part rangeOfString:@"="];
+        if (equal.location == NSNotFound) continue;
+        NSString *key = [part substringToIndex:equal.location];
+        NSString *value = [part substringFromIndex:NSMaxRange(equal)];
+        out[key] = [value stringByRemovingPercentEncoding] ?: value;
+    }
+    return out;
+}
+static NSDictionary<NSString *, NSString *> *buyParameters(NSDictionary *body) {
+    id raw = body[@"buyParameters"] ?: body[@"buyParams"];
+    NSString *text = nil;
+    if ([raw isKindOfClass:NSString.class]) text = raw;
+    else if ([raw isKindOfClass:NSData.class]) text = [[NSString alloc] initWithData:raw encoding:NSUTF8StringEncoding];
+    return text.length ? queryParameters(text) : nil;
+}
+// Latest App Store minimum for a buy request. The public lookup service is the same one the control app already uses for
+// Apps You Can Update; the answer is cached for this process. It runs only in the App Store and its store daemons.
+static NSString *latestMinimumFor(NSString *track, NSString *bundle) {
+    static NSMutableDictionary<NSString *, NSString *> *cache; static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
+    NSString *key = track.length ? [@"id:" stringByAppendingString:track] : bundle.length ? [@"bundle:" stringByAppendingString:bundle] : nil;
+    if (!key) return nil;
+    @synchronized (cache) { id known = cache[key]; if (known) return [known length] ? known : nil; }
+    NSString *query = track.length ? [@"id=" stringByAppendingString:track] :
+        [@"bundleId=" stringByAppendingString:[bundle stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet]];
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/lookup?%@&country=us&entity=software", query]];
+    if (!url) return nil;
+    __block NSString *minimum = nil;
+    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+    NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    config.timeoutIntervalForRequest = 3; config.timeoutIntervalForResource = 3;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
+    NSURLSessionDataTask *task = [session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSDictionary *answer = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSArray *results = [answer isKindOfClass:NSDictionary.class] && [answer[@"results"] isKindOfClass:NSArray.class] ? answer[@"results"] : nil;
+        for (NSDictionary *app in results) {
+            if (![app isKindOfClass:NSDictionary.class]) continue;
+            if (track.length && app[@"trackId"] && ![[app[@"trackId"] stringValue] isEqual:track]) continue;
+            if (!track.length && bundle.length && [app[@"bundleId"] isKindOfClass:NSString.class] && ![app[@"bundleId"] isEqual:bundle]) continue;
+            id value = app[@"minimumOsVersion"];
+            if ([value isKindOfClass:NSString.class] && [value length]) { minimum = value; break; }
+        }
+        dispatch_semaphore_signal(semaphore);
+    }];
+    [task resume];
+    dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)));
+    [session finishTasksAndInvalidate];
+    @synchronized (cache) { cache[key] = minimum ?: @""; }
+    return minimum;
+}
+static NSString *installedMinimumFor(NSString *track, NSString *bundle) {
+    static NSDictionary<NSString *, NSString *> *map; static time_t when;
+    NSString *key = track.length ? [@"id:" stringByAppendingString:track] : bundle.length ? [@"bundle:" stringByAppendingString:bundle] : nil;
+    if (!key) return nil;
+    @synchronized ([NSNull null]) {
+        if (map && time(NULL) - when < 60) return map[key];
+    }
+    NSMutableDictionary<NSString *, NSString *> *found = [NSMutableDictionary dictionary];
+    Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+    id workspace = workspaceClass ? ((id (*)(id, SEL))objc_msgSend)(workspaceClass, sel_registerName("defaultWorkspace")) : nil;
+    SEL all = sel_registerName("allInstalledApplications");
+    if (workspace && [workspace respondsToSelector:all]) {
+        NSArray *apps = ((id (*)(id, SEL))objc_msgSend)(workspace, all);
+        for (id proxy in apps) {
+            NSString *identifier = nil; NSURL *url = nil; NSDictionary *metadata = nil;
+            if ([proxy respondsToSelector:@selector(bundleIdentifier)]) identifier = ((id (*)(id, SEL))objc_msgSend)(proxy, @selector(bundleIdentifier));
+            if ([proxy respondsToSelector:@selector(bundleURL)]) url = ((id (*)(id, SEL))objc_msgSend)(proxy, @selector(bundleURL));
+            SEL meta = sel_registerName("iTunesMetadata");
+            if ([proxy respondsToSelector:meta]) metadata = ((id (*)(id, SEL))objc_msgSend)(proxy, meta);
+            NSString *item = metadata ? valueForKeys(metadata, @[@"itemId"]) : nil;
+            NSString *minimum = nil;
+            if ([url isKindOfClass:NSURL.class]) {
+                NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[url.path stringByAppendingPathComponent:@"Info.plist"]];
+                minimum = valueForKeys(info, @[@"MinimumOSVersion"]);
+                if (!item.length) {
+                    NSDictionary *extra = [NSDictionary dictionaryWithContentsOfFile:[[url.path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
+                    item = valueForKeys(extra, @[@"itemId"]);
+                }
+            }
+            if (!minimum.length) continue;
+            if ([identifier isKindOfClass:NSString.class] && identifier.length) found[[@"bundle:" stringByAppendingString:identifier]] = minimum;
+            if (item.length) found[[@"id:" stringByAppendingString:item]] = minimum;
+        }
+    }
+    @synchronized ([NSNull null]) { map = found; when = time(NULL); }
+    return found[key];
+}
+static NSString *minimumForBuy(NSDictionary *body, NSString **trackOut, NSString **bundleOut) {
+    NSDictionary *params = buyParameters(body);
+    NSArray<NSString *> *trackKeys = @[@"salableAdamId", @"adamId", @"appAdamId", @"itemId", @"trackId"];
+    NSArray<NSString *> *bundleKeys = @[@"appBundleId", @"softwareVersionBundleId", @"bundleId", @"bundleIdentifier"];
+    NSArray<NSString *> *minimumKeys = @[@"minimumOSVersion", @"minimumOsVersion", @"minOsVersion", @"appMinimumOSVersion"];
+    NSString *track = valueForKeys(body, trackKeys) ?: valueForKeys(params, trackKeys);
+    NSString *bundle = valueForKeys(body, bundleKeys) ?: valueForKeys(params, bundleKeys);
+    NSString *minimum = valueForKeys(body, minimumKeys) ?: valueForKeys(params, minimumKeys);
+    if (!minimum.length) minimum = latestMinimumFor(track, bundle);
+    if (!minimum.length) minimum = installedMinimumFor(track, bundle);
+    if (trackOut) *trackOut = track;
+    if (bundleOut) *bundleOut = bundle;
+    return minimum;
+}
+static BOOL smartBuyRouting(void) { return isAppStoreProcess() || isStoreDaemonProcess(); }
+static NSString *versionForMinimum(NSString *minimum) {
+    if (!enabled() || !minimum.length) return nil;
+    const uint32_t required = ELVersionNumber(minimum);
+    if (!required) return nil;
+    if (required <= ELVersionNumber(kLegacyVersion)) return kLegacyVersion;
+    if (required <= ELVersionNumber(kVersion)) return kVersion;
+    if (required <= ELVersionNumber(kNewestVersion) && ELFairPlayReadyForInstaller()) return kNewestVersion;
+    return nil;
+}
+#endif
+
 static NSURLRequest *withStoreVersion(NSURLRequest *request) {
-    request = withStoreAgent(request);
     NSString *url = request.URL.absoluteString, *version = storeVersion(), *build = storeBuild();
-    if (!version || ![url containsString:@"buyProduct"] || ![url containsString:@"buy.itunes.apple.com"] || !request.HTTPBody) return request;
+    const BOOL buy = request.HTTPBody && [url containsString:@"buyProduct"] && [url containsString:@"buy.itunes.apple.com"];
     NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
-    NSMutableDictionary *body = [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:NSPropertyListMutableContainers format:&format error:nil];
-    if (![body isKindOfClass:NSDictionary.class]) return request;
+    NSMutableDictionary *body = buy ? [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:NSPropertyListMutableContainers format:&format error:nil] : nil;
+    if (![body isKindOfClass:NSDictionary.class]) return withAgentVersion(request, version ?: sRealVersion, build ?: sRealBuild);
+#ifdef ENCORE_IOS26
+    if (smartBuyRouting()) {
+        NSString *track = nil, *bundle = nil, *minimum = nil, *chosen = nil;
+        NSMutableDictionary *routing = [body mutableCopy];
+        NSDictionary *query = request.URL.query.length ? queryParameters(request.URL.query) : nil;
+        for (NSString *key in query) if (!routing[key]) routing[key] = query[key];
+        minimum = minimumForBuy(routing, &track, &bundle);
+        chosen = versionForMinimum(minimum);
+        if (chosen.length) { version = chosen; build = buildForVersion(chosen); announceDownloadVersion(chosen); }
+        recordInstallerAction([NSString stringWithFormat:@"%@ buy-route track=%@ bundle=%@ minimum=%@ chosen=%@ store=%@ bodyKeys=%@\n",
+            NSDate.date, track ?: @"?", bundle ?: @"?", minimum ?: @"?", chosen ?: @"(fallback)",
+            version ?: @"-", [[body.allKeys sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@","]]);
+    }
+#endif
+    request = withAgentVersion(request, version ?: sRealVersion, build ?: sRealBuild);
+    if (!version.length) return request;
     BOOL changed = NO;
     for (NSString *key in @[@"osVersion", @"mtOsVersion"]) if (body[key]) { body[key] = version; changed = YES; }
-    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) if (body[key]) { body[key] = build; changed = YES; }
+    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) if (body[key] && build.length) { body[key] = build; changed = YES; }
     NSData *data = changed ? [NSPropertyListSerialization dataWithPropertyList:body format:format options:0 error:nil] : nil;
     if (!data) return request;
     NSMutableURLRequest *copy = [request mutableCopy];
@@ -444,7 +654,12 @@ static void hookUpdates(void) {
         SEL s = NSSelectorFromString(place[1]);
         __block IMP old = NULL;
         old = hook(NSClassFromString(place[0]), sel_getName(s), ^(id self, id reply) {
-            @autoreleasepool { forgetOldUpdates(); }
+            @autoreleasepool {
+#ifdef ENCORE_IOS26
+                clearDownloadVersion();       // a list must always be fetched at the 18.7 baseline
+#endif
+                forgetOldUpdates();
+            }
             ((void (*)(id, SEL, id))old)(self, s, reply);
         });
     }
@@ -669,7 +884,12 @@ __attribute__((constructor)) static void start(void) {
         const char *process = getprogname();
         const BOOL storeDaemon = !strcmp(process, "appstored") || !strcmp(process, "appstorecomponentsd") || !strcmp(process, "itunesstored");
         if (strcmp(process, "appstorecomponentsd") && strcmp(process, "itunesstored")) hookInstaller();
-        if (storeDaemon) hookStore();
+        if (storeDaemon) {
+#ifdef ENCORE_IOS26
+            listenForDownloadVersions();
+#endif
+            hookStore();
+        }
         if (!strcmp(process, "appstored")) hookUpdates();
         reportState(process);
         os_log(OS_LOG_DEFAULT, "EncoreInstaller: loaded in %{public}s", process);

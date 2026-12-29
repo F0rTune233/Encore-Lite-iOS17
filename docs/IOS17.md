@@ -69,7 +69,15 @@ the memory limit, and features that need a whole framework of iOS 18, such as Vi
 Apps that require iOS 26 can be downloaded, decrypted and patched when a FairPlay credential is available (below); features that need iOS 26 frameworks
 which were not backported may still be missing.
 
-## Changes since 0.4.15-ios17.0-ios26.33
+## Changes since 0.4.15-ios17.0-ios26.34
+
+- **Per-app store version reporting.** Update lists are fetched as iOS 18.7. A single App Store download is now
+  reported according to the app's latest `MinimumOSVersion`: at most 17.0 -> iOS 17.0/21A329, up to 18.7 -> iOS
+  18.7/22H20, and 26 or later -> iOS 27.2.1/24B156 when a FairPlay credential is saved. `appstored` gets the chosen
+  version over a Darwin notification for that download, so its app-thinning variant filtering no longer uses the 27.2.1
+  store OS for ordinary updates. The switch remains the manual override; with it off everything reports the real iOS.
+- **Diagnostics for update routing.** A `buy-route` line records the App Store app ID, bundle ID, latest minimum, chosen
+  version and the plist keys of each `buyProduct` request; `download-version` records what `appstored` received.
 
 - **The compatibility switch is effective again.** `.33` turned compatibility on automatically when a credential was saved,
   which overrode turning the switch off and made the App Store keep seeing iOS 27.2.1. `.34` removes those automatic
