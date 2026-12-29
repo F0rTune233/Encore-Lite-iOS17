@@ -61,13 +61,73 @@ extension PresentationSizing where Self == FormPresentationSizing { public stati
 @available(iOS 17.0, *)
 extension PresentationSizing where Self == PagePresentationSizing { public static var page: Self { Self() } }
 @available(iOS 17.0, *)
+private protocol EncoreFittedSizingCheck {
+    var encoreFitsVertically: Bool { get }
+}
+
+@available(iOS 17.0, *)
+extension FittedPresentationSizing: EncoreFittedSizingCheck {
+    var encoreFitsVertically: Bool { true }
+}
+
+@available(iOS 17.0, *)
+private struct EncoreFittedPresentationSizing<Base: PresentationSizing>: PresentationSizing, EncoreFittedSizingCheck {
+    let base: Base
+    let horizontal: Bool
+    let vertical: Bool
+    var encoreFitsVertically: Bool { vertical }
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+        base.proposedSize(for: root, context: context)
+    }
+}
+
+@available(iOS 17.0, *)
+private struct EncoreFittedHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next.isFinite && next > value { value = next }
+    }
+}
+
+@available(iOS 17.0, *)
+private struct EncoreFittedSheetModifier: ViewModifier {
+    let enabled: Bool
+    @State private var measuredHeight: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: EncoreFittedHeightKey.self, value: proxy.size.height)
+                    }
+                )
+                .onPreferenceChange(EncoreFittedHeightKey.self) { height in
+                    if height.isFinite && height > 1 && abs(height - measuredHeight) > 0.5 {
+                        measuredHeight = height
+                    }
+                }
+                .presentationDetents(measuredHeight > 1 ? [.height(measuredHeight)] : [.medium])
+        } else {
+            content
+        }
+    }
+}
+
+@available(iOS 17.0, *)
 extension PresentationSizing {
-    public func fitted(horizontal: Bool, vertical: Bool) -> some PresentationSizing { self }
+    public func fitted(horizontal: Bool, vertical: Bool) -> some PresentationSizing {
+        EncoreFittedPresentationSizing(base: self, horizontal: horizontal, vertical: vertical)
+    }
     public func sticky(horizontal: Bool = false, vertical: Bool = false) -> some PresentationSizing { self }
 }
 @available(iOS 17.0, *)
 extension View {
-    public func presentationSizing<S: PresentationSizing>(_ sizing: S) -> some View { self }
+    public func presentationSizing<S: PresentationSizing>(_ sizing: S) -> some View {
+        let fits = (sizing as? EncoreFittedSizingCheck)?.encoreFitsVertically ?? false
+        return modifier(EncoreFittedSheetModifier(enabled: fits))
+    }
 }
 
 @available(iOS 17.0, *)

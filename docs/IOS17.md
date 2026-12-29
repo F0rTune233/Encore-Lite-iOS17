@@ -71,6 +71,25 @@ replaces the separate package. Keep only one installed.
     preserved, `MeshGradient` dark mode & background fallback, `UIViewRepresentableContext.animate`,
     live `Stopwatch` at `Date()`, 120Hz `UIUpdateLink`, and `Glyph17` `hash`/`isEqual:` consistency.
 
+### Full-stack UI wave 2 in ios26.46
+
+- **EncoreLite.app control app UI & performance** (`tweak/app/EncoreLite.m`): cell reuse across all
+  six table controllers, shared `NSCache` for app icons across Home/Newer/Versions, off-main-thread
+  `.ips` crash report reading, cached section buckets and version counts per refresh tick, Home
+  pull-to-refresh, Dynamic Type auto-sizing header, and busy-row activity spinners on export/clear.
+- **Navigation bar subtitles** (`LiquidGlassUIKit26.m`, `GlassChrome17.m`, `LiquidGlass26.swift`):
+  `UINavigationItem.subtitle` / `attributedSubtitle` and SwiftUI `.navigationSubtitle(...)` render a
+  native two-line `EncoreNavTitleStack17` `titleView` (preserving custom app `titleView`s and restoring
+  default titles when cleared).
+- **Search bar collapse** (`SearchToolbar26.swift`): `.searchToolbarBehavior(.minimize)` now enables
+  `navigationItem.hidesSearchBarWhenScrolling` on the enclosing view controller.
+- **Fitted sheets** (`Transactions.swift`): `.presentationSizing(.fitted)` and `.fitted(horizontal:vertical:)`
+  measure laid-out content height into iOS 17 `.presentationDetents([.height(...)])`.
+- **SwiftUI modifier & subview fixes**: chained `.containerValue(...)` modifiers now merge traits instead
+  of overwriting earlier keys (`SubviewCollections.swift`); `_TaskModifier2` / `_TaskValueModifier2`
+  and `_TagTraitWritingModifier` (`MobileModifiers.swift`) now execute real iOS 17 tasks and tags
+  for iOS 18+/26+ deployment-target apps instead of being neutered to no-ops.
+
 ### iOS 17 baseline in ios26.40
 
 The control app, tools and runtime target iOS 17.0. The build skips the older widget availability

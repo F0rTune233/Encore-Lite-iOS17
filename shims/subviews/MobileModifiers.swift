@@ -19,7 +19,56 @@ import SwiftUI
         self.tag = tag
         self.includeOptional = includeOptional
     }
-    public func body(content: Content) -> some View { content.tag(tag) }
+    public func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            return AnyView(content)
+        } else if includeOptional {
+            return AnyView(content.tag(tag).tag(Optional(tag)))
+        } else {
+            return AnyView(content.tag(tag))
+        }
+    }
+}
+
+private final class EncoreTaskHolder {
+    var task: Task<Void, Never>?
+    func start(priority: TaskPriority, action: @escaping @Sendable () async -> Void) {
+        task?.cancel()
+        task = Task(priority: priority, operation: action)
+    }
+    func cancel() {
+        task?.cancel()
+        task = nil
+    }
+    deinit { task?.cancel() }
+}
+
+private struct EncoreTaskView<Content: View>: View {
+    let content: Content
+    let priority: TaskPriority
+    let action: @Sendable () async -> Void
+    @State private var holder = EncoreTaskHolder()
+
+    var body: some View {
+        content
+            .onAppear { holder.start(priority: priority, action: action) }
+            .onDisappear { holder.cancel() }
+    }
+}
+
+private struct EncoreTaskValueView<Content: View, ID: Equatable>: View {
+    let content: Content
+    let id: ID
+    let priority: TaskPriority
+    let action: @Sendable () async -> Void
+    @State private var holder = EncoreTaskHolder()
+
+    var body: some View {
+        content
+            .onAppear { holder.start(priority: priority, action: action) }
+            .onChange(of: id) { _ in holder.start(priority: priority, action: action) }
+            .onDisappear { holder.cancel() }
+    }
 }
 
 // Both task modifiers are resilient: clients reach them only through the
@@ -35,7 +84,9 @@ public struct _TaskModifier2: ViewModifier {
         nonisolated(unsafe) let run = action
         self.action = { await run() }
     }
-    public func body(content: Content) -> some View { content.task(priority: priority, action) }
+    public func body(content: Content) -> some View {
+        EncoreTaskView(content: content, priority: priority, action: action)
+    }
 }
 
 @available(iOS 18.0, *)
@@ -51,6 +102,8 @@ public struct _TaskValueModifier2<ID: Equatable>: ViewModifier {
         nonisolated(unsafe) let run = action
         self.action = { await run() }
     }
-    public func body(content: Content) -> some View { content.task(id: id, priority: priority, action) }
+    public func body(content: Content) -> some View {
+        EncoreTaskValueView(content: content, id: id, priority: priority, action: action)
+    }
 }
 #endif

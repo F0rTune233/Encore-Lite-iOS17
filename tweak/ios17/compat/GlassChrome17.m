@@ -623,3 +623,76 @@ void encoreDisplayTabAccessory(UITabBarController *tabs, UIView *content, BOOL a
     objc_setAssociatedObject(tabs, &encoreTabShelfKey, shelf, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (tabs.isViewLoaded) [shelf installIfLoaded];
 }
+
+// ---- UINavigationItem two-line subtitle view ---------------------------------------------------
+
+@interface EncoreNavTitleStack17 : UIStackView
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UILabel *subtitleLabel;
+@end
+
+@implementation EncoreNavTitleStack17
+- (instancetype)init {
+    if ((self = [super initWithFrame:CGRectZero])) {
+        self.axis = UILayoutConstraintAxisVertical;
+        self.alignment = UIStackViewAlignmentCenter;
+        self.distribution = UIStackViewDistributionFill;
+        self.spacing = 0;
+
+        _titleLabel = [UILabel new];
+        UIFontDescriptor *desc = [[UIFontDescriptor preferredFontDescriptorWithTextStyle:UIFontTextStyleSubheadline]
+            fontDescriptorWithSymbolicTraits:UIFontDescriptorTraitBold];
+        _titleLabel.font = desc ? [UIFont fontWithDescriptor:desc size:0] : [UIFont boldSystemFontOfSize:15];
+        _titleLabel.adjustsFontForContentSizeCategory = YES;
+        _titleLabel.textColor = UIColor.labelColor;
+        _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        _titleLabel.textAlignment = NSTextAlignmentCenter;
+
+        _subtitleLabel = [UILabel new];
+        _subtitleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+        _subtitleLabel.adjustsFontForContentSizeCategory = YES;
+        _subtitleLabel.textColor = UIColor.secondaryLabelColor;
+        _subtitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        _subtitleLabel.textAlignment = NSTextAlignmentCenter;
+
+        [self addArrangedSubview:_titleLabel];
+        [self addArrangedSubview:_subtitleLabel];
+    }
+    return self;
+}
+@end
+
+void encoreUpdateNavSubtitle17(id itemObj, NSString *subtitle, NSAttributedString *attributedSubtitle) {
+    if (![itemObj isKindOfClass:UINavigationItem.class]) return;
+    UINavigationItem *item = (UINavigationItem *)itemObj;
+    BOOL hasSub = (attributedSubtitle.length > 0) || (subtitle.length > 0);
+    UIView *existing = item.titleView;
+    if (!hasSub) {
+        if ([existing isKindOfClass:EncoreNavTitleStack17.class]) item.titleView = nil;
+        return;
+    }
+    if (existing && ![existing isKindOfClass:EncoreNavTitleStack17.class]) return;
+    EncoreNavTitleStack17 *stack = [existing isKindOfClass:EncoreNavTitleStack17.class]
+        ? (EncoreNavTitleStack17 *)existing
+        : [EncoreNavTitleStack17 new];
+    NSString *title = item.title ?: @"";
+    stack.titleLabel.text = title;
+    stack.titleLabel.hidden = (title.length == 0);
+    if (attributedSubtitle.length > 0) {
+        stack.subtitleLabel.attributedText = attributedSubtitle;
+    } else {
+        stack.subtitleLabel.attributedText = nil;
+        stack.subtitleLabel.text = subtitle;
+    }
+    [stack sizeToFit];
+    if (item.titleView != stack) item.titleView = stack;
+}
+
+void encoreSetNavSubtitle17(void *itemPtr, const char *utf8) {
+    if (!itemPtr) return;
+    id item = (__bridge id)itemPtr;
+    SEL sel = sel_registerName("setSubtitle:");
+    if (![item respondsToSelector:sel]) return;
+    NSString *value = utf8 ? [NSString stringWithUTF8String:utf8] : nil;
+    ((void (*)(id, SEL, NSString *))objc_msgSend)(item, sel, value);
+}

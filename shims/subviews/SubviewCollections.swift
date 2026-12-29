@@ -110,12 +110,27 @@ private struct ElementTraits: _ViewTraitKey {
     static var defaultValue: ContainerValues { ContainerValues() }
 }
 
+private struct MergeContainerValueRoot<Value>: _VariadicView_MultiViewRoot {
+    let keyPath: WritableKeyPath<ContainerValues, Value>
+    let value: Value
+
+    private func merged(_ child: _VariadicView.Children.Element) -> some View {
+        var traits = child[ElementTraits.self]
+        traits[keyPath: keyPath] = value
+        return child._trait(ElementTraits.self, traits)
+    }
+
+    func body(children: _VariadicView.Children) -> some View {
+        ForEach(children) { child in
+            merged(child)
+        }
+    }
+}
+
 @frozen public struct _ContainerValueWritingModifier<Value>: ViewModifier {
     public var keyPath: WritableKeyPath<ContainerValues, Value>
     public var value: Value
     public func body(content: Content) -> some View {
-        var traits = ContainerValues()
-        traits[keyPath: keyPath] = value
-        return content._trait(ElementTraits.self, traits)
+        _VariadicView.Tree(MergeContainerValueRoot(keyPath: keyPath, value: value)) { content }
     }
 }

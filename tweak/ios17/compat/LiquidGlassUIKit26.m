@@ -197,6 +197,16 @@ static void installLazyEdgeEffect(Class cls, const char *getterName, NSInteger e
 
 extern void encoreDisplayTabAccessory(id controller, id content, BOOL animated);
 extern NSInteger encoreTabEnvironment17(id traits);
+extern void encoreUpdateNavSubtitle17(id itemObj, NSString *subtitle, NSAttributedString *attributedSubtitle);
+
+static _Atomic(uintptr_t) origNavSetTitlePtr;
+static void encoreNavSetTitle17(id self, SEL _cmd, NSString *title) {
+    void (*orig)(id, SEL, NSString *) = (void (*)(id, SEL, NSString *))atomic_load_explicit(&origNavSetTitlePtr, memory_order_acquire);
+    orig(self, _cmd, title);
+    NSString *sub = objc_getAssociatedObject(self, sel_registerName("subtitle"));
+    NSAttributedString *attr = objc_getAssociatedObject(self, sel_registerName("attributedSubtitle"));
+    if (sub.length || attr.length) encoreUpdateNavSubtitle17(self, sub, attr);
+}
 
 static void setAccessory(id controller, UITabAccessory *item, BOOL animated) {
     SEL key = sel_registerName("bottomAccessory");
@@ -231,6 +241,37 @@ static void installLiquidGlassUIKit26(void) {
     Class bbi = objc_getClass("UIBarButtonItem");
     installBoolProp(bbi, "hidesSharedBackground", "setHidesSharedBackground:", NO);
     installBoolProp(bbi, "sharesBackground", "setSharesBackground:", YES);
+
+    Class navItem = objc_getClass("UINavigationItem");
+    if (navItem) {
+        Method mTitle = class_getInstanceMethod(navItem, sel_registerName("setTitle:"));
+        if (mTitle) {
+            atomic_store_explicit(&origNavSetTitlePtr, (uintptr_t)method_getImplementation(mTitle), memory_order_release);
+            method_setImplementation(mTitle, (IMP)encoreNavSetTitle17);
+        }
+        SEL subGet = sel_registerName("subtitle");
+        SEL subSet = sel_registerName("setSubtitle:");
+        SEL attrGet = sel_registerName("attributedSubtitle");
+        SEL attrSet = sel_registerName("setAttributedSubtitle:");
+        class_replaceMethod(navItem, subGet, imp_implementationWithBlock(^id(id self) {
+            return objc_getAssociatedObject(self, subGet);
+        }), "@@:");
+        class_replaceMethod(navItem, subSet, imp_implementationWithBlock(^(id self, NSString *v) {
+            NSString *copy = [v copy];
+            objc_setAssociatedObject(self, subGet, copy, OBJC_ASSOCIATION_COPY_NONATOMIC);
+            objc_setAssociatedObject(self, attrGet, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+            encoreUpdateNavSubtitle17(self, copy, nil);
+        }), "v@:@");
+        class_replaceMethod(navItem, attrGet, imp_implementationWithBlock(^id(id self) {
+            return objc_getAssociatedObject(self, attrGet);
+        }), "@@:");
+        class_replaceMethod(navItem, attrSet, imp_implementationWithBlock(^(id self, NSAttributedString *v) {
+            NSAttributedString *copy = [v copy];
+            objc_setAssociatedObject(self, attrGet, copy, OBJC_ASSOCIATION_COPY_NONATOMIC);
+            objc_setAssociatedObject(self, subGet, copy.string, OBJC_ASSOCIATION_COPY_NONATOMIC);
+            encoreUpdateNavSubtitle17(self, copy.string, copy);
+        }), "v@:@");
+    }
 
     Class traits = objc_getClass("UITraitCollection");
     SEL environment = sel_registerName("tabAccessoryEnvironment");

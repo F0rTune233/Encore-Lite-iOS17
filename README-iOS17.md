@@ -6,14 +6,14 @@ or later. The source is GPL-3.0; no Apple closed-source binaries are included.
 
 ## Current development build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.45** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.46** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. The effect is size-based. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
 
 ## Current release
 
-[v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37) is
+[v0.5.7-ios17.0-ios26.45](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.45) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 

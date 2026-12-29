@@ -97,12 +97,14 @@ import UIKit
      .uniformBottomRadius(.fixed(12)), .uniformRightRadius(.fixed(8))]
 }
 
-@MainActor public func scrollAndSymbols(_ scroll: UIScrollView, _ view: UIView) -> some View {
+@MainActor public func scrollAndSymbols(_ scroll: UIScrollView, _ view: UIView, _ nav: UINavigationItem) -> some View {
     scroll.topEdgeEffect.style = .soft
     scroll.bottomEdgeEffect.isHidden = true
     view.cornerConfiguration = .capsule(maximumRadius: 12)
+    nav.subtitle = "Details"
     let _ = [DrawOnSymbolEffect.drawOn.wholeSymbol, DrawOnSymbolEffect.drawOn.individually]
     let _ = [DrawOffSymbolEffect.drawOff.byLayer, DrawOffSymbolEffect.drawOff.nonReversed, DrawOffSymbolEffect.drawOff.reversed]
     return Image(systemName: "star")
+        .navigationSubtitle("Subtitle")
         .transition(.symbolEffect(.drawOn.byLayer))
 }

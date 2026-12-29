@@ -114,8 +114,6 @@ EDITS = {
         (r'controlsKey\(\)', 'UnsafeRawPointer(UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1))'),
     ],
     'missing/uikit/UIKitSwift.swift': [(r'(?s)// MARK: - UIPresentationController\.traitOverrides.*?(?=\n// MARK:)', '')],
-    # `tag` and `task` of the SDK are inlined and make these very types. Only a branch for a newer iOS shows one: others need the name.
-    'subviews/MobileModifiers.swift': [(r'content\.tag\(tag\)', 'content'), (r'content\.task\([^\n]*, action\)', 'content')],
     'missing/swiftui/Mesh.swift': [(r'EncoreSwiftUIMissing::Resolved', 'Resolved')],
     'missing/swiftui/SmallValues.swift': [(r'EncoreSwiftUIMissing::Resolved', 'Resolved')],
     # Nor has it CustomHoverEffect: nothing here hovers.
@@ -804,7 +802,7 @@ def main():
                         'scrolledgeeffect', 'tabbarminimize', 'listsectionindex', 'sliderthumb',
                         'toolbarspacer', 'spacersizing', 'searchtoolbar', 'defaulttoolbaritem',
                         'sharedbackgroundvisibility', 'axisbehavior', 'visibilitypriority',
-                        'backgroundextensioneffect', 'drawon', 'drawoff')
+                        'backgroundextensioneffect', 'navigationsubtitle', 'drawon', 'drawoff')
             glass = {n for n in names if n.startswith(('_$s', '_OBJC_')) and any(f in n.lower() for f in features)}
             print('iOS 26 SDK glass and bar imports:', len(glass))
             if GLASS_EFFECT not in glass or glass - real - have17:

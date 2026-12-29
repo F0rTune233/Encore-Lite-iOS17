@@ -1,18 +1,60 @@
 import SwiftUI
+import UIKit
 
-// Older navigation bars leave placement and collapsing to .searchable.
-// Preserve the caller's view (including its search binding and focus).
-// An actual "some View" is necessary: SwiftUI looks up the opaque result
-// descriptor while resolving conditional content, even before display.
+// Older navigation bars leave placement to .searchable, while .minimize
+// maps cleanly to hidesSearchBarWhenScrolling on the enclosing view controller.
 public struct SearchToolbarBehavior: Equatable, Sendable {
-    private let collapsed: Bool
+    fileprivate let collapsed: Bool
     public static var automatic: Self { Self(collapsed: false) }
     public static var minimize: Self { Self(collapsed: true) }
 }
 
+private final class EncoreSearchMinimizeView: UIView {
+    var shouldMinimize = false
+    private var didOverride = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { DispatchQueue.main.async { [weak self] in self?.apply() } }
+    }
+
+    func apply() {
+        guard window != nil else { return }
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let vc = current as? UIViewController {
+                if shouldMinimize {
+                    vc.navigationItem.hidesSearchBarWhenScrolling = true
+                    didOverride = true
+                } else if didOverride {
+                    vc.navigationItem.hidesSearchBarWhenScrolling = false
+                    didOverride = false
+                }
+                return
+            }
+            responder = current.next
+        }
+    }
+}
+
+private struct EncoreSearchMinimizeProbe: UIViewRepresentable {
+    let collapsed: Bool
+    nonisolated init(collapsed: Bool) { self.collapsed = collapsed }
+    func makeUIView(context: Context) -> EncoreSearchMinimizeView {
+        let view = EncoreSearchMinimizeView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+    func updateUIView(_ view: EncoreSearchMinimizeView, context: Context) {
+        view.shouldMinimize = collapsed
+        DispatchQueue.main.async { view.apply() }
+    }
+}
+
 extension View {
     public nonisolated func searchToolbarBehavior(_ behavior: SearchToolbarBehavior) -> some View {
-        self
+        background(EncoreSearchMinimizeProbe(collapsed: behavior.collapsed).allowsHitTesting(false))
     }
 }
 

@@ -634,10 +634,77 @@ extension View {
         self
     }
     nonisolated public func navigationSubtitle(_ subtitleKey: LocalizedStringKey) -> some View {
-        self
+        background(EncoreNavSubtitleProbe(subtitle: encoreSubtitleKeyString(subtitleKey)).allowsHitTesting(false))
     }
     nonisolated public func navigationSubtitle<S: StringProtocol>(_ subtitle: S) -> some View {
-        self
+        background(EncoreNavSubtitleProbe(subtitle: String(subtitle)).allowsHitTesting(false))
+    }
+}
+
+private nonisolated func encoreSubtitleKeyString(_ key: LocalizedStringKey) -> String? {
+    var rawKey: String?
+    var hasFormatting = false
+    for child in Mirror(reflecting: key).children {
+        if child.label == "key", let s = child.value as? String { rawKey = s }
+        else if child.label == "hasFormatting", let b = child.value as? Bool { hasFormatting = b }
+    }
+    guard let k = rawKey, !k.isEmpty, !hasFormatting else { return nil }
+    return Bundle.main.localizedString(forKey: k, value: k, table: nil)
+}
+
+@_silgen_name("encoreSetNavSubtitle17")
+private func encoreSetNavSubtitle17(_ item: UnsafeMutableRawPointer, _ utf8: UnsafePointer<CChar>?)
+
+private final class EncoreNavSubtitleView: UIView {
+    var subtitle: String?
+    private weak var appliedItem: UINavigationItem?
+
+    private func sendSubtitle(_ text: String?, to item: UINavigationItem) {
+        let ptr = Unmanaged.passUnretained(item).toOpaque()
+        if let text, !text.isEmpty {
+            text.withCString { encoreSetNavSubtitle17(ptr, $0) }
+        } else {
+            encoreSetNavSubtitle17(ptr, nil)
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        } else if let item = appliedItem {
+            sendSubtitle(nil, to: item)
+            appliedItem = nil
+        }
+    }
+
+    func apply() {
+        guard window != nil else { return }
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let vc = current as? UIViewController {
+                let item = vc.navigationItem
+                sendSubtitle(subtitle, to: item)
+                appliedItem = (subtitle?.isEmpty == false) ? item : nil
+                return
+            }
+            responder = current.next
+        }
+    }
+}
+
+private struct EncoreNavSubtitleProbe: UIViewRepresentable {
+    let subtitle: String?
+    nonisolated init(subtitle: String?) { self.subtitle = subtitle }
+    func makeUIView(context: Context) -> EncoreNavSubtitleView {
+        let view = EncoreNavSubtitleView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+    func updateUIView(_ view: EncoreNavSubtitleView, context: Context) {
+        view.subtitle = subtitle
+        DispatchQueue.main.async { view.apply() }
     }
 }
 

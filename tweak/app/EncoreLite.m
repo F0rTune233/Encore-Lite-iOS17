@@ -608,7 +608,8 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
         : kOnlyAsked ? EL(@"files.originals.hint17") : EL(@"files.originals.hint");
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"stored"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"stored"];
+    cell.accessoryView = nil; cell.accessoryType = UITableViewCellAccessoryNone; cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     UIListContentConfiguration *content = [UIListContentConfiguration valueCellConfiguration]; NSString *key = kClean;
     if (at.row >= (NSInteger)(at.section ? _temporary.count : _kept.count)) {
         content.text = EL(@"files.empty"); content.textProperties.color = UIColor.secondaryLabelColor;
@@ -705,14 +706,21 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
     UITextView *view = [UITextView new];
     view.editable = NO; view.alwaysBounceVertical = YES; view.textContainerInset = UIEdgeInsetsMake(12, 8, 12, 8);
     view.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
-    NSData *data = [NSData dataWithContentsOfFile:self.crash[@"path"]]; NSString *frames = @"";
-    NSString *cause = data ? causeOf(data, &frames) : self.crash[@"cause"];
-    NSString *all = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-    view.text = [NSString stringWithFormat:@"%@\n%@\n\n%@\n\n%@\n%@\n%@", self.crash[@"process"],
-        [NSDateFormatter localizedStringFromDate:self.crash[@"date"] dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterMediumStyle],
-        cause, frames, EL(@"crashes.full"), all ?: EL(@"crashes.gone")];
+    view.text = EL(@"crashes.reading");
     self.view = view;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction target:self action:@selector(share)];
+    NSDictionary *crash = self.crash;
+    __weak UITextView *weakView = view;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSData *data = [NSData dataWithContentsOfFile:crash[@"path"] options:NSDataReadingMappedIfSafe error:nil];
+        NSString *frames = @"";
+        NSString *cause = data ? causeOf(data, &frames) : crash[@"cause"];
+        NSString *all = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+        NSString *rendered = [NSString stringWithFormat:@"%@\n%@\n\n%@\n\n%@\n%@\n%@", crash[@"process"],
+            [NSDateFormatter localizedStringFromDate:crash[@"date"] dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterMediumStyle],
+            cause, frames, EL(@"crashes.full"), all ?: EL(@"crashes.gone")];
+        dispatch_async(dispatch_get_main_queue(), ^{ weakView.text = rendered; });
+    });
 }
 - (void)share {
     // A copy: what the report is handed to cannot open it where it is.
@@ -747,7 +755,8 @@ static NSString *sizeText(unsigned long long bytes) { return [NSByteCountFormatt
     return EL(@"crashes.hint");
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"crash"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"crash"];
+    cell.accessoryType = UITableViewCellAccessoryNone; cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
     if (!_crashes.count) {
         content.text = _crashes ? EL(@"crashes.none") : EL(@"crashes.reading"); content.textProperties.color = UIColor.secondaryLabelColor;
@@ -826,14 +835,25 @@ static UIImage *bundleIcon(NSString *identifier) {
     }
     return nil;
 }
+static NSCache<NSString *, UIImage *> *sharedIconCache(void) {
+    static NSCache<NSString *, UIImage *> *cache; static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; cache.countLimit = 128; });
+    return cache;
+}
 static UIImage *iconOf(NSString *identifier) {
+    if (!identifier.length) return [UIImage systemImageNamed:@"app.dashed"];
+    NSCache<NSString *, UIImage *> *cache = sharedIconCache();
+    UIImage *cached = [cache objectForKey:identifier];
+    if (cached) return cached;
     UIImage *icon = bundleIcon(identifier);
     if (!icon && [UIImage respondsToSelector:@selector(_applicationIconImageForBundleIdentifier:format:scale:)])
         for (NSNumber *scale in @[@(UIScreen.mainScreen.scale), @2, @1]) {
             icon = [UIImage _applicationIconImageForBundleIdentifier:identifier format:0 scale:scale.doubleValue];
             if (icon) break;
         }
-    return icon ?: [UIImage systemImageNamed:@"app.dashed"];
+    icon = icon ?: [UIImage systemImageNamed:@"app.dashed"];
+    if (icon) [cache setObject:icon forKey:identifier];
+    return icon;
 }
 
 // ---- installed apps with a version for a newer iOS ----------------------------
@@ -1022,7 +1042,8 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return MAX((NSInteger)_apps.count, 1); }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section { return EL(@"versions.footer"); }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"version"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"version"];
+    cell.accessoryType = UITableViewCellAccessoryNone; cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
     if (!_apps.count) {
         content.text = EL(@"versions.none"); content.textProperties.color = UIColor.secondaryLabelColor; cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -1080,7 +1101,8 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 - (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section { return _apps.count ? EL(@"newer.header") : nil; }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section { return NewerVersions.shared.error ?: EL(@"newer.footer"); }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"newer"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"newer"];
+    cell.accessoryType = UITableViewCellAccessoryNone; cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration]; NSArray *apps = _apps;
     if (!apps.count) {
         content.text = NewerVersions.shared.loading ? EL(@"newer.loading") : apps ? EL(@"newer.none") : EL(@"newer.failed");
@@ -1134,16 +1156,19 @@ static NSString *const kClear = @"logs";    // a request without an app
 @end
 @implementation EncoreController {
     NSArray<NSDictionary *> *_apps;             // nil until encore-patch has made a list
+    NSArray<NSDictionary *> *_olderApps;
+    NSArray<NSDictionary *> *_apps26;
+    NSUInteger _updatedCount;
     NSDictionary *_working;
     NSMutableDictionary<NSString *, NSDate *> *_asked;      // and when
-    NSCache<NSString *, UIImage *> *_icons;
     UISwitch *_updates;
+    UILabel *_versionLabel;
     NSMutableSet<NSString *> *_offered;         // exported files the share sheet was opened for
     NSTimer *_timer;
     BOOL _exporting;
 }
 - (instancetype)init {
-    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _asked = [NSMutableDictionary dictionary]; _icons = [NSCache new]; _offered = [NSMutableSet set]; }
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _asked = [NSMutableDictionary dictionary]; _offered = [NSMutableSet set]; _olderApps = @[]; _apps26 = @[]; }
     return self;
 }
 - (void)viewDidLoad {
@@ -1156,17 +1181,26 @@ static NSString *const kClear = @"logs";    // a request without an app
     _updates = [UISwitch new];
     [_updates addTarget:self action:@selector(switchedUpdates) forControlEvents:UIControlEventValueChanged];
 
-    UIImageView *mark = [[UIImageView alloc] initWithImage:[[UIImage imageNamed:@"mark"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
-    mark.tintColor = UIColor.labelColor; mark.contentMode = UIViewContentModeScaleAspectFit;
-    UILabel *version = [UILabel new];
-    version.text = [NSString stringWithFormat:kOnlyAsked ? EL(@"version17") : EL(@"version"), packageVersion()];
-    version.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]; version.textColor = UIColor.secondaryLabelColor;
-    version.textAlignment = NSTextAlignmentCenter;
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 124)];
-    mark.frame = CGRectMake(0, 12, 320, 72); version.frame = CGRectMake(0, 92, 320, 20);
-    mark.autoresizingMask = version.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [header addSubview:mark]; [header addSubview:version];
-    if (!_troubleshooting) self.tableView.tableHeaderView = header;
+    if (!_troubleshooting) {
+        self.refreshControl = [UIRefreshControl new];
+        [self.refreshControl addTarget:self action:@selector(pullToRefresh) forControlEvents:UIControlEventValueChanged];
+        UIImageView *mark = [[UIImageView alloc] initWithImage:[[UIImage imageNamed:@"mark"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
+        mark.tintColor = UIColor.labelColor; mark.contentMode = UIViewContentModeScaleAspectFit;
+        UILabel *version = [UILabel new];
+        version.text = [NSString stringWithFormat:kOnlyAsked ? EL(@"version17") : EL(@"version"), packageVersion()];
+        version.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        version.adjustsFontForContentSizeCategory = YES;
+        version.numberOfLines = 0;
+        version.textColor = UIColor.secondaryLabelColor;
+        version.textAlignment = NSTextAlignmentCenter;
+        _versionLabel = version;
+        UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 124)];
+        mark.frame = CGRectMake(0, 12, 320, 72); version.frame = CGRectMake(16, 92, 288, 20);
+        mark.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        version.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        [header addSubview:mark]; [header addSubview:version];
+        self.tableView.tableHeaderView = header;
+    }
 
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(resume) name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -1174,6 +1208,26 @@ static NSString *const kClear = @"logs";    // a request without an app
     [center addObserver:self.tableView selector:@selector(reloadData) name:kNewerChanged object:nil];
     [center addObserver:self.tableView selector:@selector(reloadData) name:kCredentialsChanged object:nil];
     [self resume];
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UIView *header = self.tableView.tableHeaderView;
+    if (!header || !_versionLabel) return;
+    CGFloat width = self.tableView.bounds.size.width;
+    if (width <= 0) return;
+    CGSize labelSize = [_versionLabel sizeThatFits:CGSizeMake(MAX(120, width - 32), CGFLOAT_MAX)];
+    CGFloat labelHeight = ceil(MAX(20, labelSize.height));
+    CGFloat targetHeight = 92 + labelHeight + 12;
+    if (fabs(header.frame.size.height - targetHeight) > 0.5 || fabs(_versionLabel.frame.size.height - labelHeight) > 0.5) {
+        _versionLabel.frame = CGRectMake(16, 92, MAX(120, width - 32), labelHeight);
+        CGRect f = header.frame; f.size.width = width; f.size.height = targetHeight; header.frame = f;
+        self.tableView.tableHeaderView = header;
+    }
+}
+- (void)pullToRefresh {
+    if (kOnlyAsked) { askForList(); [NewerVersions.shared load:YES]; }
+    [self refresh];
+    [self.refreshControl endRefreshing];
 }
 - (void)resume {
     [self pause];
@@ -1185,14 +1239,27 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (void)pause { [_timer invalidate]; _timer = nil; }
 
+- (void)rebuildAppBuckets {
+    NSMutableArray<NSDictionary *> *older = [NSMutableArray array];
+    NSMutableArray<NSDictionary *> *modern = [NSMutableArray array];
+    for (NSDictionary *app in _apps) {
+        const NSInteger major = [text(app[@"minimum"]) integerValue];
+        if (major >= 26) [modern addObject:app];
+        else [older addObject:app];
+    }
+    _olderApps = older;
+    _apps26 = modern;
+}
+
 - (void)refresh {
     NSArray *apps = appList(); NSDictionary *working = workingNow();
-    BOOL changed = !(apps == _apps || [apps isEqual:_apps]) || !(working == _working || [working isEqual:_working]);
+    NSUInteger updatedCount = (kOnlyAsked && !_troubleshooting) ? VersionsController.updated.count : 0;
+    BOOL changed = !(apps == _apps || [apps isEqual:_apps]) || !(working == _working || [working isEqual:_working]) || updatedCount != _updatedCount;
     NSString *error = settle(_asked);
     if (error) changed = YES;
     if (error.length) [self tell:EL(@"error.operation") because:error];
-    _apps = apps; _working = working;
-    if (changed) [self.tableView reloadData];
+    _apps = apps; _working = working; _updatedCount = updatedCount;
+    if (changed) { [self rebuildAppBuckets]; [self.tableView reloadData]; }
     [self offerExports];
 }
 - (void)tell:(NSString *)title because:(NSString *)message {
@@ -1239,12 +1306,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (NSInteger)kind:(NSInteger)section { return _troubleshooting ? kFirstOther + section : section; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return _troubleshooting ? SectionCount - kFirstOther : kFirstOther; }
 - (NSArray<NSDictionary *> *)appsForSection:(NSInteger)section {
-    NSMutableArray<NSDictionary *> *group = [NSMutableArray array];
-    for (NSDictionary *app in _apps) {
-        const NSInteger major = [text(app[@"minimum"]) integerValue];
-        if ((section == SectionApps26) == (major >= 26)) [group addObject:app];
-    }
-    return group;
+    return section == SectionApps26 ? _apps26 : _olderApps;
 }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)index {
     const NSInteger section = [self kind:index];
@@ -1282,7 +1344,8 @@ static NSString *const kClear = @"logs";    // a request without an app
     return nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"encore"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"encore"];
+    cell.accessoryView = nil; cell.accessoryType = UITableViewCellAccessoryNone;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     const NSInteger kind = [self kind:at.section];
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
@@ -1296,7 +1359,7 @@ static NSString *const kClear = @"logs";    // a request without an app
         cell.accessoryView = _updates;
     } else if (kind == SectionNewer && at.row == 1) {
         content = [UIListContentConfiguration valueCellConfiguration];
-        content.text = EL(@"versions"); content.secondaryText = [NSString stringWithFormat:@"%lu", (unsigned long)VersionsController.updated.count];
+        content.text = EL(@"versions"); content.secondaryText = [NSString stringWithFormat:@"%lu", (unsigned long)_updatedCount];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionNewer) {
@@ -1322,11 +1385,17 @@ static NSString *const kClear = @"logs";    // a request without an app
     } else if (kind == SectionLogs && at.row == 3) {
         content.text = _asked[kClear] ? EL(@"logs.clearing") : EL(@"logs.clear");
         content.textProperties.color = _asked[kClear] ? UIColor.secondaryLabelColor : UIColor.systemRedColor;
-        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+        if (_asked[kClear]) {
+            UIActivityIndicatorView *busy = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+            [busy startAnimating]; cell.accessoryView = busy;
+        } else cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionLogs) {
         content.text = _exporting ? EL(@"logs.collecting") : EL(@"logs.export");
         content.textProperties.color = _exporting ? UIColor.secondaryLabelColor : self.view.tintColor;
-        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+        if (_exporting) {
+            UIActivityIndicatorView *busy = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+            [busy startAnimating]; cell.accessoryView = busy;
+        } else cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionAppsOlder && !_apps.count) {
         content.text = _apps ? EL(@"apps.empty") : EL(@"apps.searching");
         content.textProperties.color = UIColor.secondaryLabelColor;
@@ -1335,9 +1404,7 @@ static NSString *const kClear = @"logs";    // a request without an app
         content.text = app[@"name"];
         content.secondaryText = [self describe:app color:&color];
         content.secondaryTextProperties.color = color; content.secondaryTextProperties.numberOfLines = 2;
-        UIImage *icon = [_icons objectForKey:identifier];
-        if (!icon) [_icons setObject:(icon = iconOf(identifier)) forKey:identifier];
-        content.image = icon;
+        content.image = iconOf(identifier);
         content.imageProperties.maximumSize = content.imageProperties.reservedLayoutSize = CGSizeMake(36, 36);
         content.imageProperties.tintColor = UIColor.tertiaryLabelColor;
         content.imageProperties.cornerRadius = 8;
@@ -1614,8 +1681,8 @@ static NSData *credentialFromText(NSString *input) {
 }
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section { return section == 0 ? EL(@"cred.footer") : nil; }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"cred"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"cred"];
+    cell.accessoryType = UITableViewCellAccessoryNone; cell.selectionStyle = UITableViewCellSelectionStyleNone;
     UIListContentConfiguration *content;
     if (at.section == 0 && !_credentials.count) {
         content = [UIListContentConfiguration subtitleCellConfiguration];
