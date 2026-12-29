@@ -1,9 +1,21 @@
 #import <UIKit/UIKit.h>
+#import "GlassPolicy17.h"
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 #include <stdatomic.h>
 #include <unistd.h>
+
+int32_t encoreUsesGlass17(void) {
+    static dispatch_once_t once;
+    static int32_t enabled;
+    dispatch_once(&once, ^{
+        @autoreleasepool {
+            enabled = encoreWantsGlass17(NSBundle.mainBundle.infoDictionary);
+        }
+    });
+    return enabled;
+}
 
 extern void encoreGlassAccessories17(UIVisualEffectView *host, BOOL enabled);
 extern void encoreMarkTabShelf17(UIView *shelf);
@@ -543,7 +555,7 @@ void encoreNudgeGlassRim17(void *viewPtr) {
 }
 
 void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing, BOOL prominent) {
-    if (!host) return;
+    if (!host || !encoreUsesGlass17()) return;
     EncoreGlassRim17 *rim = objc_getAssociatedObject(host, &encoreGlassRimKey);
     if (rim.observer && (!enabled || !interactive)) {
         [host removeGestureRecognizer:rim.observer];
@@ -623,6 +635,10 @@ static char encoreSheetRimKey;
     [super layoutSubviews];
     UIView *host = self.superview;
     if (!host) return;
+    UIWindow *window = host.window;
+    self.hidden = !window || !encorePanelHasEdge17([host convertRect:host.bounds toView:window],
+                                                   window.bounds, window.screen.scale);
+    if (self.hidden) return;
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
     CGFloat radius = self.sheetCornerRadius;
@@ -666,9 +682,17 @@ static char encoreSheetRimKey;
 // The presentation's animated view can span the window while the visible
 // surface lives further down the hierarchy. Find the actual clipped host.
 void encoreDecorateSheet17(id controllerObj) {
-    if (![controllerObj isKindOfClass:UIPresentationController.class]) return;
+    if (!encoreUsesGlass17() || ![controllerObj isKindOfClass:UIPresentationController.class]) return;
     UIPresentationController *pres = controllerObj;
     UIViewController *owner = pres.presentedViewController;
+    EncoreSheetRim17 *rim = objc_getAssociatedObject(pres, &encoreSheetRimKey);
+    UIWindow *window = owner.viewIfLoaded.window;
+    if (!window || !owner.presentingViewController || owner == window.rootViewController ||
+        pres.presentationStyle == UIModalPresentationFullScreen ||
+        pres.presentationStyle == UIModalPresentationOverFullScreen) {
+        [rim removeFromSuperview];
+        return;
+    }
     BOOL popover = [pres isKindOfClass:UIPopoverPresentationController.class];
     BOOL sheet = [pres isKindOfClass:UISheetPresentationController.class];
     UIModalPresentationStyle style = pres.presentationStyle;
@@ -679,7 +703,10 @@ void encoreDecorateSheet17(id controllerObj) {
     UIView *content = owner.viewIfLoaded;
     UIView *presented = pres.presentedView;
     UIView *host = content ?: presented;
-    if (!host || !container || ![host isDescendantOfView:container] || CGRectIsEmpty(host.bounds)) return;
+    if (!host || !container || ![host isDescendantOfView:container] || CGRectIsEmpty(host.bounds)) {
+        [rim removeFromSuperview];
+        return;
+    }
     CGFloat preferred = sheet ? [(UISheetPresentationController *)pres preferredCornerRadius] : 0;
     if (!isfinite(preferred) || preferred <= 0) preferred = 0;
     for (UIView *v = host; v && v != container; v = v.superview) {
@@ -688,14 +715,13 @@ void encoreDecorateSheet17(id controllerObj) {
             break;
         }
     }
-    CGRect rect = [host convertRect:host.bounds toView:container];
-    BOOL rounded = host.layer.cornerRadius > 0;
-    EncoreSheetRim17 *rim = objc_getAssociatedObject(pres, &encoreSheetRimKey);
-    if (!sheet && !popover && style == UIModalPresentationCustom && !rounded &&
-        CGRectContainsRect(rect, container.bounds)) {
-        rim.hidden = YES;
+    CGRect rect = [host convertRect:host.bounds toView:window];
+    if (host == window || host == window.rootViewController.viewIfLoaded ||
+        !encorePanelHasEdge17(rect, window.bounds, window.screen.scale)) {
+        [rim removeFromSuperview];
         return;
     }
+    BOOL rounded = host.layer.cornerRadius > 0;
     if (!rim) {
         rim = [[EncoreSheetRim17 alloc] initWithFrame:host.bounds];
         objc_setAssociatedObject(pres, &encoreSheetRimKey, rim, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -749,50 +775,154 @@ static BOOL encoreBarHasGlass17(UIView *root) {
     return NO;
 }
 
-static void encoreBarGroups17(UIView *bar, NSArray<UIBarButtonItem *> *items,
-                              NSMutableArray<NSValue *> *frames) {
+// UIKit may replace an item's backing view at the end of a navigation
+// transition. Fall back to the live visual label, never a hard-coded title.
+static UIView *encoreBarLabel17(UIView *root, NSString *title) {
+    if (root.hidden || root.alpha <= 0 || [root isKindOfClass:UITextField.class] ||
+        [root isKindOfClass:UISearchBar.class] || [root isKindOfClass:UIVisualEffectView.class]) return nil;
+    if ([root isKindOfClass:UILabel.class]) {
+        UILabel *label = (UILabel *)root;
+        if (label.text.length && (!title.length || [label.text isEqualToString:title])) return label;
+    }
+    for (UIView *child in root.subviews) {
+        UIView *match = encoreBarLabel17(child, title);
+        if (match) return match;
+    }
+    return nil;
+}
+
+static UIView *encoreBarHost17(UIView *bar, UIBarButtonItem *item, NSInteger side) {
+    UIView *v = encoreBarView17(item);
+    if (v && [v isDescendantOfView:bar] && !CGRectIsEmpty(v.bounds) && !v.hidden && v.alpha > 0) return v;
+    NSString *title = item.title.length ? item.title : item.primaryAction.title;
+    if (title.length) {
+        UIView *label = encoreBarLabel17(bar, title);
+        if (label) return label;
+    }
+    if (!side) return nil;
+    BOOL leadingLeft = bar.effectiveUserInterfaceLayoutDirection != UIUserInterfaceLayoutDirectionRightToLeft;
+    BOOL left = side < 0 ? leadingLeft : !leadingLeft;
+    // A missing single edge item can be recovered from an unambiguous
+    // control on that side. Do not treat a title, search field or back label
+    // as an account button based on its text alone.
+    UIView *candidate = nil;
+    NSMutableArray<UIView *> *stack = [bar.subviews mutableCopy];
+    while (stack.count) {
+        UIView *node = stack.lastObject;
+        [stack removeLastObject];
+        if (node.hidden || node.alpha <= 0 || [node isKindOfClass:UIVisualEffectView.class] ||
+            [node isKindOfClass:UISearchBar.class] || [node isKindOfClass:UITextField.class]) continue;
+        if ([node isKindOfClass:UIControl.class] && !CGRectIsEmpty(node.bounds)) {
+            CGRect r = [node convertRect:node.bounds toView:bar];
+            if (left ? CGRectGetMaxX(r) <= CGRectGetMidX(bar.bounds) :
+                       CGRectGetMinX(r) >= CGRectGetMidX(bar.bounds)) {
+                if (candidate) return nil;
+                candidate = node;
+            }
+        } else {
+            [stack addObjectsFromArray:node.subviews];
+        }
+    }
+    return candidate;
+}
+
+@interface EncoreBarPlate17 : UIVisualEffectView
+@property(nonatomic, strong) CAGradientLayer *front;
+@property(nonatomic, strong) CALayer *stroke;
+@end
+
+@implementation EncoreBarPlate17
+- (instancetype)initWithEffect:(UIVisualEffect *)effect {
+    if ((self = [super initWithEffect:effect])) {
+        self.userInteractionEnabled = NO;
+        self.accessibilityElementsHidden = YES;
+        self.clipsToBounds = YES;
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        _front = [CAGradientLayer layer];
+        _front.startPoint = CGPointZero;
+        _front.endPoint = CGPointMake(1,1);
+        _front.zPosition = 1;
+        _stroke = [CALayer layer];
+        _stroke.cornerCurve = kCACornerCurveContinuous;
+        _stroke.borderColor = UIColor.whiteColor.CGColor;
+        _front.mask = _stroke;
+    }
+    return self;
+}
+- (void)willMoveToSuperview:(UIView *)parent {
+    if (!parent) [self.front removeFromSuperlayer];
+    [super willMoveToSuperview:parent];
+}
+- (void)refreshInBar:(UIView *)bar {
+    BOOL dark = bar.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    BOOL high = bar.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
+    CGFloat radius = MIN(self.bounds.size.height,self.bounds.size.width)*0.5;
+    UIColor *light = [UIColor.whiteColor colorWithAlphaComponent:dark ? 0.72 : 0.90];
+    UIColor *shade = [(dark ? UIColor.whiteColor : UIColor.blackColor) colorWithAlphaComponent:high ? 0.62 : 0.25];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.layer.cornerRadius = radius;
+    if (self.front.superlayer != bar.layer) [bar.layer addSublayer:self.front];
+    self.front.frame = self.frame;
+    self.stroke.frame = self.front.bounds;
+    self.stroke.cornerRadius = radius;
+    self.stroke.borderWidth = high ? 1.5 : 1;
+    self.front.colors = @[(id)light.CGColor, (id)shade.CGColor, (id)shade.CGColor, (id)light.CGColor];
+    self.front.locations = @[@0, @0.34, @0.68, @1];
+    [CATransaction commit];
+}
+@end
+
+static void encoreBarGroups17(UIView *bar, NSArray<UIBarButtonItem *> *items, NSInteger side,
+                              NSMutableArray<NSValue *> *frames, NSMutableArray<UIView *> *anchors) {
     BOOL merge = NO;
     for (UIBarButtonItem *item in items) {
-        UIView *v = encoreBarView17(item);
+        UIView *v = encoreBarHost17(bar, item, items.count == 1 ? side : 0);
         NSNumber *hide = objc_getAssociatedObject(item, sel_registerName("hidesSharedBackground"));
         NSNumber *share = objc_getAssociatedObject(item, sel_registerName("sharesBackground"));
-        if (!v || hide.boolValue || ![v isDescendantOfView:bar] || v.hidden || v.alpha <= 0 ||
-            CGRectIsEmpty(v.bounds) || encoreBarHasGlass17(v)) {
-            merge = NO;
-            continue;
-        }
-        CGRect r = [v convertRect:v.bounds toView:bar];
-        if (!CGRectIntersectsRect(r, bar.bounds)) { merge = NO; continue; }
-        CGFloat h = MIN(bar.bounds.size.height, MAX(r.size.height, v.intrinsicContentSize.height));
-        CGFloat w = MAX(h, r.size.width);
-        r = CGRectMake(CGRectGetMidX(r)-w/2, CGRectGetMidY(r)-h/2, w, h);
+        if (!v || hide.boolValue || encoreBarHasGlass17(v)) { merge = NO; continue; }
+        UIView *branch = v;
+        while (branch.superview && branch.superview != bar && !branch.hidden && branch.alpha > 0)
+            branch = branch.superview;
+        if (branch.superview != bar || branch.hidden || branch.alpha <= 0) { merge = NO; continue; }
+        UIView *label = encoreBarLabel17(v, nil);
+        CGSize text = label ? label.intrinsicContentSize : CGSizeZero;
+        CGRect r = encoreBarPlateRect17([v convertRect:v.bounds toView:bar], text, bar.bounds);
+        if (CGRectIsNull(r)) { merge = NO; continue; }
         BOOL shared = !share || share.boolValue;
-        if (merge && shared) {
+        if (merge && shared && branch == anchors.lastObject) {
             CGRect prev = frames.lastObject.CGRectValue;
             CGFloat gap = MAX(CGRectGetMinX(prev),CGRectGetMinX(r))-MIN(CGRectGetMaxX(prev),CGRectGetMaxX(r));
-            if (gap <= MIN(prev.size.height,h)*0.5 &&
+            if (gap <= MIN(prev.size.height,r.size.height)*0.5 &&
                 CGRectGetMaxY(prev) > CGRectGetMinY(r) && CGRectGetMaxY(r) > CGRectGetMinY(prev)) {
                 r = CGRectUnion(prev,r);
                 [frames removeLastObject];
+                [anchors removeLastObject];
             }
         }
         [frames addObject:[NSValue valueWithCGRect:r]];
+        [anchors addObject:branch];
         merge = shared;
     }
 }
 
 static void encoreLayoutBar17(UIView *bar) {
-    if (!bar.window || objc_getAssociatedObject(bar, &barBusyKey)) return;
+    if (!encoreUsesGlass17() || !bar.window || objc_getAssociatedObject(bar, &barBusyKey)) return;
     objc_setAssociatedObject(bar, &barBusyKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     NSMutableArray<NSValue *> *frames = [NSMutableArray array];
+    NSMutableArray<UIView *> *anchors = [NSMutableArray array];
     if ([bar isKindOfClass:UINavigationBar.class]) {
         UINavigationItem *item = ((UINavigationBar *)bar).topItem;
-        encoreBarGroups17(bar, item.leftBarButtonItems, frames);
-        encoreBarGroups17(bar, item.rightBarButtonItems, frames);
+        NSArray *leading = item.leftBarButtonItems;
+        NSArray *trailing = item.rightBarButtonItems;
+        if (!leading.count && item.leftBarButtonItem) leading = @[item.leftBarButtonItem];
+        if (!trailing.count && item.rightBarButtonItem) trailing = @[item.rightBarButtonItem];
+        encoreBarGroups17(bar, leading, -1, frames, anchors);
+        encoreBarGroups17(bar, trailing, 1, frames, anchors);
     } else {
-        encoreBarGroups17(bar, ((UIToolbar *)bar).items, frames);
+        encoreBarGroups17(bar, ((UIToolbar *)bar).items, 0, frames, anchors);
     }
-    NSMutableArray<UIVisualEffectView *> *plates = objc_getAssociatedObject(bar, &barPlatesKey);
+    NSMutableArray<EncoreBarPlate17 *> *plates = objc_getAssociatedObject(bar, &barPlatesKey);
     if (!plates && frames.count) {
         plates = [NSMutableArray array];
         objc_setAssociatedObject(bar, &barPlatesKey, plates, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -803,25 +933,25 @@ static void encoreLayoutBar17(UIView *bar) {
     }
     for (NSUInteger i = 0; i < frames.count; ++i) {
         if (i == plates.count) {
-            UIVisualEffectView *plate = [[UIVisualEffectView alloc] initWithEffect:encoreGlassBlur(NO)];
-            plate.userInteractionEnabled = NO;
-            plate.accessibilityElementsHidden = YES;
+            EncoreBarPlate17 *plate = [[EncoreBarPlate17 alloc] initWithEffect:encoreGlassBlur(NO)];
             [plates addObject:plate];
             encoreUpdateGlassRim(plate, YES, nil, NO, NO, NO, 0, NO);
         }
-        UIVisualEffectView *plate = plates[i];
+        EncoreBarPlate17 *plate = plates[i];
         CGRect frame = frames[i].CGRectValue;
         if (!CGRectEqualToRect(plate.frame, frame)) plate.frame = frame;
-        if (plate.superview != bar) {
-            // Keep the material above the bar's own backdrop, below the controls.
-            [bar insertSubview:plate atIndex:MIN((NSUInteger)1,bar.subviews.count)];
+        UIView *branch = anchors[i];
+        if (plate.superview != bar || [bar.subviews indexOfObjectIdenticalTo:plate] >
+                                     [bar.subviews indexOfObjectIdenticalTo:branch]) {
+            [bar insertSubview:plate belowSubview:branch];
         }
+        [plate refreshInBar:bar];
     }
     objc_setAssociatedObject(bar, &barBusyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
-
 __attribute__((constructor))
 static void encoreInstallPanelLayouts17(void) {
+    if (!encoreUsesGlass17()) return;
     for (Class cls in @[UINavigationBar.class, UIToolbar.class]) {
         SEL layout = @selector(layoutSubviews);
         Method m = class_getInstanceMethod(cls, layout);
@@ -845,6 +975,10 @@ static void encoreInstallPanelLayouts17(void) {
     class_replaceMethod(cls, appear, imp_implementationWithBlock(^(UIViewController *vc, BOOL animated) {
         original(vc, appear, animated);
         encoreRefreshPresented17(vc);
+        // Navigation items can be assigned while presentation is animating.
+        UINavigationController *nav = [vc isKindOfClass:UINavigationController.class]
+            ? (UINavigationController *)vc : vc.navigationController;
+        if (nav.isViewLoaded && nav.navigationBar.window) [nav.navigationBar setNeedsLayout];
     }), method_getTypeEncoding(a));
 }
 static char edgeContainers[4], managedFooter;

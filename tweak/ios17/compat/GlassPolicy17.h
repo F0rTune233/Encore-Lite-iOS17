@@ -1,0 +1,42 @@
+#pragma once
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import "../../../shims/common/RequiredVersion.h"
+
+// Only the app's original deployment floor opts into automatic chrome.
+// An app compiled with a recent SDK may still target 17.x or 18.x.
+static inline BOOL encoreWantsGlass17(NSDictionary *info) {
+    id legacy = info[@"UIDesignRequiresCompatibility"];
+    if ([legacy respondsToSelector:@selector(boolValue)] && [legacy boolValue]) return NO;
+    NSString *minimum = encoreRequiredVersion(info);
+    if (!minimum.length) return NO;
+    NSArray<NSString *> *parts = [minimum componentsSeparatedByString:@"."];
+    NSCharacterSet *invalid = NSCharacterSet.decimalDigitCharacterSet.invertedSet;
+    for (NSString *part in parts) {
+        if (!part.length || [part rangeOfCharacterFromSet:invalid].location != NSNotFound) return NO;
+    }
+    return parts.firstObject.integerValue >= 26;
+}
+
+// Compare in window coordinates. A compact detent, a floating form and a
+// popover may each fill their own container without filling the window.
+static inline BOOL encorePanelHasEdge17(CGRect frame, CGRect window, CGFloat scale) {
+    if (CGRectIsEmpty(window) || CGRectIsEmpty(frame) || CGRectIsInfinite(frame) ||
+        !CGRectIntersectsRect(frame, window)) return NO;
+    CGFloat pixel = 1.0 / MAX(1, scale);
+    return !CGRectContainsRect(CGRectInset(frame, -pixel, -pixel), window);
+}
+
+// Allow for the label's horizontal breathing room even when UIKit reports
+// only its intrinsic size. Keep the original control and its hit rect intact.
+static inline CGRect encoreBarPlateRect17(CGRect control, CGSize label, CGRect bounds) {
+    if (CGRectIsEmpty(control) || !CGRectIntersectsRect(control, bounds)) return CGRectNull;
+    CGFloat h = MIN(bounds.size.height, MAX(control.size.height, label.height * 1.8));
+    CGFloat w = MAX(MAX(control.size.width, h), label.width > 0 ? label.width + h * 0.64 : h);
+    w = MIN(w, bounds.size.width);
+    CGFloat x = MIN(MAX(CGRectGetMidX(control) - w / 2, CGRectGetMinX(bounds)), CGRectGetMaxX(bounds) - w);
+    CGFloat y = MIN(MAX(CGRectGetMidY(control) - h / 2, CGRectGetMinY(bounds)), CGRectGetMaxY(bounds) - h);
+    return CGRectMake(x,y,w,h);
+}
+
+extern int32_t encoreUsesGlass17(void);

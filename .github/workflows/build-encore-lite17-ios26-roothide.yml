@@ -89,6 +89,9 @@ jobs:
           nm -gjU "$RUNNER_TEMP/picker.o" > "$RUNNER_TEMP/picker-symbols"
           grep -F 'pickerDidPerformPrimaryActionyySo0cdE0CF' "$RUNNER_TEMP/picker-symbols"
           grep -F 'pickerDidPerformSecondaryActionyySo0cdE0CF' "$RUNNER_TEMP/picker-symbols"
+          xcrun clang -fobjc-arc -Wall -Werror -framework Foundation -framework CoreGraphics \
+            tests/mobile/GlassPolicy17.m -o "$RUNNER_TEMP/check-glass-policy"
+          "$RUNNER_TEMP/check-glass-policy"
           xcrun clang -fobjc-arc -fblocks -Wall -Werror -c tests/mobile/PropertyUpdates17.m -o "$RUNNER_TEMP/properties.o"
           xcrun swiftc -parse-as-library "$src/PropertyUpdates17.swift" tests/mobile/CheckProperties17.swift \
             "$RUNNER_TEMP/properties.o" -o "$RUNNER_TEMP/check-properties"

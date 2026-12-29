@@ -41,6 +41,9 @@ enum EncoreGlassBacking {
 
 #if canImport(UIKit)
 import UIKit
+@_silgen_name("encoreUsesGlass17")
+private func encoreUsesGlass17() -> Int32
+
 private final class EncorePageFill17: UIView {
     var base: UIColor = .systemBackground
     func refresh() {
@@ -126,7 +129,25 @@ struct EncoreGlassSurface<S: Shape>: View {
         self.prominent = prominent
     }
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        #if canImport(UIKit)
+        if encoreUsesGlass17() == 0 {
+            // Preserve an explicit background on old clients without adopting
+            // new chrome. Page privacy backing remains a separate layer.
+            if opaque {
+                shape.fill(Color(white: scheme == .dark ? 0.16 : 0.96)).allowsHitTesting(false)
+            } else {
+                shape.fill(.regularMaterial).allowsHitTesting(false)
+            }
+        } else {
+            specular
+        }
+        #else
+        specular
+        #endif
+    }
+
+    private var specular: some View {
         let dark = scheme == .dark
         let high = contrast == .increased
         let base = Color(white: dark ? 0.16 : 0.96)

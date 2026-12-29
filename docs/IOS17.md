@@ -32,6 +32,18 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
+### Automatic glass scope in ios26.56
+
+Only an original minimum deployment target of iOS 26 or later enables automatic bar and panel
+decoration. The saved EncoreMinimumOSVersion takes precedence over MinimumOSVersion.
+Neither the SDK version nor a reported system version opts in an older app. Missing or invalid
+versions and UIDesignRequiresCompatibility retain the older appearance. Full-window presentations
+and root controllers are excluded from the panel frame, including after detent changes.
+
+Navigation bars resolve single items as well as groups. When a backing view is unavailable,
+the fallback looks for the item's own title or an unambiguous edge control. A foreground stroke
+and a material behind the item keep the label and its original action intact.
+
 ### App Store purchase routing in ios26.55
 
 The App Store page and the purchase do not always ask Apple in the same process. App Store.app's AMS requests were

@@ -195,6 +195,7 @@ __attribute__((visibility("default")))
 extern id encoreGlassBlur(BOOL clear);
 extern void encoreUpdateGlassRim(id host, BOOL enabled, id color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing, BOOL prominent);
 extern void encoreRefreshTabMinimize17(id controller);
+extern int32_t encoreUsesGlass17(void);
 extern void encoreDecorateSheet17(id presentationController);
 extern id encoreSearchPlacement17(id item);
 extern void encoreSetBarImage17(id item, id image, id transition);
@@ -339,7 +340,7 @@ static void installLiquidGlassUIKit26(void) {
         }), "v@:@@@");
     }
 
-    Class sheetCls = objc_getClass("UISheetPresentationController");
+    Class sheetCls = encoreUsesGlass17() ? objc_getClass("UISheetPresentationController") : Nil;
     if (sheetCls) {
         Method mSheet = class_getInstanceMethod(sheetCls, sel_registerName("containerViewDidLayoutSubviews"));
         if (mSheet) {
@@ -347,7 +348,7 @@ static void installLiquidGlassUIKit26(void) {
             class_replaceMethod(sheetCls, method_getName(mSheet), (IMP)encoreSheetLayout17, method_getTypeEncoding(mSheet));
         }
     }
-    Class popCls = objc_getClass("UIPopoverPresentationController");
+    Class popCls = encoreUsesGlass17() ? objc_getClass("UIPopoverPresentationController") : Nil;
     if (popCls) {
         Method mPop = class_getInstanceMethod(popCls, sel_registerName("containerViewDidLayoutSubviews"));
         if (mPop) {
