@@ -3,6 +3,13 @@ import CoreGraphics
 // All rectangles are in the same coordinate space, in points. These are
 // decorations of a single control. Never reposition the button or its hit box.
 enum EncoreGlassGeometry {
+    // Image-backed backgrounds, transition snapshots and progress tracks
+    // covering the entire item aren't independent foreground marks.
+    static func foreground(_ rect: CGRect, in bounds: CGRect) -> Bool {
+        !bounds.isEmpty && !rect.isInfinite && !rect.isEmpty &&
+        rect.intersects(bounds) && !rect.contains(bounds)
+    }
+
     static func pair(in bounds: CGRect, cloud: CGRect, glyph: CGRect, rtl: Bool) -> (CGRect, CGRect)? {
         guard !bounds.isEmpty, !bounds.isInfinite, !cloud.isEmpty, !glyph.isEmpty else { return nil }
         let overlap = cloud.intersection(glyph)

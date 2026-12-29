@@ -13,6 +13,21 @@ private var footerKey: UInt8 = 0
         image = nil
     }
 
+    static func canMove(_ image: UIImageView, to target: CGRect, in host: UIView) -> Bool {
+        guard let parent = image.superview, image.transform.isIdentity, !image.bounds.isEmpty,
+              !image.isAnimating, !image.isHighlighted, !image.isHidden, image.alpha > 0 else { return false }
+        var node: UIView? = image
+        while let view = node, view !== host {
+            if view.isHidden || view.alpha == 0 || !view.transform.isIdentity ||
+                view.layer.mask != nil || view.layer.animationKeys()?.isEmpty == false { return false }
+            if view !== image && view.clipsToBounds && !view.bounds.contains(view.convert(target, from: host)) {
+                return false
+            }
+            node = view.superview
+        }
+        return node === host && !parent.convert(target, from: host).isEmpty
+    }
+
     func fit(_ image: UIImageView, to target: CGRect, in host: UIView) {
         guard let parent = image.superview, image.transform.isIdentity,
               !image.bounds.isEmpty, image.layer.animation(forKey: "transform") == nil else { return }
@@ -52,7 +67,10 @@ private var footerKey: UInt8 = 0
         while let view = stack.popLast() {
             if view !== button && (view.isHidden || view.alpha == 0 || view is UIControl || view is UIScrollView ||
                 view is UIVisualEffectView || view === primary) { continue }
-            if let image = view as? UIImageView, image.image != nil, image.image !== control?.currentBackgroundImage, image.transform.isIdentity {
+            if let image = view as? UIImageView, let glyph = image.image, image.transform.isIdentity,
+               !glyph.isEqual(control?.currentBackgroundImage),
+               !glyph.isEqual(primary?.image),
+               EncoreGlassGeometry.foreground(image.convert(image.bounds, to: button), in: button.bounds) {
                 images.append(image)
             }
             for case let shape as CAShapeLayer in view.layer.sublayers ?? [] {
@@ -64,13 +82,18 @@ private var footerKey: UInt8 = 0
         }
         // A custom glyph and a button image can be independently centered
         // by UIKit. Split their shared slot only when both are really drawn.
-        guard let glyph = images.max(by: { $0.alpha < $1.alpha }) else { return }
+        // Avoid guessing which layer is foreground in composite artwork.
+        guard images.count == 1, let glyph = images.first else { return }
         let glyphRect = glyph.convert(glyph.bounds, to: button)
-        if let image = primary, image.image != nil, !image.isHidden, image.alpha > 0,
+        if let image = primary, let symbol = image.image, !image.isHidden, image.alpha > 0,
            image.isDescendant(of: button), image.transform.isIdentity,
+           !symbol.isEqual(glyph.image),
+           EncoreGlassGeometry.foreground(image.convert(image.bounds, to: button), in: button.bounds),
            let pair = EncoreGlassGeometry.pair(in: button.bounds,
                cloud: image.convert(image.bounds, to: button), glyph: glyphRect,
                rtl: button.effectiveUserInterfaceLayoutDirection == .rightToLeft) {
+            guard GlyphFit.canMove(image, to: pair.0, in: button),
+                  GlyphFit.canMove(glyph, to: pair.1, in: button) else { return }
             cloudFit.fit(image, to: pair.0, in: button)
             textFit.fit(glyph, to: pair.1, in: button)
             return
@@ -80,7 +103,9 @@ private var footerKey: UInt8 = 0
         for shape in outlines where shape.superlayer === glyph.superview?.layer {
             guard let path = shape.path else { continue }
             let frame = button.layer.convert(path.boundingBoxOfPath, from: shape)
-            if let target = EncoreGlassGeometry.inner(glyphRect, in: frame) {
+            if EncoreGlassGeometry.foreground(frame, in: button.bounds),
+               let target = EncoreGlassGeometry.inner(glyphRect, in: frame),
+               GlyphFit.canMove(glyph, to: target, in: button) {
                 textFit.fit(glyph, to: target, in: button)
                 return
             }

@@ -39,4 +39,14 @@ static inline CGRect encoreBarPlateRect17(CGRect control, CGSize label, CGRect b
     return CGRectMake(x,y,w,h);
 }
 
+static inline CGRect encoreBarContents17(CGRect control, CGRect ink, CGRect bounds) {
+    if (CGRectIsEmpty(ink) || CGRectIsNull(ink) || !CGRectIntersectsRect(ink,control))
+        return encoreBarPlateRect17(control, CGSizeZero, bounds);
+    CGRect padded = encoreBarPlateRect17(ink, ink.size, bounds);
+    // An off-centre image and title need room on both sides, even when
+    // a custom bar item reports the combined frame of its children.
+    if (CGRectIsNull(padded)) return CGRectNull;
+    return CGRectIntersection(CGRectUnion(padded,control),bounds);
+}
+
 extern int32_t encoreUsesGlass17(void);

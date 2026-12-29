@@ -8,6 +8,10 @@ import AppKit
         let glyph = CGRect(x: 9, y: 14, width: 26, height: 16)
         let cloud = CGRect(x: 9, y: 13, width: 26, height: 18)
         let slot = CGRect(x: 0, y: 0, width: 44, height: 44)
+        precondition(!EncoreGlassGeometry.foreground(slot, in: slot))
+        precondition(!EncoreGlassGeometry.foreground(slot.insetBy(dx: -2, dy: -2), in: slot))
+        precondition(!EncoreGlassGeometry.foreground(glyph.offsetBy(dx: 100, dy: 0), in: slot))
+        precondition(EncoreGlassGeometry.foreground(glyph, in: slot))
         let inner = EncoreGlassGeometry.inner(glyph, in: cloud)!
         precondition(cloud.insetBy(dx: 2, dy: 2).contains(inner))
         precondition(EncoreGlassGeometry.inner(inner, in: cloud) == nil)

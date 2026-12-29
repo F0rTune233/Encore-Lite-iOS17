@@ -28,6 +28,16 @@ int main(void) {
         assert(CGRectContainsRect(capsule,label) && CGRectContainsRect(bar,capsule));
         assert(capsule.size.width > label.size.width && capsule.size.height > label.size.height);
         assert(CGRectIsNull(encoreBarPlateRect17(CGRectZero,CGSizeZero,bar)));
+        CGRect symbol = CGRectMake(12,10,24,24);
+        CGRect text = CGRectMake(40,12,34,20);
+        CGRect row = CGRectUnion(symbol,text);
+        CGRect joined = encoreBarContents17(row,row,bar);
+        assert(CGRectContainsRect(joined,symbol) && CGRectContainsRect(joined,text));
+        assert(CGRectGetMinX(joined) < CGRectGetMinX(row) && CGRectGetMaxX(joined) > CGRectGetMaxX(row));
+        CGRect logo = CGRectMake(26,14,58,16);
+        CGRect pill = encoreBarContents17(logo,logo,bar);
+        assert(CGRectContainsRect(pill,logo) && pill.size.width > logo.size.width);
+        assert(CGRectContainsRect(bar,encoreBarContents17(symbol,symbol,bar)));
         puts("Verified minimum version, full-window exclusion and compact bar label padding");
     }
 }

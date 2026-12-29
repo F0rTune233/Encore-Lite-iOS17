@@ -791,6 +791,42 @@ static UIView *encoreBarLabel17(UIView *root, NSString *title) {
     return nil;
 }
 
+// Measure image and title independently. Text-only lookup misses multicolor
+// symbol images and image-backed text such as subscription status badges.
+static CGRect encoreBarInk17(UIView *view, UIView *bar) {
+    if (view.hidden || view.alpha <= 0 || [view isKindOfClass:UIVisualEffectView.class]) return CGRectNull;
+    CGRect box = CGRectNull;
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *label = (UILabel *)view;
+        if (label.text.length) {
+            box = [label textRectForBounds:label.bounds limitedToNumberOfLines:label.numberOfLines];
+        }
+    } else if ([view isKindOfClass:UIImageView.class]) {
+        UIImageView *icon = (UIImageView *)view;
+        UIImage *image = icon.highlighted ? (icon.highlightedImage ?: icon.image) : icon.image;
+        if (image) {
+            box = icon.bounds;
+            CGSize size = image.size;
+            if (size.width > 0 && size.height > 0 &&
+                (icon.contentMode == UIViewContentModeScaleAspectFit || icon.contentMode == UIViewContentModeCenter)) {
+                CGFloat scale = MIN(box.size.width/size.width,box.size.height/size.height);
+                if (icon.contentMode == UIViewContentModeCenter) scale = MIN(1,scale);
+                size.width *= scale;
+                size.height *= scale;
+                box = CGRectMake(CGRectGetMidX(box) - size.width/2, CGRectGetMidY(box) - size.height/2,
+                                 size.width, size.height);
+            }
+        }
+    }
+    if (!CGRectIsNull(box) && !CGRectIsEmpty(box)) return [view convertRect:box toView:bar];
+    CGRect result = CGRectNull;
+    for (UIView *child in view.subviews) {
+        CGRect part = encoreBarInk17(child,bar);
+        if (!CGRectIsNull(part)) result = CGRectUnion(result,part);
+    }
+    return result;
+}
+
 static UIView *encoreBarHost17(UIView *bar, UIBarButtonItem *item, NSInteger side) {
     UIView *v = encoreBarView17(item);
     if (v && [v isDescendantOfView:bar] && !CGRectIsEmpty(v.bounds) && !v.hidden && v.alpha > 0) return v;
@@ -885,9 +921,8 @@ static void encoreBarGroups17(UIView *bar, NSArray<UIBarButtonItem *> *items, NS
         while (branch.superview && branch.superview != bar && !branch.hidden && branch.alpha > 0)
             branch = branch.superview;
         if (branch.superview != bar || branch.hidden || branch.alpha <= 0) { merge = NO; continue; }
-        UIView *label = encoreBarLabel17(v, nil);
-        CGSize text = label ? label.intrinsicContentSize : CGSizeZero;
-        CGRect r = encoreBarPlateRect17([v convertRect:v.bounds toView:bar], text, bar.bounds);
+        CGRect control = [v convertRect:v.bounds toView:bar];
+        CGRect r = encoreBarContents17(control, encoreBarInk17(v,bar), bar.bounds);
         if (CGRectIsNull(r)) { merge = NO; continue; }
         BOOL shared = !share || share.boolValue;
         if (merge && shared && branch == anchors.lastObject) {
