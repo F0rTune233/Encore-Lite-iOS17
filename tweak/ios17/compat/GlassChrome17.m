@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #include <stdatomic.h>
+#include <unistd.h>
 
 // GlassSurface17.swift owns the shared control / panel / cover policy.
 extern int32_t encoreGlassBacking17(double width, double height);
@@ -66,6 +67,7 @@ static char encoreGlassRimKey;
 @interface EncoreGlassRim17 : UIView
 @property (nonatomic, strong) UIColor *wash;
 @property (nonatomic) BOOL clearGlass;
+@property (nonatomic) BOOL prominentGlass;
 @property (nonatomic) BOOL isContainer;
 @property (nonatomic) CGFloat containerSpacing;
 @property (nonatomic) BOOL suppressedContainerBlur;
@@ -153,11 +155,51 @@ static BOOL encoreHasGlassChild(UIView *view, int depth) {
     [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 - (void)transparencyChanged:(NSNotification *)note { [self setNeedsLayout]; }
+static void encoreMaybeDumpGlassTree17(UIView *anchor) {
+    if (access("/private/var/tmp/encore-dump-glass", F_OK) != 0) return;
+    static CFTimeInterval lastDump = 0;
+    CFTimeInterval now = CFAbsoluteTimeGetCurrent();
+    if (now - lastDump < 2.0) return;
+    lastDump = now;
+    UIWindow *win = anchor.window;
+    if (!win) return;
+    NSMutableString *out = [NSMutableString stringWithFormat:@"=== Encore Glass Tree (%.1f) win=%.0fx%.0f ===\n",
+        now, win.bounds.size.width, win.bounds.size.height];
+    __block void (^walk)(UIView *, int) = nil;
+    __weak __block void (^weakWalk)(UIView *, int) = nil;
+    walk = ^(UIView *v, int depth) {
+        if (!v || depth > 14 || out.length > 48000) return;
+        NSString *cls = NSStringFromClass(v.class);
+        BOOL interesting = [v isKindOfClass:UIVisualEffectView.class] ||
+            [v isKindOfClass:UIButton.class] ||
+            [v isKindOfClass:UIStackView.class] ||
+            [cls containsString:@"Toolbar"] || [cls containsString:@"NavigationBar"] ||
+            [cls containsString:@"Glass"] || [cls containsString:@"Hosting"] ||
+            objc_getAssociatedObject(v, &encoreGlassRimKey) != nil;
+        if (interesting || depth <= 4) {
+            CGRect f = [v convertRect:v.bounds toView:win];
+            [out appendFormat:@"%*s%@ f=(%.1f,%.1f,%.1f,%.1f) r=%.1f clip=%d hid=%d alpha=%.2f subs=%lu\n",
+                depth * 2, "", cls, f.origin.x, f.origin.y, f.size.width, f.size.height,
+                v.layer.cornerRadius, v.clipsToBounds, v.isHidden, v.alpha, (unsigned long)v.subviews.count];
+        }
+        void (^strongWalk)(UIView *, int) = weakWalk;
+        for (UIView *sub in v.subviews) {
+            if (strongWalk) strongWalk(sub, depth + 1);
+        }
+    };
+    weakWalk = walk;
+    walk(win, 0);
+    [out writeToFile:@"/private/var/tmp/encore-glass-tree.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
     UIVisualEffectView *host = self.host;
+    int32_t backing = encoreGlassBacking17(self.bounds.size.width, self.bounds.size.height);
     if (self.isContainer && host) {
-        BOOL hasGlassChildren = encoreHasGlassChild(host.contentView, 0);
+        // Only suppress the outer blur on compact toolbar strips wrapping child
+        // glass controls; panels/drawers must keep their glass backing and rim.
+        BOOL hasGlassChildren = (backing == EncoreGlassControl) && encoreHasGlassChild(host.contentView, 0);
         if (hasGlassChildren) {
             if (!self.suppressedContainerBlur) {
                 self.suppressedContainerBlur = YES;
@@ -179,11 +221,23 @@ static BOOL encoreHasGlassChild(UIView *view, int depth) {
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
     BOOL reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled();
-    int32_t backing = encoreGlassBacking17(self.bounds.size.width, self.bounds.size.height);
-    BOOL cover = backing == EncoreGlassCover;
-    BOOL solid = backing != EncoreGlassControl || reduceTransparency;
-    UIColor *ink = dark ? UIColor.whiteColor : UIColor.blackColor;
-    UIColor *base = [UIColor colorWithWhite:dark ? 0.16 : 0.96 alpha:1];
+    BOOL cover = NO;
+    if (backing == EncoreGlassCover) {
+        UIWindow *win = host.window;
+        if (!win || CGRectIsEmpty(self.bounds)) {
+            cover = YES;
+        } else {
+            CGSize ws = win.bounds.size;
+            CGSize hs = host.bounds.size;
+            BOOL fillsWindow = (hs.width >= ws.width - 2.0 && hs.height >= ws.height - 2.0);
+            BOOL hasExplicitCorner = (!self.appliedDefaultCorner && host.layer.cornerRadius > 0.5);
+            cover = fillsWindow && !hasExplicitCorner;
+        }
+    }
+    BOOL panel = (backing != EncoreGlassControl) && !cover;
+    BOOL solid = cover || reduceTransparency;
+    UIColor *ink = (dark || self.prominentGlass) ? UIColor.whiteColor : UIColor.blackColor;
+    UIColor *base = [UIColor colorWithWhite:dark ? (panel ? 0.14 : 0.16) : 0.96 alpha:1];
     UIColor *tint = [self.wash resolvedColorWithTraitCollection:self.traitCollection];
     CGFloat amount = self.clearGlass ? 0.14 : 0.24;
     CAGradientLayer *wash = (CAGradientLayer *)self.layer;
@@ -218,22 +272,28 @@ static BOOL encoreHasGlassChild(UIView *view, int depth) {
     wash.maskedCorners = self.outline.maskedCorners = masked;
     wash.cornerCurve = self.outline.cornerCurve = curve;
     self.edge.frame = self.outline.frame = self.highlight.frame = self.bounds;
-    self.outline.borderWidth = high ? 1.5 : 1;
+    self.outline.borderWidth = high ? 1.5 : 1.0;
     wash.startPoint = CGPointMake(0.5, 0);
     wash.endPoint = CGPointMake(0.5, 1);
     self.edge.startPoint = CGPointZero;
     self.edge.endPoint = CGPointMake(1, 1);
-    wash.backgroundColor = [base colorWithAlphaComponent:solid ? 1 : (self.clearGlass ? 0.035 : (high ? 0.42 : 0.14))].CGColor;
-    wash.colors = (cover || reduceTransparency) ? nil : @[(id)[UIColor.whiteColor colorWithAlphaComponent:self.clearGlass ? 0.14 : 0.24].CGColor,
+    CGFloat baseAlpha = solid ? 1.0
+        : (panel ? (dark ? 0.78 : 0.84)
+            : (self.prominentGlass ? 0.035 : (self.clearGlass ? 0.035 : (high ? 0.42 : 0.14))));
+    wash.backgroundColor = [base colorWithAlphaComponent:baseAlpha].CGColor;
+    CGFloat topSpec = self.prominentGlass ? 0.34 : (panel ? (dark ? 0.10 : 0.20) : (self.clearGlass ? 0.14 : 0.24));
+    CGFloat botCaustic = self.prominentGlass ? 0.22 : (panel ? (dark ? 0.06 : 0.10) : (dark ? 0.10 : 0.16));
+    wash.colors = (cover || reduceTransparency) ? nil : @[(id)[UIColor.whiteColor colorWithAlphaComponent:topSpec].CGColor,
                     (id)[tint ?: UIColor.whiteColor colorWithAlphaComponent:tint ? amount * CGColorGetAlpha(tint.CGColor) : 0.04].CGColor,
                     (id)[UIColor.blackColor colorWithAlphaComponent:dark ? 0.10 : 0.04].CGColor,
-                    (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.10 : 0.16].CGColor];
-    id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.64 : 0.88].CGColor;
-    id caustic = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.28 : 0.48].CGColor;
-    id shade = (id)[ink colorWithAlphaComponent:high ? 0.72 : 0.22].CGColor;
+                    (id)[UIColor.whiteColor colorWithAlphaComponent:botCaustic].CGColor];
+    id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:self.prominentGlass ? 0.85 : (dark ? 0.64 : 0.88)].CGColor;
+    id caustic = (id)[UIColor.whiteColor colorWithAlphaComponent:self.prominentGlass ? 0.45 : (dark ? 0.30 : 0.48)].CGColor;
+    id shade = (id)[ink colorWithAlphaComponent:high ? 0.72 : (dark ? 0.24 : 0.20)].CGColor;
     self.edge.colors = @[glint, shade, caustic, shade];
     self.edge.hidden = self.highlight.hidden = cover;
     [CATransaction commit];
+    encoreMaybeDumpGlassTree17(self);
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
     [super traitCollectionDidChange:previous];
@@ -248,7 +308,7 @@ void encoreNudgeGlassRim17(void *viewPtr) {
     if (rim) [rim setNeedsLayout];
 }
 
-void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing) {
+void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing, BOOL prominent) {
     if (!host) return;
     EncoreGlassRim17 *rim = objc_getAssociatedObject(host, &encoreGlassRimKey);
     if (rim.observer && (!enabled || !interactive)) {
@@ -270,11 +330,12 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
     if (!rim) {
         rim = [[EncoreGlassRim17 alloc] initWithFrame:host.contentView.bounds];
         rim.host = host;
+        rim.layer.zPosition = -1;
         objc_setAssociatedObject(host, &encoreGlassRimKey, rim, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (rim.superview != host.contentView) {
         rim.frame = host.contentView.bounds;
-        [host.contentView insertSubview:rim atIndex:0];
+        [host.contentView addSubview:rim];
     }
     if (interactive && !rim.observer) {
         EncoreGlassPress17 *press = [[EncoreGlassPress17 alloc] initWithTarget:nil action:NULL];
@@ -287,8 +348,91 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
     }
     rim.wash = [color isKindOfClass:UIColor.class] ? color : nil;
     rim.clearGlass = clear;
+    rim.prominentGlass = prominent;
     rim.isContainer = container;
     rim.containerSpacing = spacing;
+    [rim setNeedsLayout];
+}
+
+// ---- Presented Sheet & Popover luminous glass frame --------------------------------------------
+
+static char encoreSheetRimKey;
+
+@interface EncoreSheetRim17 : UIView
+@property (nonatomic, strong) CAGradientLayer *edge;
+@property (nonatomic, strong) CALayer *outline;
+@end
+
+@implementation EncoreSheetRim17
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.userInteractionEnabled = NO;
+        self.accessibilityElementsHidden = YES;
+        self.backgroundColor = UIColor.clearColor;
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        self.layer.zPosition = 960;
+        _edge = [CAGradientLayer layer];
+        _edge.startPoint = CGPointZero;
+        _edge.endPoint = CGPointMake(1, 1);
+        _outline = [CALayer layer];
+        _outline.borderColor = UIColor.whiteColor.CGColor;
+        _edge.mask = _outline;
+        [self.layer addSublayer:_edge];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    UIView *host = self.superview;
+    if (!host) return;
+    BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
+    CGFloat radius = host.layer.cornerRadius > 0 ? host.layer.cornerRadius : 20.0;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.edge.frame = self.outline.frame = self.bounds;
+    self.outline.cornerRadius = radius;
+    self.outline.maskedCorners = host.layer.maskedCorners ?: (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner);
+    self.outline.cornerCurve = kCACornerCurveContinuous;
+    self.outline.borderWidth = high ? 1.5 : 1.0;
+    id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.44 : 0.65].CGColor;
+    id caustic = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.26 : 0.36].CGColor;
+    id shade = (id)[(dark ? UIColor.whiteColor : UIColor.blackColor) colorWithAlphaComponent:high ? 0.55 : (dark ? 0.16 : 0.12)].CGColor;
+    self.edge.colors = @[glint, shade, caustic, shade];
+    [CATransaction commit];
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    [self setNeedsLayout];
+}
+@end
+
+void encoreDecorateSheet17(id controllerObj) {
+    if (![controllerObj isKindOfClass:UIPresentationController.class]) return;
+    BOOL isSheet = [controllerObj isKindOfClass:UISheetPresentationController.class];
+    BOOL isPopover = [controllerObj isKindOfClass:UIPopoverPresentationController.class];
+    if (!isSheet && !isPopover) return;
+    UIPresentationController *pres = (UIPresentationController *)controllerObj;
+    UIView *presented = pres.presentedView;
+    UIView *container = pres.containerView;
+    if (!presented || !container || CGRectIsEmpty(presented.bounds)) return;
+    BOOL fullScreen = (presented.frame.size.width >= container.bounds.size.width - 2.0 &&
+                       presented.frame.size.height >= container.bounds.size.height - 2.0 &&
+                       presented.layer.cornerRadius <= 0.5);
+    EncoreSheetRim17 *rim = objc_getAssociatedObject(presented, &encoreSheetRimKey);
+    if (fullScreen) {
+        if (rim) rim.hidden = YES;
+        return;
+    }
+    if (!rim) {
+        rim = [[EncoreSheetRim17 alloc] initWithFrame:presented.bounds];
+        objc_setAssociatedObject(presented, &encoreSheetRimKey, rim, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    rim.hidden = NO;
+    if (rim.superview != presented) {
+        rim.frame = presented.bounds;
+        [presented addSubview:rim];
+    }
     [rim setNeedsLayout];
 }
 

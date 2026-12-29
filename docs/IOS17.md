@@ -71,6 +71,23 @@ replaces the separate package. Keep only one installed.
     preserved, `MeshGradient` dark mode & background fallback, `UIViewRepresentableContext.animate`,
     live `Stopwatch` at `Date()`, 120Hz `UIUpdateLink`, and `Glyph17` `hash`/`isEqual:` consistency.
 
+### Liquid Glass buttons, floating panels & sheet chrome in ios26.48
+
+- **UIKit glass buttons** (`UIKit26.swift`, `LiquidGlassUIKit26.m`, `GlassChrome17.m`):
+  `UIButton.Configuration.glass()`, `.prominentGlass()`, `.clearGlass()`, and `.prominentClearGlass()`
+  now use `encoreButtonGlassEffect17` (`UIGlassEffect` with `isEqual:`/`hash` and `prominent` flag)
+  instead of plain `UIBlurEffect` + flat gray stroke, giving every UIKit glass button the full
+  4-stop specular sheen, bottom caustic bounce, and luminous diagonal gradient rim.
+- **Floating glass panels, drawers & sheets** (`GlassChrome17.m`, `LiquidGlassUIKit26.m`):
+  `UIGlassContainerEffect` no longer strips blur/rim on panels (`short >= 72`) containing child glass
+  controls; `EncoreGlassRim17` reserves borderless `.cover` mode strictly for full-window unrounded
+  lock screens so floating sidebars/drawers/popovers keep frosted elevation and luminous borders;
+  `UISheetPresentationController` and `UIPopoverPresentationController` receive a non-interactive
+  luminous `EncoreSheetRim17` border so dark-mode sheets float clearly over pure `#000000` canvases.
+- **Toolbar & subview safety**: `EncoreGlassRim17` attaches with `zPosition = -1` via `addSubview:`
+  instead of shifting `contentView.subviews[0]`; `UIBarButtonItem.setSymbolImage:withContentTransition:`
+  now forwards to `setImage:`; opt-in `/private/var/tmp/encore-dump-glass` dumps glass view trees.
+
 ### Real-device glass clipping & toolbar layout fixes in ios26.47
 
 - **Clipped glass gradient fill** (`GlassSurface17.swift`, `GlassChrome17.m`, `UIKit26.swift`):

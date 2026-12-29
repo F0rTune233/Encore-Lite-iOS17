@@ -220,33 +220,32 @@ extension UITextView {
     }
 }
 
+@_silgen_name("encoreButtonGlassEffect17")
+private func encoreButtonGlassEffect17(_ clear: Bool, _ prominent: Bool) -> UIVisualEffect
+
 // UIButton.Configuration is a value type without storage for this field
 // on iOS 17. Keep its image, title and actions intact. UIKit changes the
 // image immediately, so there is no pending animation to report.
 extension UIButton.Configuration {
     // Construct glass button configurations through the public iOS 17 Swift
-    // API rather than assuming an internal wrapper-object field offset.
+    // API backed by UIGlassEffect so UIButton's internal UIVisualEffectView
+    // automatically receives EncoreGlassRim17's specular sheen and gradient rim.
     private static func encoreGlassConfiguration(
         _ base: UIButton.Configuration, clear: Bool, prominent: Bool
     ) -> UIButton.Configuration {
         var config = base
         config.cornerStyle = .capsule
         var background = config.background
-        background.visualEffect = UIBlurEffect(style: clear ? .systemUltraThinMaterial : .systemThinMaterial)
+        background.visualEffect = encoreButtonGlassEffect17(clear, prominent)
         if !prominent {
             background.backgroundColor = .clear
         } else {
             background.backgroundColorTransformer = UIConfigurationColorTransformer { color in
-                UIAccessibility.isReduceTransparencyEnabled ? color : color.withAlphaComponent(0.86)
+                UIAccessibility.isReduceTransparencyEnabled ? color : color.withAlphaComponent(0.84)
             }
         }
-        background.strokeWidth = 1
-        background.strokeColor = UIColor { traits in
-            let dark = traits.userInterfaceStyle == .dark
-            let high = traits.accessibilityContrast == .high
-            let ink: UIColor = (dark || prominent) ? .white : .black
-            return ink.withAlphaComponent(high ? 0.65 : ((dark || prominent) ? 0.38 : 0.18))
-        }
+        background.strokeWidth = 0
+        background.strokeColor = nil
         config.background = background
         return config
     }
