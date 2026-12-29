@@ -712,7 +712,7 @@ static void encoreEnableTabBarLayoutHook17(void) {
     glass.clipsToBounds = YES;
     glass.layer.cornerCurve = kCACornerCurveContinuous;
     glass.layer.cornerRadius = 22;
-    encoreUpdateGlassRim(glass, YES, nil, NO, NO, NO, 0);
+    encoreUpdateGlassRim(glass, YES, nil, NO, NO, NO, 0, NO);
     self.translatesAutoresizingMaskIntoConstraints = NO;
     encoreMarkTabShelf17(self);
     [root addSubview:self];

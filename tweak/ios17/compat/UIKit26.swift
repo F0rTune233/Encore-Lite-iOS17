@@ -221,7 +221,7 @@ extension UITextView {
 }
 
 @_silgen_name("encoreButtonGlassEffect17")
-private func encoreButtonGlassEffect17(_ clear: Bool, _ prominent: Bool) -> UIVisualEffect
+private func encoreButtonGlassEffect17(_ clear: Bool, _ prominent: Bool) -> UnsafeMutableRawPointer
 
 // UIButton.Configuration is a value type without storage for this field
 // on iOS 17. Keep its image, title and actions intact. UIKit changes the
@@ -236,7 +236,9 @@ extension UIButton.Configuration {
         var config = base
         config.cornerStyle = .capsule
         var background = config.background
-        background.visualEffect = encoreButtonGlassEffect17(clear, prominent)
+        background.visualEffect = Unmanaged<UIVisualEffect>.fromOpaque(
+            encoreButtonGlassEffect17(clear, prominent)
+        ).takeRetainedValue()
         if !prominent {
             background.backgroundColor = .clear
         } else {

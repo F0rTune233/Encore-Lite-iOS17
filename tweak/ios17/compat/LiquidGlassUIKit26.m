@@ -47,11 +47,11 @@ __attribute__((visibility("default")))
 }
 @end
 
-UIVisualEffect *encoreButtonGlassEffect17(BOOL clear, BOOL prominent) {
+void *encoreButtonGlassEffect17(BOOL clear, BOOL prominent) {
     UIGlassEffect *e = [UIGlassEffect effectWithStyle:clear ? 1 : 0];
     e.interactive = NO;
     e.encoreProminent = prominent;
-    return e;
+    return (__bridge_retained void *)e;
 }
 
 __attribute__((visibility("default")))
