@@ -211,6 +211,7 @@ extension View {
         ))
     }
 
+    @_disfavoredOverload
     nonisolated public func popoverTip(
         _ tip: (any Tip)?,
         arrowEdge: Edge = .top,
