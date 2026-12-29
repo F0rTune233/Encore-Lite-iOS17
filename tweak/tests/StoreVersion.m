@@ -16,6 +16,27 @@ static NSDictionary *asked(NSString *url, NSDictionary *body, NSPropertyListForm
     return parsed;
 }
 
+@interface FakePurchase : NSObject
+@property (nonatomic, copy) NSNumber *itemID;
+@property (nonatomic, copy) NSString *bundleID;
+@property (nonatomic, copy) NSString *buyParameters;
+@property (nonatomic) NSInteger scalarID;
+@end
+@implementation FakePurchase
+@end
+
+static NSMutableURLRequest *buyRequest(NSString *minimum) {
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:
+        [NSURL URLWithString:@"https://p25-buy.itunes.apple.com/WebObjects/MZBuy.woa/wa/buyProduct"]];
+    NSDictionary *body = @{@"buyParameters": [NSString stringWithFormat:@"salableAdamId=123456&minimumOSVersion=%@", minimum],
+                           @"osVersion": @"17.0", @"mtOsVersion": @"17.0", @"osBuildNumber": @"21A329",
+                           @"mtOsBuildNumber": @"21A329", @"salableAdamId": @123456};
+    request.HTTPBody = [NSPropertyListSerialization dataWithPropertyList:body format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
+    [request setValue:@"StoreServices/1.0 iOS/17.0 build/21A329 (iPhone; CPU iPhone OS 17_0 like Mac OS X)" forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@"<iPhone OS;17.0;21A329>; iPhone" forHTTPHeaderField:@"X-MMe-Client-Info"];
+    return request;
+}
+
 static int rows(sqlite3 *db, const char *sql) {
     sqlite3_stmt *statement = NULL;
     assert(sqlite3_prepare_v2(db, sql, -1, &statement, NULL) == SQLITE_OK);
@@ -57,6 +78,50 @@ int main(void) {
         assert([versionForMinimum(@"17.5") isEqual:@"18.7"]);
         assert([versionForMinimum(@"18.7") isEqual:@"18.7"]);
         assert(!versionForMinimum(@"26.0"));
+        NSString *bundleOut = nil;
+        assert([minimumForBuy(@{@"buyParameters": @"bundleID=com.example.Bundle&minimumOSVersion=17.5"}, NULL, &bundleOut) isEqual:@"17.5"]);
+        assert([bundleOut isEqual:@"com.example.Bundle"]);
+        {
+            // appstored buys through ASDPurchase/PurchaseService and StoreServices, which do not use AMSURLSession.
+            // The purchase object, the request headers and the plist body select one version from the app's minimum.
+            FakePurchase *purchase18 = [FakePurchase new];
+            purchase18.itemID = @123456; purchase18.bundleID = @"com.example.eighteen";
+            purchase18.buyParameters = @"salableAdamId=123456&minimumOSVersion=18.0";
+            NSString *track = nil, *bundle = nil, *minimum = nil;
+            assert([chosenVersionForPurchase(purchase18, &track, &bundle, &minimum) isEqual:@"18.7"]);
+            assert([track isEqual:@"123456"] && [bundle isEqual:@"com.example.eighteen"] && [minimum isEqual:@"18.0"]);
+            assert(!objectValueForKeys(purchase18, @[@"scalarID"]));     // a scalar getter is not called as an object
+            FakePurchase *purchase26 = [FakePurchase new];
+            purchase26.buyParameters = @"salableAdamId=123456&minimumOSVersion=26.0";
+            assert(!chosenVersionForPurchase(purchase26, NULL, NULL, NULL));
+            assert(!chosenVersionForPurchase(@{}, NULL, NULL, NULL));    // no minimum, no credential: no guess
+
+            NSMutableURLRequest *storeRequest = buyRequest(@"18.0");
+            NSString *chosen = chosenVersionForStoreRequest(storeRequest, &track, &bundle, &minimum);
+            assert([chosen isEqual:@"18.7"] && [track isEqual:@"123456"] && [minimum isEqual:@"18.0"]);
+            NSString *agent = [storeRequest valueForHTTPHeaderField:@"User-Agent"];
+            rewriteStoreRequestField(storeRequest, @"user-agent", &agent);
+            assert([agent containsString:@"iOS/18.7"] && [agent containsString:@"build/22H20"]);
+            NSString *info = [storeRequest valueForHTTPHeaderField:@"X-MMe-Client-Info"];
+            rewriteStoreRequestField(storeRequest, @"x-mme-client-info", &info);
+            assert([info containsString:@"<iPhone OS;18.7;22H20>"]);
+            NSString *chosenBody = nil;
+            NSData *rewritten = rewriteStoreRequestBody(storeRequest, storeRequest.HTTPBody, &chosenBody);
+            NSPropertyListFormat actual = 0;
+            NSDictionary *sent = [NSPropertyListSerialization propertyListWithData:rewritten options:0 format:&actual error:nil];
+            assert([chosenBody isEqual:@"18.7"] && [sent[@"osVersion"] isEqual:@"18.7"] && [sent[@"mtOsVersion"] isEqual:@"18.7"]);
+            assert([sent[@"osBuildNumber"] isEqual:@"22H20"] && [sent[@"mtOsBuildNumber"] isEqual:@"22H20"]);
+            assert([sent[@"buyParameters"] isEqual:@"salableAdamId=123456&minimumOSVersion=18.0"]);
+            storeRequest.HTTPBody = rewritten;
+            NSString *length = @"1";
+            rewriteStoreRequestField(storeRequest, @"content-length", &length);
+            assert(length.integerValue == (NSInteger)rewritten.length);
+            NSMutableURLRequest *other = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://example.invalid/buyProduct"]];
+            other.HTTPBody = rewritten;
+            NSString *untouched = @"StoreServices/1.0 iOS/17.0 build/21A329";
+            rewriteStoreRequestField(other, @"User-Agent", &untouched);
+            assert([untouched isEqual:@"StoreServices/1.0 iOS/17.0 build/21A329"]);
+        }
         NSString *error = nil;
         assert(ELFairPlayWriteCredentialList(entries, &error));
         assert([storeVersion() isEqual:@"27.2.1"] && [storeBuild() isEqual:@"24B156"] && [pageVersion() isEqual:@"27.2.1"]);
@@ -64,6 +129,25 @@ int main(void) {
         for (NSNumber *format in @[@(NSPropertyListXMLFormat_v1_0), @(NSPropertyListBinaryFormat_v1_0)]) {
             NSDictionary *sent = asked(buy, body, format.unsignedIntegerValue);
             assert([sent[@"osVersion"] isEqual:@"27.2.1"] && [sent[@"mtOsVersion"] isEqual:@"27.2.1"] && [sent[@"osBuildNumber"] isEqual:@"24B156"]);
+        }
+        {
+            // A purchase started by appstored sees the same credential-backed 27.2.1 for a 26 app; an unknown minimum
+            // falls back to 27.2.1 only while a credential is ready.
+            NSDictionary *purchase26 = @{@"itemID": @123456, @"bundleID": @"com.example.twentysix",
+                @"buyParameters": @"salableAdamId=123456&minimumOSVersion=26.0"};
+            assert([chosenVersionForPurchase(purchase26, NULL, NULL, NULL) isEqual:@"27.2.1"]);
+            assert([chosenVersionForPurchase(@{@"buyParameters": @"productType=C&price=0"}, NULL, NULL, NULL) isEqual:@"27.2.1"]);
+            NSMutableURLRequest *request26 = buyRequest(@"26.0");
+            assert([chosenVersionForStoreRequest(request26, NULL, NULL, NULL) isEqual:@"27.2.1"]);
+            NSString *agent = [request26 valueForHTTPHeaderField:@"User-Agent"];
+            rewriteStoreRequestField(request26, @"User-Agent", &agent);
+            assert([agent containsString:@"iOS/27.2.1"] && [agent containsString:@"build/24B156"]);
+            NSString *chosenBody = nil;
+            NSData *rewritten = rewriteStoreRequestBody(request26, request26.HTTPBody, &chosenBody);
+            NSPropertyListFormat actual = 0;
+            NSDictionary *sent = [NSPropertyListSerialization propertyListWithData:rewritten options:0 format:&actual error:nil];
+            assert([chosenBody isEqual:@"27.2.1"] && [sent[@"osVersion"] isEqual:@"27.2.1"] && [sent[@"mtOsVersion"] isEqual:@"27.2.1"]);
+            assert([sent[@"osBuildNumber"] isEqual:@"24B156"] && [sent[@"mtOsBuildNumber"] isEqual:@"24B156"]);
         }
 
         // appstored's saved update list is forgotten when the version it is told changes, so updates for iOS 18 do not
@@ -102,6 +186,40 @@ int main(void) {
         assert(ELFairPlayWriteCredentialList(@[], &error));
         assert([storeVersion() isEqual:@"18.7"] && [storeBuild() isEqual:@"22H20"] && [pageVersion() isEqual:@"18.7"]);
         assert(ELFairPlayWriteCredentialList(@[], &error) && !ELFairPlayHasCredentials());
+        // A short-lived 27.2.1 download version does not outlive the last credential: the next 26 app request clears it
+        // and cannot select it through the request path.
+        NSMutableURLRequest *afterRemoval = buyRequest(@"26.0");
+        assert(!chosenVersionForStoreRequest(afterRemoval, NULL, NULL, NULL));
+        assert(!activeDownloadVersion());
+
+        // Exercise the request hooks themselves: StoreServices may set body, URL and headers in any order, so the
+        // version-bearing fields and Content-Length must settle on the chosen version.
+        hookPurchaseRequests();
+        NSString *buyURL = @"https://p25-buy.itunes.apple.com/WebObjects/MZBuy.woa/wa/buyProduct";
+        NSDictionary *autoBody = @{@"buyParameters": @"salableAdamId=123456&minimumOSVersion=18.0",
+                                   @"osVersion": @"17.0", @"mtOsVersion": @"17.0", @"osBuildNumber": @"21A329",
+                                   @"salableAdamId": @123456};
+        NSData *autoData = [NSPropertyListSerialization dataWithPropertyList:autoBody format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
+        NSMutableURLRequest *hooked = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:buyURL]];
+        hooked.HTTPBody = autoData;
+        [hooked setValue:@"1" forHTTPHeaderField:@"Content-Length"];
+        [hooked setValue:@"StoreServices/1.0 iOS/17.0 build/21A329" forHTTPHeaderField:@"User-Agent"];
+        [hooked addValue:@"<iPhone OS;17.0;21A329>; iPhone" forHTTPHeaderField:@"X-MMe-Client-Info"];
+        NSPropertyListFormat actual = 0;
+        NSDictionary *autoSent = [NSPropertyListSerialization propertyListWithData:hooked.HTTPBody options:0 format:&actual error:nil];
+        assert([autoSent[@"osVersion"] isEqual:@"18.7"] && [autoSent[@"osBuildNumber"] isEqual:@"22H20"]);
+        assert([[hooked valueForHTTPHeaderField:@"User-Agent"] containsString:@"iOS/18.7"]);
+        assert([[hooked valueForHTTPHeaderField:@"X-MMe-Client-Info"] containsString:@"<iPhone OS;18.7;22H20>"]);
+        assert([[hooked valueForHTTPHeaderField:@"Content-Length"] integerValue] == (NSInteger)hooked.HTTPBody.length);
+
+        // Headers and body set before the URL: assigning the buyProduct URL last must still route them.
+        NSMutableURLRequest *late = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://example.invalid/placeholder"]];
+        late.HTTPBody = autoData;
+        [late setValue:@"StoreServices/1.0 iOS/17.0 build/21A329" forHTTPHeaderField:@"User-Agent"];
+        late.URL = [NSURL URLWithString:buyURL];
+        NSDictionary *lateSent = [NSPropertyListSerialization propertyListWithData:late.HTTPBody options:0 format:&actual error:nil];
+        assert([[late valueForHTTPHeaderField:@"User-Agent"] containsString:@"iOS/18.7"] && [lateSent[@"osVersion"] isEqual:@"18.7"]);
+
         [[NSFileManager defaultManager] removeItemAtPath:ELFairPlayFolderPath() error:nil];
         puts("Store version passed");
     }

@@ -88,6 +88,12 @@ static void noteDownloadVersion(NSString *version) {
 static void clearDownloadVersion(void) {
     @synchronized ([NSNull null]) { gDownloadVersion = nil; gDownloadVersionWhen = 0; }
 }
+static void clearUnavailableDownloadVersion(void) {
+    if (ELFairPlayReadyForInstaller()) return;
+    @synchronized ([NSNull null]) {
+        if ([gDownloadVersion isEqual:kNewestVersion]) { gDownloadVersion = nil; gDownloadVersionWhen = 0; }
+    }
+}
 static NSString *activeDownloadVersion(void) {
     @synchronized ([NSNull null]) {
         if (gDownloadVersion && time(NULL) - gDownloadVersionWhen < 90) return gDownloadVersion;
@@ -107,8 +113,13 @@ static void listenForDownloadVersions(void) {
     });
 }
 static void announceDownloadVersion(NSString *version) {
-    if (!version.length || !isAppStoreProcess()) return;
-    notify_post([@"dev.px86.encore.download." stringByAppendingString:version].UTF8String);
+    if (!version.length) return;
+    // The store daemons choose the version too (the purchase may be started by appstored rather than App Store.app);
+    // keep it in this process as well. App Store.app and the download executor appstored also wake the other daemons.
+    noteDownloadVersion(version);
+    const char *name = getprogname();
+    if (isAppStoreProcess() || (name && !strcmp(name, "appstored")))
+        notify_post([@"dev.px86.encore.download." stringByAppendingString:version].UTF8String);
 }
 // The extended build opens apps that require iOS 26 when a FairPlay credential is saved: encore-patch decrypts them
 // itself after the App Store installs them. The App Store is told the newer system only then, so it does not download
@@ -307,6 +318,7 @@ static void hookInstaller(void) {
 static NSString *sRealVersion, *sRealBuild;      // before the hook
 static BOOL sPagesHooked, sStoreHooked, sUserAgentHooked, sClientInfoHooked;
 static BOOL sAppStoredDeviceHooked, sSSDeviceHooked, sRequestHeaderHooked;
+static BOOL sMutableRequestHooked, sBuyBodyHooked, sPurchaseHooked;
 static BOOL protectedStoreHost(NSURL *url) {
     NSString *host = url.host.lowercaseString;
     return host.length && ([host isEqual:@"bag.itunes.apple.com"] || [host isEqual:@"apps.mzstatic.com"] || [host hasSuffix:@".mzstatic.com"]);
@@ -333,8 +345,22 @@ static NSString *clientInfoWithVersion(NSString *header, NSString *version, NSSt
     NSString *replacement = [NSString stringWithFormat:@"<iPhone OS;%@;%@>", version, build.length ? build : oldBuild];
     return [header stringByReplacingCharactersInRange:NSMakeRange(start.location, close.location - start.location + 1) withString:replacement];
 }
+#ifdef ENCORE_IOS26
+static void rewriteStoreRequestField(NSMutableURLRequest *request, NSString *field, NSString **value);
+#endif
 static void rewriteStoreRequestHeaders(NSMutableURLRequest *request) {
     if (protectedStoreHost(request.URL)) return;
+#ifdef ENCORE_IOS26
+    // A buyProduct request names one app, which may need another version than the App Store page reports. Route it the
+    // same way as the request hook, or this later rewrite would put the page version back into its headers.
+    for (NSString *field in @[@"User-Agent", @"X-MMe-Client-Info"]) {
+        NSString *value = [request valueForHTTPHeaderField:field];
+        if (!value.length) continue;
+        NSString *now = value;
+        rewriteStoreRequestField(request, field, &now);
+        if (now.length && ![now isEqual:value]) [request setValue:now forHTTPHeaderField:field];
+    }
+#else
     NSString *version = storeVersion(), *build = storeBuild();
     if (!version.length) return;
     NSString *agent = [request valueForHTTPHeaderField:@"User-Agent"];
@@ -347,6 +373,7 @@ static void rewriteStoreRequestHeaders(NSMutableURLRequest *request) {
         NSString *now = clientInfoWithVersion(info, version, build);
         if (![now isEqual:info]) [request setValue:now forHTTPHeaderField:@"X-MMe-Client-Info"];
     }
+#endif
 }
 // A request also names the system in its User-Agent ("... iOS/16.4 ... build/20E247 ..."). appstored composes that text once and keeps it, so after
 // the switch was changed it went on asking as before. (px86 0.5.1.)
@@ -383,6 +410,16 @@ static NSDictionary<NSString *, NSString *> *queryParameters(NSString *text) {
 }
 static NSDictionary<NSString *, NSString *> *buyParameters(NSDictionary *body) {
     id raw = body[@"buyParameters"] ?: body[@"buyParams"];
+    if ([raw isKindOfClass:NSDictionary.class]) {
+        NSMutableDictionary<NSString *, NSString *> *out = [NSMutableDictionary dictionary];
+        for (id key in raw) {
+            if (![key isKindOfClass:NSString.class]) continue;
+            id value = raw[key];
+            if ([value isKindOfClass:NSString.class]) out[key] = value;
+            else if ([value isKindOfClass:NSNumber.class]) out[key] = [value stringValue];
+        }
+        return out;
+    }
     NSString *text = nil;
     if ([raw isKindOfClass:NSString.class]) text = raw;
     else if ([raw isKindOfClass:NSData.class]) text = [[NSString alloc] initWithData:raw encoding:NSUTF8StringEncoding];
@@ -464,7 +501,7 @@ static NSString *minimumForBuy(NSDictionary *body, NSString **trackOut, NSString
     NSDictionary *params = buyParameters(body);
     // appAdamId names the app itself; salableAdamId is the app for an app purchase, but an in-app purchase's product.
     NSArray<NSString *> *trackKeys = @[@"appAdamId", @"salableAdamId", @"adamId", @"itemId", @"trackId"];
-    NSArray<NSString *> *bundleKeys = @[@"appBundleId", @"softwareVersionBundleId", @"bundleId", @"bundleIdentifier"];
+    NSArray<NSString *> *bundleKeys = @[@"appBundleId", @"softwareVersionBundleId", @"bundleID", @"bundleId", @"bundleIdentifier"];
     NSArray<NSString *> *minimumKeys = @[@"minimumOSVersion", @"minimumOsVersion", @"minOsVersion", @"appMinimumOSVersion"];
     NSString *track = valueForKeys(body, trackKeys) ?: valueForKeys(params, trackKeys);
     NSString *bundle = valueForKeys(body, bundleKeys) ?: valueForKeys(params, bundleKeys);
@@ -475,6 +512,54 @@ static NSString *minimumForBuy(NSDictionary *body, NSString **trackOut, NSString
     if (bundleOut) *bundleOut = bundle;
     return minimum;
 }
+static id objectValueForSelector(id object, SEL selector) {
+    if (!object) return nil;
+    Method method = class_getInstanceMethod(object_getClass(object), selector);
+    if (!method) return nil;
+    char type[64] = {0};
+    method_getReturnType(method, type, sizeof(type));
+    if (type[0] != '@') return nil;                 // never call a scalar getter as if it returned an object
+    return ((id (*)(id, SEL))objc_msgSend)(object, selector);
+}
+static NSString *objectValueForKeys(id object, NSArray<NSString *> *keys) {
+    if ([object isKindOfClass:NSDictionary.class]) return valueForKeys(object, keys);
+    for (NSString *key in keys) {
+        id value = objectValueForSelector(object, NSSelectorFromString(key));
+        if ([value isKindOfClass:NSString.class] && [value length]) return value;
+        if ([value isKindOfClass:NSNumber.class]) return [value stringValue];
+    }
+    return nil;
+}
+static NSString *versionForMinimum(NSString *minimum);
+static id purchaseBuyParameters(id purchase) {
+    if ([purchase isKindOfClass:NSDictionary.class]) return purchase[@"buyParameters"] ?: purchase[@"buyParams"];
+    for (NSString *key in @[@"buyParameters", @"buyParams"]) {
+        id value = objectValueForSelector(purchase, NSSelectorFromString(key));
+        if (value) return value;
+    }
+    return nil;
+}
+// A purchase started by appstored names the app in its ASDPurchase (bundleID/itemID/buyParameters). Pick the store
+// version before it builds its StoreServices request, so the purchase and the download that follows use the same OS.
+static NSString *chosenVersionForPurchase(id purchase, NSString **trackOut, NSString **bundleOut, NSString **minimumOut) {
+    clearUnavailableDownloadVersion();
+    NSString *track = objectValueForKeys(purchase, @[@"itemID", @"itemId", @"adamId", @"trackId"]);
+    NSString *bundle = objectValueForKeys(purchase, @[@"bundleID", @"bundleId", @"bundleIdentifier"]);
+    NSMutableDictionary *routing = [NSMutableDictionary dictionary];
+    id raw = purchaseBuyParameters(purchase);
+    if (raw) routing[@"buyParameters"] = raw;
+    if (track.length) routing[@"appAdamId"] = track;
+    if (bundle.length) routing[@"appBundleId"] = bundle;
+    NSString *minimum = minimumForBuy(routing, &track, &bundle);
+    NSString *chosen = versionForMinimum(minimum);
+    // If Apple's lookup did not answer in time, a saved credential still lets a 26+ app through; a plain iOS 18 app
+    // without an answer stays on the baseline.
+    if (!chosen.length && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
+    if (trackOut) *trackOut = track;
+    if (bundleOut) *bundleOut = bundle;
+    if (minimumOut) *minimumOut = minimum;
+    return chosen;
+}
 static BOOL smartBuyRouting(void) { return isAppStoreProcess() || isStoreDaemonProcess(); }
 static NSString *versionForMinimum(NSString *minimum) {
     if (!minimum.length) return nil;
@@ -484,6 +569,181 @@ static NSString *versionForMinimum(NSString *minimum) {
     if (required <= ELVersionNumber(kVersion)) return kVersion;
     if (required <= ELVersionNumber(kNewestVersion) && ELFairPlayReadyForInstaller()) return kNewestVersion;
     return nil;
+}
+static NSString *chosenVersionForStoreRequest(NSURLRequest *request, NSString **trackOut, NSString **bundleOut, NSString **minimumOut) {
+    clearUnavailableDownloadVersion();
+    NSString *url = request.URL.absoluteString ?: @"";
+    if (![url containsString:@"buyProduct"] || ![url containsString:@"buy.itunes.apple.com"]) return nil;
+    NSDictionary *body = nil;
+    if (request.HTTPBody) {
+        NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
+        body = [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:0 format:&format error:nil];
+    }
+    NSMutableDictionary *routing = [body isKindOfClass:NSDictionary.class] ? [body mutableCopy] : [NSMutableDictionary dictionary];
+    NSDictionary *query = request.URL.query.length ? queryParameters(request.URL.query) : nil;
+    for (NSString *key in query) if (!routing[key]) routing[key] = query[key];
+    NSString *minimum = minimumForBuy(routing, trackOut, bundleOut);
+    if (minimumOut) *minimumOut = minimum;
+    NSString *chosen = versionForMinimum(minimum);
+    if (!chosen.length) chosen = activeDownloadVersion();       // set by the purchase hook or an earlier request
+    if (!chosen.length && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
+    return chosen;
+}
+static const void *kBuyRouteLogged = &kBuyRouteLogged;
+static BOOL isField(NSString *field, NSString *name) { return [field isKindOfClass:NSString.class] && [field caseInsensitiveCompare:name] == NSOrderedSame; }
+static void logBuyRoute(NSMutableURLRequest *request, NSString *track, NSString *bundle, NSString *minimum, NSString *chosen, NSString *where) {
+    if (objc_getAssociatedObject(request, kBuyRouteLogged)) return;
+    objc_setAssociatedObject(request, kBuyRouteLogged, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    recordInstallerAction([NSString stringWithFormat:@"%@ buy-route(%@) track=%@ bundle=%@ minimum=%@ chosen=%@ store=%@\n",
+        NSDate.date, where, track ?: @"?", bundle ?: @"?", minimum ?: @"?", chosen ?: @"(none)", storeVersion() ?: @"-"]);
+}
+// Rewrite the User-Agent and X-MMe-Client-Info of requests built in a store process. StoreServices names the system in
+// these headers (and appstored builds the buyProduct request itself); the AMSURLSession hooks do not see those requests.
+static void rewriteStoreRequestField(NSMutableURLRequest *request, NSString *field, NSString **value) {
+    NSString *text = *value;
+    if (!request || !field.length || ![text isKindOfClass:NSString.class]) return;
+    NSURL *url = request.URL;
+    if (!url || protectedStoreHost(url)) return;
+    NSString *host = url.host.lowercaseString;
+    if (!(host.length && ([host isEqual:@"apple.com"] || [host hasSuffix:@".apple.com"]))) return;
+    if (isField(field, @"Content-Length")) {
+        // The body may have been rewritten after the original length was computed; keep the header in step.
+        NSData *body = request.HTTPBody;
+        if (body.length && [url.absoluteString containsString:@"buyProduct"]) *value = [NSString stringWithFormat:@"%lu", (unsigned long)body.length];
+        return;
+    }
+    if (!isField(field, @"User-Agent") && !isField(field, @"X-MMe-Client-Info")) return;
+    NSString *version = storeVersion(), *build = storeBuild();
+    if ([url.absoluteString containsString:@"buyProduct"] && [url.absoluteString containsString:@"buy.itunes.apple.com"]) {
+        NSString *track = nil, *bundle = nil, *minimum = nil;
+        NSString *chosen = chosenVersionForStoreRequest(request, &track, &bundle, &minimum);
+        if (chosen.length) {
+            version = chosen; build = buildForVersion(chosen);
+            announceDownloadVersion(chosen);
+            logBuyRoute(request, track, bundle, minimum, chosen, @"header");
+        }
+    }
+    if (isField(field, @"User-Agent")) *value = agentWithVersion(text, version, build);
+    else *value = clientInfoWithVersion(text, version, build);
+}
+static NSData *rewriteStoreRequestBody(NSMutableURLRequest *request, NSData *body, NSString **chosenOut) {
+    clearUnavailableDownloadVersion();
+    NSString *url = request.URL.absoluteString ?: @"";
+    if (![url containsString:@"buyProduct"] || ![url containsString:@"buy.itunes.apple.com"] || !body) return body;
+    NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
+    NSMutableDictionary *dictionary = [NSPropertyListSerialization propertyListWithData:body options:NSPropertyListMutableContainers format:&format error:nil];
+    if (![dictionary isKindOfClass:NSDictionary.class]) return body;
+    NSMutableDictionary *routing = [dictionary mutableCopy];
+    NSDictionary *query = request.URL.query.length ? queryParameters(request.URL.query) : nil;
+    for (NSString *key in query) if (!routing[key]) routing[key] = query[key];
+    NSString *track = nil, *bundle = nil, *minimum = nil;
+    minimum = minimumForBuy(routing, &track, &bundle);
+    NSString *chosen = versionForMinimum(minimum);
+    if (!chosen.length) chosen = activeDownloadVersion();
+    if (!chosen.length && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
+    if (!chosen.length) return body;
+    if (chosenOut) *chosenOut = chosen;
+    BOOL changed = NO;
+    for (NSString *key in @[@"osVersion", @"mtOsVersion"]) if (dictionary[key]) { dictionary[key] = chosen; changed = YES; }
+    NSString *build = buildForVersion(chosen);
+    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) if (dictionary[key] && build.length) { dictionary[key] = build; changed = YES; }
+    if (!changed) return body;
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:dictionary format:format options:0 error:nil];
+    logBuyRoute(request, track, bundle, minimum, chosen, @"body");
+    return data ?: body;
+}
+static void rewriteStoreRequestHeadersAndBody(NSMutableURLRequest *request) {
+    if (!request.URL) return;
+    for (NSString *field in @[@"User-Agent", @"X-MMe-Client-Info"]) {
+        NSString *value = [request valueForHTTPHeaderField:field];
+        if (!value.length) continue;
+        NSString *now = value;
+        rewriteStoreRequestField(request, field, &now);
+        if (now.length && ![now isEqual:value]) [request setValue:now forHTTPHeaderField:field];
+    }
+    NSData *body = request.HTTPBody;
+    if (!body.length) return;
+    NSString *chosen = nil;
+    NSData *data = rewriteStoreRequestBody(request, body, &chosen);
+    if (chosen.length) announceDownloadVersion(chosen);
+    if (data != body) {
+        request.HTTPBody = data;
+        if ([request valueForHTTPHeaderField:@"Content-Length"].length)
+            [request setValue:[NSString stringWithFormat:@"%lu", (unsigned long)data.length] forHTTPHeaderField:@"Content-Length"];
+    }
+}
+static void hookPurchaseRequests(void) {
+    Class request = objc_getClass("NSMutableURLRequest");
+    if (!request) return;
+    SEL setValue = sel_registerName("setValue:forHTTPHeaderField:");
+    __block IMP oldValue = NULL;
+    oldValue = hook(request, sel_getName(setValue), ^void(id self, id value, id field) {
+        if ([value isKindOfClass:NSString.class] && [field isKindOfClass:NSString.class]) {
+            NSString *text = value;
+            rewriteStoreRequestField(self, field, &text);
+            value = text;
+        }
+        ((void (*)(id, SEL, id, id))oldValue)(self, setValue, value, field);
+    });
+    SEL addValue = sel_registerName("addValue:forHTTPHeaderField:");
+    __block IMP oldAdd = NULL;
+    oldAdd = hook(request, sel_getName(addValue), ^void(id self, id value, id field) {
+        if ([value isKindOfClass:NSString.class] && [field isKindOfClass:NSString.class]) {
+            NSString *text = value;
+            rewriteStoreRequestField(self, field, &text);
+            value = text;
+        }
+        ((void (*)(id, SEL, id, id))oldAdd)(self, addValue, value, field);
+    });
+    sMutableRequestHooked = oldValue != NULL || oldAdd != NULL;
+    SEL setBody = sel_registerName("setHTTPBody:");
+    __block IMP oldBody = NULL;
+    oldBody = hook(request, sel_getName(setBody), ^void(id self, id body) {
+        NSData *data = body; NSString *chosen = nil;
+        if ([body isKindOfClass:NSData.class]) data = rewriteStoreRequestBody(self, body, &chosen);
+        if (chosen.length) announceDownloadVersion(chosen);
+        ((void (*)(id, SEL, id))oldBody)(self, setBody, data);
+        if (data != body && [self valueForHTTPHeaderField:@"Content-Length"].length)
+            [self setValue:[NSString stringWithFormat:@"%lu", (unsigned long)data.length] forHTTPHeaderField:@"Content-Length"];
+    });
+    sBuyBodyHooked = oldBody != NULL;
+    // StoreServices may assign the whole header dictionary, or the headers and body before the URL. Recheck the
+    // request once each of those pieces is in place; the per-field hooks above only see their own order.
+    SEL setAll = sel_registerName("setAllHTTPHeaderFields:");
+    __block IMP oldAll = NULL;
+    oldAll = hook(request, sel_getName(setAll), ^void(id self, id fields) {
+        ((void (*)(id, SEL, id))oldAll)(self, setAll, fields);
+        rewriteStoreRequestHeadersAndBody(self);
+    });
+    SEL setURL = sel_registerName("setURL:");
+    __block IMP oldURL = NULL;
+    oldURL = hook(request, sel_getName(setURL), ^void(id self, id url) {
+        ((void (*)(id, SEL, id))oldURL)(self, setURL, url);
+        rewriteStoreRequestHeadersAndBody(self);
+    });
+    sMutableRequestHooked = sMutableRequestHooked || oldAll != NULL || oldURL != NULL;
+}
+static void routePurchase(id purchase) {
+    NSString *track = nil, *bundle = nil, *minimum = nil;
+    NSString *chosen = chosenVersionForPurchase(purchase, &track, &bundle, &minimum);
+    if (!chosen.length) return;
+    announceDownloadVersion(chosen);
+    recordInstallerAction([NSString stringWithFormat:@"%@ purchase-route track=%@ bundle=%@ minimum=%@ chosen=%@\n",
+        NSDate.date, track ?: @"?", bundle ?: @"?", minimum ?: @"?", chosen]);
+}
+static void hookPurchases(void) {
+    Class service = objc_getClass("PurchaseService");
+    if (!service) return;
+    for (NSString *name in @[@"startPurchase:withReplyHandler:", @"processPurchase:withReplyHandler:"]) {
+        SEL selector = sel_registerName(name.UTF8String);
+        if (!class_getInstanceMethod(service, selector)) continue;
+        __block IMP old = NULL;
+        old = hook(service, sel_getName(selector), ^void(id self, id purchase, id reply) {
+            @autoreleasepool { routePurchase(purchase); }
+            ((void (*)(id, SEL, id, id))old)(self, selector, purchase, reply);
+        });
+        sPurchaseHooked = sPurchaseHooked || old != NULL;
+    }
 }
 #endif
 
@@ -523,6 +783,7 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
 static void hookStore(void) {
     dlopen("/System/Library/PrivateFrameworks/AppleMediaServices.framework/AppleMediaServices", RTLD_LAZY);
     dlopen("/System/Library/PrivateFrameworks/AppStoreDaemon.framework/AppStoreDaemon", RTLD_LAZY);
+    dlopen("/System/Library/PrivateFrameworks/StoreServices.framework/StoreServices", RTLD_LAZY);
     dlopen("/System/Library/PrivateFrameworks/AppleAccount.framework/AppleAccount", RTLD_LAZY);
     dlopen("/System/Library/PrivateFrameworks/iTunesStore.framework/iTunesStore", RTLD_LAZY);
     Class device = object_getClass(objc_getClass("AMSDevice")), session = objc_getClass("AMSURLSession");
@@ -569,6 +830,28 @@ static void hookStore(void) {
             sClientInfoHooked = old != NULL;
         }
     }
+#ifdef ENCORE_IOS26
+    if (isStoreDaemonProcess()) {
+        // The purchase and its download may be run by appstored/appstorecomponentsd/itunesstored, not App Store.app. Their
+        // StoreServices code asks Device and SSDevice (and in some paths ISDevice) for the system version.
+        for (NSString *className in @[@"Device", @"SSDevice", @"ISDevice"]) {
+            Class cls = objc_getClass(className.UTF8String);
+            if (!cls) continue;
+            for (NSString *name in @[@"productVersion", @"buildVersion"]) {
+                SEL s = NSSelectorFromString(name); const BOOL build = [name isEqual:@"buildVersion"];
+                __block IMP old = NULL;
+                old = hook(cls, sel_getName(s), ^id(id self) {
+                    NSString *version = build ? storeBuild() : storeVersion();
+                    return version.length ? version : ((id (*)(id, SEL))old)(self, s);
+                });
+                if ([className isEqual:@"Device"]) sAppStoredDeviceHooked = sAppStoredDeviceHooked || old != NULL;
+                else sSSDeviceHooked = sSSDeviceHooked || old != NULL;
+            }
+        }
+    }
+    hookPurchaseRequests();
+    if (isStoreDaemonProcess()) hookPurchases();
+#else
     if (!strcmp(getprogname(), "appstored")) {
         Class appDevice = objc_getClass("Device");
         if (appDevice) {
@@ -591,6 +874,7 @@ static void hookStore(void) {
             sSSDeviceHooked = old != NULL;
         }
     }
+#endif
     if (!strcmp(getprogname(), "AppStore")) {
         Class request = objc_getClass("NSMutableURLRequest");
         if (request) {
@@ -753,11 +1037,12 @@ static void reportState(const char *where) {
     NSString *marker = ELFairPlayReadyMarkerPath(), *list = ELFairPlayCredentialListPath();
     NSInteger markersRead = 0;
     for (NSString *path in ELFairPlayReadyMarkerPaths()) if (access(path.fileSystemRepresentation, R_OK) == 0) markersRead++;
-    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d credentials=%d marker=%d markerRead=%d markersRead=%ld listRead=%d page=%@ store=%@ pagesHook=%d storeHook=%d uaHook=%d aaHook=%d devHook=%d ssHook=%d reqHook=%d validationHook=%d os=%@\n",
+    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d credentials=%d marker=%d markerRead=%d markersRead=%ld listRead=%d page=%@ store=%@ pagesHook=%d storeHook=%d uaHook=%d aaHook=%d devHook=%d ssHook=%d reqHook=%d mreqHook=%d bodyHook=%d purchaseHook=%d validationHook=%d os=%@\n",
         NSDate.date, where, (int)getuid(), enabled(), ELFairPlayHasCredentials(), ELFairPlayReadyForInstaller(),
         access(marker.fileSystemRepresentation, R_OK) == 0, (long)markersRead, access(list.fileSystemRepresentation, R_OK) == 0,
         pageVersion() ?: @"-", storeVersion() ?: @"-", sPagesHooked, sStoreHooked,
-        sUserAgentHooked, sClientInfoHooked, sAppStoredDeviceHooked, sSSDeviceHooked, sRequestHeaderHooked, sValidationHooked,
+        sUserAgentHooked, sClientInfoHooked, sAppStoredDeviceHooked, sSSDeviceHooked, sRequestHeaderHooked,
+        sMutableRequestHooked, sBuyBodyHooked, sPurchaseHooked, sValidationHooked,
         NSProcessInfo.processInfo.operatingSystemVersionString];
     os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
     NSMutableSet<NSString *> *seen = [NSMutableSet set];

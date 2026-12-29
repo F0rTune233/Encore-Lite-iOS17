@@ -17,8 +17,8 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.54_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 54. GitHub Actions artifacts are separate from tagged releases.
+The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.55_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 55. GitHub Actions artifacts are separate from tagged releases.
 
 The latest tagged release is [v0.5.7-ios17.0-ios26.49](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.49).
 
@@ -31,6 +31,36 @@ The latest tagged release is [v0.5.7-ios17.0-ios26.49](https://github.com/F0rTun
 This branch retains the separate `dev.px86.encore-lite17` package. The extended workflow builds its library for 17.0.
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
+
+### App Store purchase routing in ios26.55
+
+The App Store page and the purchase do not always ask Apple in the same process. App Store.app's AMS requests were
+already routed per app by `withStoreVersion`; the purchase can instead be started by `appstored`: App Store.app hands
+an `ASDPurchase` to `appstored`'s `PurchaseService`, which builds a StoreServices `buyProduct` request rather than an
+AMSURLSession request. With only the App Store.app hooks, the page reported 27.2.1 while the purchase and its download
+still used the 18.7 baseline (or the real OS), so Apple could reject a newer-iOS app after the password prompt.
+
+- `-[PurchaseService startPurchase:withReplyHandler:]` and `processPurchase:withReplyHandler:` now read
+  `ASDPurchase.itemID`, `bundleID` and `buyParameters`, select the version for the app's latest minimum, and keep that
+  version active for the download.
+- In `appstored`, `appstorecomponentsd` and `itunesstored`, the `NSMutableURLRequest` hooks for
+  `setValue:forHTTPHeaderField:`, `addValue:forHTTPHeaderField:`, `setAllHTTPHeaderFields:`, `setHTTPBody:` and
+  `setURL:` rewrite `User-Agent`, `X-MMe-Client-Info` and the `buyProduct` plist body (`osVersion`, `mtOsVersion`,
+  `osBuildNumber`, `mtOsBuildNumber`), keeping `Content-Length` correct.
+- Store daemons report the chosen version through `Device`, `SSDevice` and `ISDevice` `productVersion` and
+  `buildVersion`. App Store.app keeps its existing AMS hooks, and update lists stay on the iOS 18.7 baseline.
+  `appstored` also announces the chosen version over Darwin notify so the other store daemons use it for the following
+  download.
+- A minimum is read from the purchase or request when present, otherwise from the process-cached
+  `itunes.apple.com/lookup` answer. If the lookup gives no answer, a saved credential falls back to 27.2.1; without
+  one, the 18.7 baseline stays. The credential is still required for the 26+ download and patch.
+- Diagnostics: status lines add `mreqHook`, `bodyHook` and `purchaseHook`; the action log adds
+  `purchase-route track=... bundle=... minimum=... chosen=...` and `buy-route(header|body) ...`. If a download is
+  still refused, these lines together with `install-check` distinguish a purchase refusal from install validation.
+
+The offline tests cover purchase objects (properties and dictionaries), the StoreServices headers and body,
+`Content-Length`, and the credential/no-credential choices. CI cannot verify Apple's server response; a device run is
+still needed.
 
 ### iOS 26 interface review in ios26.54
 
@@ -353,6 +383,9 @@ iOS 18.7 / 22H20 (minimum up to 18.7), or iOS 27.2.1 / 24B156 (minimum 26 or lat
 the standard iOS 17 build reports up to 18.7. In the extended build, App Store page scripts see 27.2.1 when a credential
 is ready, 18.7 otherwise. An old `/private/var/tmp/encore-installer.off` file is ignored and removed at install. The
 credential manager is unaffected.
+
+The same per-app version is applied to `appstored`'s `PurchaseService` and StoreServices buy request, so the purchase,
+the download and install validation agree (see [App Store purchase routing in ios26.55](#app-store-purchase-routing-in-ios2655)).
 
 **Apps You Can Update** does not read the App Store update list. `encore-patch` writes every installed App Store app to
 `installed-apps.plist` (bundle ID, name, installed version, minimum iOS, App Store item ID, storefront). The control app

@@ -6,7 +6,7 @@ or later. The source is GPL-3.0; no Apple closed-source binaries are included.
 
 ## Current development build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.54** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.55** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. Page coverage is relative to the window safe area. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
@@ -19,6 +19,15 @@ the current release. It is the RootHide package `dev.px86.encore-lite17` for `ip
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.55
+
+- **App Store purchases are routed in `appstored`, not only in App Store.app.** The `PurchaseService` purchase and
+  StoreServices `buyProduct` headers and body now use the per-app version (17.0, 18.7, or 27.2.1 with a credential).
+  A 26+ app no longer passes the page check and password prompt only to be refused with "requires a newer iOS".
+- **Store daemons report the chosen version** through `Device`, `SSDevice` and `ISDevice`, while update lists stay on
+  the iOS 18.7 baseline. Status lines add `mreqHook`, `bodyHook` and `purchaseHook`; the action log adds
+  `purchase-route` and `buy-route(header)` / `buy-route(body)`.
 
 ## What changed in ios26.37
 
