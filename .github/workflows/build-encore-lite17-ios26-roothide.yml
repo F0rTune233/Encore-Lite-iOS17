@@ -1,4 +1,4 @@
-name: Build Encore Lite 17 + iOS 26 Extended (0.4.15, Dopamine-RootHide)
+name: Build Encore Lite 17 + iOS 26 Extended (Dopamine-RootHide)
 
 on:
   workflow_dispatch:

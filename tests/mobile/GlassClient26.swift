@@ -14,8 +14,21 @@ import UIKit
                 .glassEffect(.clear.tint(.blue), in: Circle())
                 .glassEffectUnion(id: 1, namespace: namespace)
             Button("OK") {}.buttonStyle(.glass(.clear))
-            Button("Done") {}.buttonStyle(.glassProminent)
+            Button(role: .confirm) {}.buttonStyle(.glassProminent).buttonSizing(.flexible)
+            Button(role: .close) {}.labelReservedIconWidth(20).labelIconToTitleSpacing(6)
         }
+    }
+}
+
+@MainActor public struct AccessorySample: View {
+    private struct Accessory: View {
+        @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+        var body: some View { Text(placement == .expanded ? "Expanded" : "Inline") }
+    }
+    public var body: some View {
+        Text("List")
+            .tabViewBottomAccessory { Accessory() }
+            .safeAreaBar(edge: .top) { Text("Toolbar") }
     }
 }
 

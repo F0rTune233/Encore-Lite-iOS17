@@ -28,6 +28,8 @@ SDK = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'],
 ROOTHIDE = '--roothide' in sys.argv
 RELEASE = '--release' in sys.argv
 IOS26 = '--ios26' in sys.argv
+IOS26_REVISION = 39
+BASE_VERSION = re.search(r'^Version: ([0-9.]+)-ios', (HERE / 'package/control').read_text(), re.M)[1]
 IOS = ['-target', 'arm64-apple-ios16.0', '-isysroot', SDK, '-O2', '-DENCORE_SYSTEM=17', *(['-DENCORE_IOS26'] if IOS26 else [])]
 CHOSEN = tuple(a for a in sys.argv[1:] if a not in ('--roothide', '--release', '--ios26'))
 SYSTEMS = CHOSEN or ('17.0', '17.1', '17.2', '17.3')            # encore-patch takes the folder of the phone's version (forSystem in main.mm)
@@ -94,6 +96,9 @@ def app():
     run('clang', *IOS, '-fobjc-arc', '-Wall', source / 'EncoreLite.m', '-lz', '-o', out / 'EncoreLite',
         *(x for f in ('UIKit', 'Foundation', 'CoreGraphics', 'UserNotifications', 'WebKit') for x in ('-framework', f)))
     info = plistlib.loads((source / 'Info.plist').read_bytes())
+    info['CFBundleShortVersionString'] = BASE_VERSION
+    if IOS26:
+        info['CFBundleVersion'] = str(IOS26_REVISION)
     (out / 'Info.plist').write_bytes(plistlib.dumps(info))
     for name in ('AppIcon60x60@2x', 'AppIcon60x60@3x', 'mark@2x', 'mark@3x'): shutil.copy(source / 'icons' / (name + '.png'), out)
     for table in sorted(source.glob('*.lproj/Localizable.strings')):
@@ -175,7 +180,11 @@ def main():
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
             **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
     if IOS26:
-        control_ = re.sub(r'(?m)^(Version: .*)$', r'\1-ios26.38', control_)
+        control_ = re.sub(r'(?m)^(Version: .*)$', rf'\1-ios26.{IOS26_REVISION}', control_)
+        control_ = re.sub(r'(?ms)^Description: .*?(?=^Installed-Size:)', (
+            'Description: Encore Lite for iOS 17.0 with experimental iOS 26 compatibility.\n'
+            ' Automatically adapts newer apps and supplies SwiftUI and UIKit glass fallbacks.\n'
+            ' Some apps and system features remain incompatible.\n'), control_)
         # decrypt.day is gone. Remove its old switch, which could still make the
         # App Store tweak or installer look for it, and reload the App Store.
         extra_post = (
@@ -187,6 +196,14 @@ def main():
     if CHOSEN and not RELEASE: control_ = re.sub(r'(?m)^(Version: .*)$', r'\1~test%d' % (time.time() // 60), control_)
     meta['control'] = (control_.encode(), 0o644)
     version = next(line[9:] for line in control_.splitlines() if line.startswith('Version: '))
+    if IOS26:
+        app_info = plistlib.loads(data[JB + 'Applications/EncoreLite.app/Info.plist'][0])
+        assert version.split('~')[0] == f"{app_info['CFBundleShortVersionString']}-ios17.0-ios26.{app_info['CFBundleVersion']}"
+        for target in SYSTEMS:
+            lib = data[JB + f'usr/lib/encore-lite/{target}/EncoreApps16.dylib'][0]
+            for selector in (b'glassButtonConfiguration', b'clearGlassButtonConfiguration',
+                             b'prominentGlassButtonConfiguration', b'prominentClearGlassButtonConfiguration'):
+                assert selector + b'\0' in lib, (target, selector)
     deb = b'!<arch>\n'
     for name, content in (('debian-binary', b'2.0\n'), ('control.tar.xz', archive(meta)), ('data.tar.xz', archive(data))):
         deb += ('%-16s%-12d%-6d%-6d%-8s%-10d`\n' % (name, TIME, 0, 0, '100644', len(content))).encode() + content + b'\n' * (len(content) % 2)

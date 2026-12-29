@@ -17,6 +17,9 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
+The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.39_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 39. GitHub Actions artifacts are separate from tagged releases.
+
 The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37)
 (CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513)). It is the RootHide package
 `dev.px86.encore-lite17_0.4.15-ios17.0-ios26.37_iphoneos-arm64e.deb`.
@@ -28,8 +31,25 @@ The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/
 ## Extended branch and upstream 0.5.x
 
 This branch retains the separate `dev.px86.encore-lite17` package. The extended workflow builds its library for 17.0.
-The [upstream 0.5.5 package](https://github.com/px86-dev/Encore-Lite/blob/45d16b318bd9a456edacd2f6c94522c17086477b/tweak/package/control)
+The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
+
+### Selected changes in ios26.39
+
+The comparison uses upstream main at [299a9d6](https://github.com/px86-dev/Encore-Lite/commit/299a9d6605dbff9cf04c24a26c7b33092bcaa374).
+The [0.6.0 version change](https://github.com/px86-dev/Encore-Lite/commit/eb50ef5) is on the merged PR branch.
+Subsequent mainline commits set the version to 0.5.6 and then 0.5.7.
+
+- Adapted the default glass shape sizing, safe area bar material, bottom accessory placement,
+  customizable toolbar overload and button role labels from
+  [Glass17.swift](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/ios17/compat/Glass17.swift).
+  The role markers assume iOS 17's one-byte layout. The default button initializer passes only known
+  roles to iOS 17 and uses localized labels for Done, Close, Cancel and Delete.
+- Flexible glass buttons expand within their available width. Icon width and spacing reach fallback labels.
+  The list index, slider thumb and toolbar visibility modifiers keep the native iOS 17 appearance.
+- The fork already has the widget polling and network changes, empty shader snapshot fallback,
+  Metal library retargeting, version comparison and pending-update invalidation. Its iOS 17 runtime,
+  package layout and update policy are retained. The iOS 16 SwiftUI availability changes do not apply.
 
 Synced from upstream 0.5.0 through 0.5.6:
 
@@ -72,7 +92,7 @@ Not synced: the upstream combined installer/package layout and build without Xco
 (`packs.cpp`, used only by the iOS 16 modern runtime build), the 0.5.3 state-folder/no-op run handling, and the 0.5.5
 library-driven patch classification and "Patch Anyway" (they depend on the unified package and launcher changes).
 
-## Liquid Glass on iOS 17.0 (ios26.38)
+## Liquid Glass on iOS 17.0
 
 The iOS 17.0 runtime approximates explicit glass calls with native materials, a translucent wash, a gradient
 rim and press highlights. SwiftUI supports the default capsule, custom shapes, configurable glass buttons,

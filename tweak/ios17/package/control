@@ -1,6 +1,6 @@
 Package: dev.px86.encore-lite17
 Name: Encore Lite (iOS 17)
-Version: 0.4.15-ios17.0
+Version: 0.5.7-ios17.0
 Architecture: @ARCHITECTURE@
 Section: Tweaks
 Maintainer: Encore-Lite iOS 17 port

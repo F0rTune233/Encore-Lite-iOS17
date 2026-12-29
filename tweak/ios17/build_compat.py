@@ -252,8 +252,19 @@ GLASS_MODIFIERS = {
     '_$s7SwiftUI4ViewPAAE16glassEffectUnion2id9namespaceQrqd__Sg_AA9NamespaceV2IDVtSHRd__lF',
     '_$s7SwiftUI4ViewPAAE21glassEffectTransitionyQrAA05GlasseF0VF',
 }
-REQUIRED_UI.update(GLASS_MODIFIERS | {s + 'QOMQ' for s in GLASS_MODIFIERS})
+BAR_MODIFIERS = {
+    '_$s7SwiftUI26CustomizableToolbarContentPAAE26sharedBackgroundVisibilityyQrAA0H0OF',
+    '_$s7SwiftUI4ViewPAAE12buttonSizingyQrAA06ButtonE0VF',
+    '_$s7SwiftUI4ViewPAAE03tabC15BottomAccessory7contentQrqd__yXE_tAaBRd__lF',
+    '_$s7SwiftUI4ViewPAAE03tabC15BottomAccessory9isEnabled7contentQrSb_qd__yXEtAaBRd__lF',
+}
+for modifier in GLASS_MODIFIERS | BAR_MODIFIERS:
+    REQUIRED_UI.update({modifier, modifier + 'QOMQ'})
 REQUIRED_UI.update({
+    '_$s7SwiftUI6ButtonVA2A07DefaultC5LabelVRszrlE4role6actionACyAEGAA0C4RoleV_yyctcfC',
+    '_$s7SwiftUI10ButtonRoleV5closeACvgZ', '_$s7SwiftUI10ButtonRoleV7confirmACvgZ',
+    '_$s7SwiftUI31TabViewBottomAccessoryPlacementOMn',
+    '_$s7SwiftUI12ButtonSizingVMn',
     '_$s7SwiftUI23DefaultGlassEffectShapeVACycfC',
     '_$s7SwiftUI23DefaultGlassEffectShapeVMa',
     '_$s7SwiftUI23DefaultGlassEffectShapeVMn',
@@ -765,8 +776,10 @@ def main():
                             '-parse-as-library', '-emit-object', ROOT / 'tests/mobile/GlassClient26.swift',
                             '-o', client], check=True)
             names = subprocess.check_output(['nm', '-u', client], text=True).split()
-            glass = {n for n in names if 'glass' in n.lower() and n.startswith(('_$s', '_OBJC_'))}
-            print('iOS 26 SDK glass imports:', len(glass))
+            features = ('glass', 'buttonsizing', 'buttonrole', 'defaultc5label', 'bottomaccessory',
+                        'labelreservediconwidth', 'labelicontotitlespacing', 'safeareabar')
+            glass = {n for n in names if n.startswith(('_$s', '_OBJC_')) and any(f in n.lower() for f in features)}
+            print('iOS 26 SDK glass and bar imports:', len(glass))
             if GLASS_EFFECT not in glass or glass - real - have17:
                 sys.exit('Check iOS 26 glass imports: ' + ', '.join(sorted(glass - real - have17)))
             if 'mobile/SymbolTransforms.m' not in use or 'mobile/OSVersion.m' not in use:

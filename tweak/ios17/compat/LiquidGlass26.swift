@@ -1,11 +1,13 @@
 // iOS 26 SwiftUI compatibility on iOS 17. The surface is drawn behind
 // its content, preserving the specified shape, intrinsic size and hit area.
 import SwiftUI
+import UIKit
 
 // Clients that omit "in:" still import this type and its Shape conformance.
 public struct DefaultGlassEffectShape: Shape, Sendable {
     nonisolated public init() {}
     nonisolated public func path(in rect: CGRect) -> Path { Capsule().path(in: rect) }
+    nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { Capsule().sizeThatFits(proposal) }
 }
 
 public struct Glass: Equatable, Sendable {
@@ -260,6 +262,7 @@ private struct EncoreGlassButton: ButtonStyle {
     let prominent: Bool
     @Environment(\.isEnabled) private var enabled
     @Environment(\.controlSize) private var size
+    @Environment(\.encoreButtonSizing) private var sizing
 
     func makeBody(configuration: Configuration) -> some View {
         let compact = size == .small || size == .mini
@@ -267,6 +270,7 @@ private struct EncoreGlassButton: ButtonStyle {
         configuration.label
             .padding(.horizontal, compact ? 10 : (large ? 20 : 14))
             .padding(.vertical, compact ? 4 : (large ? 12 : 7))
+            .frame(maxWidth: sizing == .flexible ? .infinity : nil)
             .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
             .contentShape(Capsule())
             .background {
@@ -286,6 +290,60 @@ extension PrimitiveButtonStyle where Self == GlassButtonStyle {
 
 extension PrimitiveButtonStyle where Self == GlassProminentButtonStyle {
     public static var glassProminent: GlassProminentButtonStyle { GlassProminentButtonStyle() }
+}
+
+// Additional iOS 26 entry points from px86-dev/Encore-Lite's Glass17.swift.
+// Keep values scoped to their subtree, including placement only inside
+// the accessory. The iOS 17 tab bar always remains expanded.
+public enum TabViewBottomAccessoryPlacement: Hashable, Sendable { case inline, expanded }
+public struct ButtonSizing: Hashable, Sendable {
+    private let value: UInt8
+    public static var automatic: Self { Self(value: 0) }
+    public static var flexible: Self { Self(value: 1) }
+    public static var fitted: Self { Self(value: 2) }
+}
+private enum AccessoryKey: EnvironmentKey {
+    static let defaultValue: TabViewBottomAccessoryPlacement? = nil
+}
+private enum SizingKey: EnvironmentKey { static let defaultValue = ButtonSizing.automatic }
+private enum IconWidthKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+private enum IconSpacingKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+
+extension EnvironmentValues {
+    fileprivate var encorePlacement: TabViewBottomAccessoryPlacement? {
+        get { self[AccessoryKey.self] }
+        set { self[AccessoryKey.self] = newValue }
+    }
+    fileprivate var encoreButtonSizing: ButtonSizing {
+        get { self[SizingKey.self] }
+        set { self[SizingKey.self] = newValue }
+    }
+    fileprivate var encoreIconWidth: CGFloat? {
+        get { self[IconWidthKey.self] }
+        set { self[IconWidthKey.self] = newValue }
+    }
+    fileprivate var encoreIconSpacing: CGFloat? {
+        get { self[IconSpacingKey.self] }
+        set { self[IconSpacingKey.self] = newValue }
+    }
+    public var tabViewBottomAccessoryPlacement: TabViewBottomAccessoryPlacement? { encorePlacement }
+    public var buttonSizing: ButtonSizing { encoreButtonSizing }
+    public var labelReservedIconWidth: CGFloat? { encoreIconWidth }
+    public var labelIconToTitleSpacing: CGFloat? { encoreIconSpacing }
+}
+
+extension View {
+    nonisolated public func buttonSizing(_ sizing: ButtonSizing) -> some View {
+        environment(\.encoreButtonSizing, sizing)
+    }
+    nonisolated public func labelReservedIconWidth(_ value: CGFloat) -> some View {
+        environment(\.encoreIconWidth, value)
+    }
+    nonisolated public func labelIconToTitleSpacing(_ value: CGFloat) -> some View {
+        environment(\.encoreIconSpacing, value)
+    }
+    nonisolated public func listSectionIndexVisibility(_ visibility: Visibility) -> some View { self }
+    nonisolated public func sliderThumbVisibility(_ visibility: Visibility) -> some View { self }
 }
 
 public struct TabBarMinimizeBehavior: Hashable, Sendable {
@@ -329,13 +387,15 @@ extension View {
     }
     // Keep controls reachable on iOS 17 even without the collapsing tab bar.
     nonisolated public func tabViewBottomAccessory<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        self.safeAreaInset(edge: .bottom, spacing: 0, content: content)
+        self.safeAreaInset(edge: .bottom, spacing: 0) {
+            content().environment(\.encorePlacement, .expanded).background(.bar)
+        }
     }
     nonisolated public func tabViewBottomAccessory<Content: View>(
         isEnabled: Bool, @ViewBuilder content: () -> Content
     ) -> some View {
         self.safeAreaInset(edge: .bottom, spacing: 0) {
-            if isEnabled { content() }
+            if isEnabled { content().environment(\.encorePlacement, .expanded).background(.bar) }
         }
     }
     nonisolated public func scrollEdgeEffectStyle(_ style: ScrollEdgeEffectStyle?, for edges: Edge.Set) -> some View {
@@ -356,7 +416,7 @@ extension View {
         spacing: CGFloat? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        self.safeAreaInset(edge: edge, alignment: alignment, spacing: spacing, content: content)
+        self.safeAreaInset(edge: edge, alignment: alignment, spacing: spacing) { content().background(.bar) }
     }
     nonisolated public func safeAreaBar<Content: View>(
         edge: HorizontalEdge,
@@ -364,7 +424,7 @@ extension View {
         spacing: CGFloat? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        self.safeAreaInset(edge: edge, alignment: alignment, spacing: spacing, content: content)
+        self.safeAreaInset(edge: edge, alignment: alignment, spacing: spacing) { content().background(.bar) }
     }
     nonisolated public func navigationSubtitle(_ subtitle: Text) -> some View {
         self
@@ -407,22 +467,49 @@ extension ToolbarContent {
     }
 }
 
+extension CustomizableToolbarContent {
+    nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some CustomizableToolbarContent {
+        self
+    }
+}
+
 extension ButtonRole {
-    public static var close: ButtonRole { .cancel }
-    public static var confirm: ButtonRole { .cancel }
+    // Upstream's two markers distinguish new roles on the iOS 17 one-byte
+    // layout. Keep the actual cancel and destructive values reserved.
+    fileprivate static func encoreRole(_ marker: UInt8) -> ButtonRole {
+        guard MemoryLayout<ButtonRole>.size == 1 else { return .cancel }
+        return unsafeBitCast(marker, to: ButtonRole.self)
+    }
+    public static var close: ButtonRole { encoreRole(102) }
+    public static var confirm: ButtonRole { encoreRole(101) }
 }
 
 public struct DefaultButtonLabel: View {
     private var role: ButtonRole
     fileprivate init(role: ButtonRole) { self.role = role }
 
+    @Environment(\.encoreIconWidth) private var width
+    @Environment(\.encoreIconSpacing) private var spacing
+
     public var body: some View {
-        Image(systemName: role == .destructive ? "trash" : "xmark")
+        let words: (String, String) = role == .destructive ? ("Delete", "trash")
+            : role == .cancel ? ("Cancel", "xmark")
+            : role == ButtonRole.encoreRole(101) ? ("Done", "checkmark") : ("Close", "xmark")
+        let title = Bundle(for: UIView.self).localizedString(forKey: words.0, value: words.0, table: nil)
+        if width != nil || spacing != nil {
+            HStack(spacing: spacing) {
+                Image(systemName: words.1).frame(width: width.map { max(0, $0) }).accessibilityHidden(true)
+                Text(title)
+            }
+        } else {
+            Label(title, systemImage: words.1)
+        }
     }
 }
 
 extension Button where Label == DefaultButtonLabel {
     public init(role: ButtonRole, action: @escaping () -> Void) {
-        self.init(role: role, action: action, label: { DefaultButtonLabel(role: role) })
+        let native = role == .destructive || role == .cancel ? role : nil
+        self.init(role: native, action: action, label: { DefaultButtonLabel(role: role) })
     }
 }
