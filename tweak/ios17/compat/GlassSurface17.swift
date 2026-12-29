@@ -142,6 +142,14 @@ struct EncoreScrollEdgeConfig: Equatable {
     var trailing: UInt8 = 0
     var hidden: Edge.Set = []
 
+    init() {}
+    init(kind: UInt8, edges: Edge.Set) {
+        if edges.contains(.top) { top = kind }
+        if edges.contains(.bottom) { bottom = kind }
+        if edges.contains(.leading) { leading = kind }
+        if edges.contains(.trailing) { trailing = kind }
+    }
+
     func active(_ edge: Edge) -> UInt8 {
         if hidden.contains(Edge.Set(edge)) { return 0 }
         switch edge {
@@ -290,10 +298,9 @@ struct EncoreScrollEdgeStyleModifier: ViewModifier {
             .overlayPreferenceValue(EncoreScrollEdgePrefKey.self) { pref in
                 let suppressed = envHidden.union(pref.hidden).subtracting(pref.unhidden)
                 let drawEdges = edges.subtracting(suppressed).subtracting(pref.owned)
-                var cfg = EncoreScrollEdgeConfig()
-                cfg.set(kind, for: drawEdges)
-                let active = kind != 0 && !drawEdges.isEmpty
-                if active { EncoreScrollEdgeOverlay(config: cfg) }
+                if kind != 0 && !drawEdges.isEmpty {
+                    EncoreScrollEdgeOverlay(config: EncoreScrollEdgeConfig(kind: kind, edges: drawEdges))
+                }
             }
             .transformPreference(EncoreScrollEdgePrefKey.self) { value in
                 if kind != 0 { value.owned.formUnion(edges) }
