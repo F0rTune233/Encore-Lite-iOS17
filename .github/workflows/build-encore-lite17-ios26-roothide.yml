@@ -87,7 +87,7 @@ jobs:
           "$RUNNER_TEMP/check-container"
           xcrun swiftc -parse-as-library -import-objc-header "$src/ContainerAccess17.h" \
             "$src/DatabaseChecks17.swift" "$RUNNER_TEMP/container.o" \
-            "$src/LocalChecks17.swift" "$src/GlassSurface17.swift" \
+            "$src/LocalChecks17.swift" "$src/GlassSurface17.swift" "$src/WriterGeometry17.swift" \
             tests/mobile/CheckLocal17.swift -o "$RUNNER_TEMP/check-local"
           "$RUNNER_TEMP/check-local"
 
@@ -234,4 +234,13 @@ jobs:
         with:
           name: encore-lite17-ios26-roothide-deb
           path: build/ios17/*.deb
+          if-no-files-found: error
+
+      - name: Inventory iOS 26 SDK declarations and public UI symbols
+        run: python3 -u tests/mobile/Inventory26.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios26-inventory
+          path: ios26-inventory/
           if-no-files-found: error

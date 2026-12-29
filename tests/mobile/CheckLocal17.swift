@@ -4,6 +4,42 @@ import SwiftUI
 import AppKit
 
 @main struct CheckLocal17 {
+    @MainActor static func checkFormatLayout(dark: Bool) throws {
+        let glyph = CGRect(x: 9, y: 14, width: 26, height: 16)
+        let cloud = CGRect(x: 9, y: 13, width: 26, height: 18)
+        let slot = CGRect(x: 0, y: 0, width: 44, height: 44)
+        let inner = EncoreWriterGeometry.inner(glyph, in: cloud)!
+        precondition(cloud.insetBy(dx: 2, dy: 2).contains(inner))
+        precondition(EncoreWriterGeometry.inner(inner, in: cloud) == nil)
+        precondition(EncoreWriterGeometry.pair(in: slot, cloud: cloud,
+            glyph: glyph.offsetBy(dx: 44, dy: 0), rtl: false) == nil)
+        for width in [32, 36, 40, 44, 52, 64] {
+            for rtl in [true, false] {
+                let bounds = CGRect(x: 0, y: 0, width: width, height: 44)
+                let (a, b) = EncoreWriterGeometry.pair(in: bounds, cloud: cloud, glyph: glyph, rtl: rtl)!
+                precondition(bounds.contains(a) && bounds.contains(b) && !a.intersects(b))
+                precondition((a.midX > b.midX) == rtl)
+            }
+        }
+        let (a, b) = EncoreWriterGeometry.pair(in: slot, cloud: cloud, glyph: glyph, rtl: false)!
+        let preview = ZStack(alignment: .topLeading) {
+            EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil)
+            Image(systemName: "cloud").resizable().scaledToFit()
+                .frame(width: a.width, height: a.height).position(x: a.midX, y: a.midY)
+            Text("TXT").font(.system(size: 11, weight: .semibold)).minimumScaleFactor(0.5).lineLimit(1)
+                .frame(width: b.width, height: b.height).position(x: b.midX, y: b.midY)
+            Image(systemName: "ellipsis").position(x: 67, y: 22)
+        }
+        .frame(width: 90, height: 44)
+        .padding(8).background(dark ? Color.black : Color.white)
+        .environment(\.colorScheme, dark ? .dark : .light)
+        let renderer = ImageRenderer(content: preview)
+        renderer.scale = 3
+        let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+        let file = dark ? "glass-dark-compact.png" : "glass-light-compact.png"
+        try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: file))
+        print("Verified overlapping icon geometries, RTL and compact glass", dark)
+    }
     @MainActor static func verifyGlassBacking(dark: Bool) throws {
         // Render the same glass over opposite backdrops. A nonzero blur
         // radius is not sufficient: even the corners must hide the content.
@@ -136,11 +172,11 @@ import AppKit
         print("Isolated writes, SQLite, preferences and error handling passed")
         for dark in [false, true] {
             try verifyGlassBacking(dark: dark)
+            try checkFormatLayout(dark: dark)
             try verifyScrollEdgeEffects(dark: dark)
-            let sample = HStack(spacing: 0) {
+            let sample = _VariadicView.Tree(EncoreBarItems()) {
                 Image(systemName: "cloud").frame(width: 44, height: 34)
                     .background { EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil) }
-                EncoreToolbarGap(fixed: true)
                 Text("TXT").frame(width: 44, height: 34)
                     .background { EncoreGlassSurface(shape: Capsule(), clear: true, tint: .blue) }
             }

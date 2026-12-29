@@ -106,20 +106,29 @@ struct EncoreGlassSurface<S: Shape>: View {
                 if !opaque {
                     LinearGradient(
                         stops: [
-                            .init(color: .white.opacity(pressed ? 0.42 : (clear ? 0.14 : 0.24)), location: 0.0),
-                            .init(color: .white.opacity(pressed ? 0.14 : (clear ? 0.02 : 0.05)), location: 0.36),
+                            .init(color: .white.opacity(pressed ? 0.22 : (clear ? 0.06 : 0.10)), location: 0.0),
+                            .init(color: .white.opacity(pressed ? 0.09 : (clear ? 0.01 : 0.035)), location: 0.23),
                             .init(color: .black.opacity(dark ? 0.10 : 0.04), location: 0.74),
                             .init(color: .white.opacity(pressed ? 0.22 : (dark ? 0.10 : 0.16)), location: 1.0),
                         ],
                         startPoint: .top, endPoint: .bottom)
+                    GeometryReader { area in
+                        let radius = max(1, area.size.width * 0.64)
+                        RadialGradient(colors: [.white.opacity(pressed ? 0.30 : (clear ? 0.12 : 0.19)),
+                                                .white.opacity(0)],
+                                       center: UnitPoint(x: pressed && !reduceMotion ? 0.54 : 0.22, y: -0.14),
+                                       startRadius: 0, endRadius: radius)
+                    }
                 }
             }
             .clipShape(shape)
             // Keep shadows off the material itself so it can sample the backdrop.
             shape.stroke(LinearGradient(
-                colors: [glint, shade, caustic, shade],
+                stops: [.init(color: glint, location: 0), .init(color: shade, location: 0.23),
+                        .init(color: edge.opacity(0.05), location: 0.55),
+                        .init(color: caustic, location: 0.87), .init(color: glint, location: 1)],
                 startPoint: .topLeading, endPoint: .bottomTrailing),
-                lineWidth: high ? 3 : 2)
+                lineWidth: high ? 3 : 1.7)
                 .clipShape(shape)
                 .shadow(color: .black.opacity(dark ? 0.34 : 0.18), radius: 2.5, y: 1)
             if !(high && !dark) {
@@ -342,6 +351,22 @@ struct EncoreScrollEdgeHideModifier: ViewModifier {
                     value.unhidden.formUnion(edges)
                 }
             }
+    }
+}
+
+// Use one row/column before erasing content or applying a background.
+// A TupleView passed straight to an inset otherwise has no layout policy.
+struct EncoreBarItems: _VariadicView_UnaryViewRoot {
+    var vertical = false
+    var gap: CGFloat = 10
+    func body(children: _VariadicView.Children) -> some View {
+        if children.count <= 1 {
+            ForEach(children) { $0 }
+        } else if vertical {
+            VStack(spacing: gap) { ForEach(children) { $0 } }
+        } else {
+            HStack(spacing: gap) { ForEach(children) { $0 } }
+        }
     }
 }
 

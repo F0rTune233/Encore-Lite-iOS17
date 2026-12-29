@@ -329,6 +329,8 @@ REQUIRED_UI.update({
 })
 IOS26_EXTRA_WANTED = [
     *sorted(REQUIRED_UI),
+    '_$ss28SingleValueEncodingContainerPss07UnkeyedcD0RzrlE6encodeyys6Int128VKF',
+    '_$ss28SingleValueEncodingContainerPss07UnkeyedcD0RzrlE6encodeyys7UInt128VKF',
     *IOS26_FORCE_LOAD_MARKERS,
     '_swift_getFixedArrayTypeMetadata',
     # The newer compiler can emit this as a weak import even when the SDK
@@ -381,6 +383,8 @@ if IOS26:
         ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
         ('EncoreBarBadge26', ['../tweak/ios17/compat/BarBadge26.swift'], 'UIKit', []),
         ('EncoreTabTrait26', ['../tweak/ios17/compat/TabTrait26.swift'], 'UIKit', []),
+        ('EncoreWriterChrome', ['../tweak/ios17/compat/WriterGeometry17.swift',
+                                '../tweak/ios17/compat/WriterChrome17.swift'], None, []),
         ('EncoreTipPopover26', ['../tweak/ios17/compat/TipPopover26.swift'], 'TipKit', []),
         ('EncoreSymbolTransition26', ['../tweak/ios17/compat/SymbolTransition26.swift'], 'UIKit',
          ['-import-objc-header', str(HERE / 'compat/SymbolTransition26.h')]),
@@ -585,7 +589,7 @@ def main():
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26',
+        if name in ('EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreWriterChrome',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',

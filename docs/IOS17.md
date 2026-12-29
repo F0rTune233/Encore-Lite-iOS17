@@ -17,8 +17,8 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.45_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 45. GitHub Actions artifacts are separate from tagged releases.
+The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.50_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 50. GitHub Actions artifacts are separate from tagged releases.
 
 The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37)
 (CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513)). It is the RootHide package
@@ -33,6 +33,19 @@ The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/
 This branch retains the separate `dev.px86.encore-lite17` package. The extended workflow builds its library for 17.0.
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
+
+### iOS 26 interface review in ios26.50
+
+The SDK inventory artifact separates availability annotations from public symbol graphs. Name matches
+do not verify drawing, hit testing, callbacks or runtime availability. Inspect module errors in summary.json.
+The toolbar fallback lays out multiple safe-area children along the bar. Explicit shared backgrounds
+can be drawn for direct items with recognizable content and placement. Unknown layouts are preserved.
+The container blends nearby horizontal glass shapes and interactive highlights follow touches.
+
+The Writer adapter is restricted to the writer bundle and named UIKit layouts. It adjusts colliding
+decorative glyphs and draws a fading material behind the bottom actions. Changes to the view hierarchy
+can disable the fallback. Check the editor with and without the keyboard, during sync, while paging and
+in split view on iOS 17.0. The compact test renders geometry on macOS and does not exercise the app.
 
 ### UIKit bars, corners, glass buttons and UI modifiers in ios26.41 through ios26.45
 

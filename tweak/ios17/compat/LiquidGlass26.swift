@@ -217,19 +217,6 @@ private struct EncoreGlassGroup: Identifiable {
     }
 }
 
-private struct EncoreGlassContainerLayout: _VariadicView_UnaryViewRoot {
-    let spacing: CGFloat
-    func body(children: _VariadicView.Children) -> some View {
-        if children.count <= 1 {
-            ForEach(children) { $0 }
-        } else {
-            HStack(spacing: spacing) {
-                ForEach(children) { $0 }
-            }
-        }
-    }
-}
-
 public struct GlassEffectContainer<Content: View>: View {
     private let content: Content
     private let spacing: CGFloat
@@ -240,7 +227,7 @@ public struct GlassEffectContainer<Content: View>: View {
     }
 
     public var body: some View {
-        _VariadicView.Tree(EncoreGlassContainerLayout(spacing: spacing)) { content }
+        _VariadicView.Tree(EncoreBarItems()) { content }
             .environment(\.encoreGlassContainer, true)
             .backgroundPreferenceValue(EncoreGlassMembers.self) { members in
                 if !members.isEmpty {
@@ -259,6 +246,13 @@ public struct GlassEffectContainer<Content: View>: View {
             .backgroundPreferenceValue(EncoreHasGlassChildren.self) { hasChildren in
                 if !hasChildren {
                     EncoreGlassBase(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), container: true)
+                } else {
+                    GeometryReader { area in
+                        if EncoreGlassBacking.resolve(area.size) == .cover {
+                            EncoreGlassBase(shape: Rectangle(), container: true)
+                        }
+                    }
+                    .allowsHitTesting(false)
                 }
             }
             .transformPreference(EncoreGlassMembers.self) { $0.removeAll() }
@@ -593,7 +587,7 @@ extension View {
     // Present the accessory in a floating glass capsule above the tab bar.
     nonisolated public func tabViewBottomAccessory<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         self.safeAreaInset(edge: .bottom, spacing: 6) {
-            content()
+            _VariadicView.Tree(EncoreBarItems()) { content() }
                 .environment(\.encorePlacement, .expanded)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 12)
@@ -607,7 +601,7 @@ extension View {
     ) -> some View {
         self.safeAreaInset(edge: .bottom, spacing: 6) {
             if isEnabled {
-                content()
+                _VariadicView.Tree(EncoreBarItems()) { content() }
                     .environment(\.encorePlacement, .expanded)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .padding(.horizontal, 12)
@@ -624,10 +618,14 @@ extension View {
         modifier(EncoreScrollEdgeHideModifier(hidden: hidden, edges: edges))
     }
     nonisolated public func backgroundExtensionEffect() -> some View {
-        self
+        background(.thinMaterial, ignoresSafeAreaEdges: .all)
     }
     nonisolated public func backgroundExtensionEffect(isEnabled: Bool) -> some View {
-        self
+        background {
+            if isEnabled {
+                Rectangle().fill(.thinMaterial).ignoresSafeArea().allowsHitTesting(false)
+            }
+        }
     }
     nonisolated public func safeAreaBar<Content: View>(
         edge: VerticalEdge,
@@ -635,7 +633,9 @@ extension View {
         spacing: CGFloat? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        self.safeAreaInset(edge: edge, alignment: alignment, spacing: spacing) { content().background(.bar) }
+        self.safeAreaInset(edge: edge, alignment: alignment, spacing: spacing) {
+            _VariadicView.Tree(EncoreBarItems()) { content() }.background(.bar)
+        }
     }
     nonisolated public func safeAreaBar<Content: View>(
         edge: HorizontalEdge,
@@ -643,7 +643,9 @@ extension View {
         spacing: CGFloat? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        self.safeAreaInset(edge: edge, alignment: alignment, spacing: spacing) { content().background(.bar) }
+        self.safeAreaInset(edge: edge, alignment: alignment, spacing: spacing) {
+            _VariadicView.Tree(EncoreBarItems(vertical: true)) { content() }.background(.bar)
+        }
     }
     nonisolated public func navigationSubtitle(_ subtitle: Text) -> some View {
         self
@@ -747,15 +749,65 @@ public struct ToolbarSpacer: ToolbarContent, CustomizableToolbarContent {
     }
 }
 
+// SwiftUI 17 has no public modifier for the shared background. Unwrap only
+// direct items with a known placement and one content view. Keep opaque
+// items, custom identifiers and menu configurations intact when uncertain.
+private struct EncoreBarItem {
+    let placement: ToolbarItemPlacement
+    let id: String?
+    let view: AnyView
+
+    @MainActor private static func row<V: View>(_ content: V, visible: Bool) -> AnyView {
+        let children = _VariadicView.Tree(EncoreBarItems()) { content }
+        if !visible { return AnyView(children) }
+        return AnyView(children.padding(.horizontal, 10).frame(minHeight: 36)
+            .background { EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil) })
+    }
+
+    @MainActor init?(_ source: Any, _ visibility: Visibility) {
+        let name = String(describing: type(of: source))
+        guard visibility != .automatic,
+              name.hasPrefix("ToolbarItem<") || name.hasPrefix("ToolbarItemGroup<") else { return nil }
+        let fields = Array(Mirror(reflecting: source).children)
+        let views = fields.compactMap { $0.value as? any View }
+        guard views.count == 1, let content = views.first,
+              let p = fields.compactMap({ $0.value as? ToolbarItemPlacement }).first else { return nil }
+        placement = p
+        id = fields.compactMap { $0.value as? String }.first
+        view = Self.row(content, visible: visibility == .visible)
+    }
+}
+
+private struct EncoreBarContent<Base: ToolbarContent>: ToolbarContent {
+    let base: Base
+    let visibility: Visibility
+    nonisolated init(_ base: Base, _ visibility: Visibility) { self.base = base; self.visibility = visibility }
+    @ToolbarContentBuilder var body: some ToolbarContent {
+        let item = EncoreBarItem(base, visibility)
+        if let item { ToolbarItem(placement: item.placement) { item.view } }
+        if item == nil { base }
+    }
+}
+private struct EncoreCustomBarContent<Base: CustomizableToolbarContent>: CustomizableToolbarContent {
+    let base: Base
+    let visibility: Visibility
+    nonisolated init(_ base: Base, _ visibility: Visibility) { self.base = base; self.visibility = visibility }
+    @ToolbarContentBuilder var body: some CustomizableToolbarContent {
+        let item = EncoreBarItem(base, visibility)
+        if let item, let id = item.id { ToolbarItem(id: id, placement: item.placement) { item.view } }
+        if item?.id == nil { base }
+    }
+}
+
 extension ToolbarContent {
     nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent {
-        self
+        EncoreBarContent(self, visibility)
     }
 }
 
 extension CustomizableToolbarContent {
     nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some CustomizableToolbarContent {
-        self
+        EncoreCustomBarContent(self, visibility)
     }
 }
 

@@ -13,6 +13,31 @@ extern void encoreRefreshBarBadge17(UIBarButtonItem *item);
 extern void encoreSetVisualEffectRaw17(id host, id effect);
 enum { EncoreGlassControl = 0, EncoreGlassCover = 2 };
 
+extern void encoreWriterLayout17(NSObject *object);
+
+static void encoreWriterLayoutClass17(NSString *name, Class base, SEL selector) {
+    Class cls = NSClassFromString(name);
+    if (!cls || cls == base || ![cls isSubclassOfClass:base]) return;
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method) return;
+    void (*original)(id, SEL) = (void *)method_getImplementation(method);
+    IMP replacement = imp_implementationWithBlock(^(NSObject *object) {
+        original(object, selector);
+        encoreWriterLayout17(object);
+    });
+    // An inherited method must stay intact on the UIKit superclass.
+    class_replaceMethod(cls, selector, replacement, method_getTypeEncoding(method));
+}
+
+__attribute__((constructor))
+static void encoreInstallWriter17(void) {
+    if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.drakeet.writer"]) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        encoreWriterLayoutClass17(@"writer.ToolbarFormatIconView", UIView.class, @selector(layoutSubviews));
+        encoreWriterLayoutClass17(@"writer.WriterViewController", UIViewController.class, @selector(viewDidLayoutSubviews));
+    });
+}
+
 static char encoreDynamicCornerKey;
 static _Atomic(uintptr_t) origViewLayoutSubviewsPtr;
 static void encoreViewLayoutSubviews17(id self, SEL _cmd) {
@@ -76,7 +101,10 @@ static char encoreGlassRimKey;
 @property (nonatomic, weak) UIVisualEffectView *host;
 @property (nonatomic, strong) CAGradientLayer *edge;
 @property (nonatomic, strong) CALayer *outline;
-@property (nonatomic, strong) CALayer *highlight;
+@property (nonatomic, strong) CAGradientLayer *highlight;
+@property (nonatomic, strong) CAGradientLayer *reflection;
+@property (nonatomic, strong) CAShapeLayer *bridges;
+@property (nonatomic) BOOL retriedCorner;
 @property (nonatomic, strong) UIGestureRecognizer *observer;
 @end
 
@@ -88,6 +116,17 @@ static char encoreGlassRimKey;
 
 @implementation EncoreGlassPress17
 - (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
+- (void)moveLight:(UITouch *)touch {
+    EncoreGlassRim17 *rim = self.rim;
+    if (!rim || CGRectIsEmpty(rim.bounds) || UIAccessibilityIsReduceMotionEnabled()) return;
+    CGPoint p = [touch locationInView:rim];
+    CGFloat x = p.x / rim.bounds.size.width, y = p.y / rim.bounds.size.height;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    rim.highlight.startPoint = CGPointMake(x, y);
+    rim.highlight.endPoint = CGPointMake(x + 0.62, y + 1.25);
+    [CATransaction commit];
+}
 - (void)showHighlight:(BOOL)down {
     [CATransaction begin];
     [CATransaction setDisableActions:UIAccessibilityIsReduceMotionEnabled()];
@@ -96,9 +135,11 @@ static char encoreGlassRimKey;
     [CATransaction commit];
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self moveLight:touches.anyObject];
     [self showHighlight:YES];
 }
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self moveLight:touches.anyObject];
     [self showHighlight:CGRectContainsPoint(self.view.bounds, [touches.anyObject locationInView:self.view])];
 }
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
@@ -115,16 +156,46 @@ static char encoreGlassRimKey;
 }
 @end
 
-static BOOL encoreHasGlassChild(UIView *view, int depth) {
-    if (!view || depth > 3) return NO;
+static void encoreGlassRects(UIView *view, UIView *root, int depth, NSMutableArray<NSValue *> *rects) {
+    if (!view || depth > 5 || rects.count >= 24) return;
     for (UIView *sub in view.subviews) {
-        if ([sub isKindOfClass:EncoreGlassRim17.class]) continue;
+        if (sub.hidden || sub.alpha <= 0.01 || [sub isKindOfClass:EncoreGlassRim17.class]) continue;
         if ([sub isKindOfClass:UIVisualEffectView.class] && objc_getAssociatedObject(sub, &encoreGlassRimKey)) {
-            return YES;
+            CGRect rect = [sub convertRect:sub.bounds toView:root];
+            if (!CGRectIsEmpty(rect) && CGRectIntersectsRect(rect, root.bounds)) {
+                [rects addObject:[NSValue valueWithCGRect:rect]];
+                if (rects.count >= 24) return;
+            }
+            continue;
         }
-        if (encoreHasGlassChild(sub, depth + 1)) return YES;
+        encoreGlassRects(sub, root, depth + 1, rects);
     }
-    return NO;
+}
+
+// The spacing specifies a merge distance. Keep the actual controls and
+// hit targets stationary. Draw a narrow, curved waist in the gap only.
+static UIBezierPath *encoreGlassBridges(NSArray<NSValue *> *rects, CGFloat spacing) {
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    if (!(spacing > 0) || !isfinite(spacing)) return path;
+    for (NSUInteger i = 0; i < rects.count; ++i) {
+        for (NSUInteger j = i + 1; j < rects.count; ++j) {
+            CGRect a = rects[i].CGRectValue, b = rects[j].CGRectValue;
+            if (CGRectGetMidX(a) > CGRectGetMidX(b)) { CGRect t = a; a = b; b = t; }
+            CGFloat gap = CGRectGetMinX(b) - CGRectGetMaxX(a);
+            CGFloat h = MIN(a.size.height, b.size.height);
+            if (gap < 0 || gap >= spacing || gap > h || h > 80 || h < 14 ||
+                fabs(CGRectGetMidY(a)-CGRectGetMidY(b)) > h * 0.18) continue;
+            CGFloat r = h * 0.37 * sqrt(1.0 - gap / spacing);
+            CGFloat y = (CGRectGetMidY(a)+CGRectGetMidY(b)) / 2;
+            CGFloat l = CGRectGetMaxX(a)-r*0.55, u = CGRectGetMinX(b)+r*0.55;
+            [path moveToPoint:CGPointMake(l, y-r)];
+            [path addQuadCurveToPoint:CGPointMake(u,y-r) controlPoint:CGPointMake((l+u)/2,y)];
+            [path addLineToPoint:CGPointMake(u,y+r)];
+            [path addQuadCurveToPoint:CGPointMake(l,y+r) controlPoint:CGPointMake((l+u)/2,y)];
+            [path closePath];
+        }
+    }
+    return path;
 }
 
 @implementation EncoreGlassRim17
@@ -141,8 +212,16 @@ static BOOL encoreHasGlassChild(UIView *view, int depth) {
         _outline = [CALayer layer];
         _outline.borderColor = UIColor.whiteColor.CGColor;
         _edge.mask = _outline;
-        _highlight = [CALayer layer];
-        _highlight.backgroundColor = UIColor.whiteColor.CGColor;
+        _reflection = [CAGradientLayer layer];
+        _reflection.type = kCAGradientLayerRadial;
+        _reflection.startPoint = CGPointMake(0.22, -0.14);
+        _reflection.endPoint = CGPointMake(0.90, 0.61);
+        [self.layer addSublayer:_reflection];
+        _highlight = [CAGradientLayer layer];
+        _highlight.type = kCAGradientLayerRadial;
+        _highlight.startPoint = CGPointMake(0.5, 0.5);
+        _highlight.endPoint = CGPointMake(1.12, 1.75);
+        _highlight.colors = @[(id)UIColor.whiteColor.CGColor, (id)[UIColor.whiteColor colorWithAlphaComponent:0].CGColor];
         _highlight.opacity = 0;
         [self.layer addSublayer:_highlight];
         [self.layer addSublayer:_edge];
@@ -176,15 +255,13 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
         CGRect f = [v convertRect:v.bounds toView:win];
         NSMutableString *extra = [NSMutableString string];
         if ([v isKindOfClass:UILabel.class]) {
-            NSString *t = ((UILabel *)v).text;
-            if (t.length) [extra appendFormat:@" txt=\"%@\"", [t substringToIndex:MIN(t.length, (NSUInteger)24)]];
+            [extra appendString:@" label"];
         } else if ([v isKindOfClass:UIImageView.class]) {
             UIImage *img = ((UIImageView *)v).image;
             if (img) [extra appendFormat:@" img=%.0fx%.0f", img.size.width, img.size.height];
         } else if ([v isKindOfClass:UIButton.class]) {
             UIButton *b = (UIButton *)v;
-            NSString *t = b.currentTitle ?: b.configuration.title;
-            if (t.length) [extra appendFormat:@" btn=\"%@\"", [t substringToIndex:MIN(t.length, (NSUInteger)24)]];
+            if (b.currentTitle.length || b.configuration.title.length) [extra appendString:@" hasTitle=1"];
             if (b.currentImage || b.configuration.image) [extra appendString:@" hasImg=1"];
         } else if ([v isKindOfClass:UIVisualEffectView.class]) {
             EncoreGlassRim17 *r = objc_getAssociatedObject(v, &encoreGlassRimKey);
@@ -193,6 +270,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
         BOOL interesting = extra.length > 0 || [v isKindOfClass:UIStackView.class] ||
             [cls containsString:@"Toolbar"] || [cls containsString:@"NavigationBar"] ||
             [cls containsString:@"Glass"] || [cls containsString:@"Hosting"] ||
+            [cls containsString:@"FormatIcon"] || [cls hasSuffix:@".Fab"] ||
             [cls containsString:@"DropShadow"] || [cls containsString:@"Popover"] ||
             [cls containsString:@"Background"];
         if (interesting || depth <= 5) {
@@ -209,18 +287,23 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     walk(win, 0);
     NSString *docOut = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/encore-glass-tree.txt"];
     [out writeToFile:docOut atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    [out writeToFile:@"/private/var/tmp/encore-glass-tree.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
     UIVisualEffectView *host = self.host;
     int32_t backing = encoreGlassBacking17(self.bounds.size.width, self.bounds.size.height);
-    if (self.isContainer && host) {
+    CGRect region = host.window ? host.window.safeAreaLayoutGuide.layoutFrame : CGRectZero;
+    CGRect frame = [host convertRect:host.bounds toView:host.window];
+    BOOL coversPage = backing == EncoreGlassCover && !CGRectIsEmpty(region) &&
+        CGRectContainsRect(CGRectInset(frame, -2, -2), region);
+    self.bridges.hidden = YES;
+    if (self.isContainer && host && !coversPage) {
         // UIGlassContainerEffect is a transparent merge container whenever it
         // hosts child glass views (even tall top/bottom navigation bars >= 72pt).
-        BOOL hasGlassChildren = encoreHasGlassChild(host.contentView, 0);
-        if (hasGlassChildren) {
+        NSMutableArray<NSValue *> *children = [NSMutableArray array];
+        encoreGlassRects(host.contentView, self, 0, children);
+        if (children.count) {
             if (!self.suppressedContainerBlur) {
                 self.suppressedContainerBlur = YES;
                 encoreSetVisualEffectRaw17(host, nil);
@@ -237,7 +320,18 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
             CAGradientLayer *wash = (CAGradientLayer *)self.layer;
             wash.backgroundColor = UIColor.clearColor.CGColor;
             wash.colors = nil;
-            self.edge.hidden = self.highlight.hidden = YES;
+            self.edge.hidden = self.highlight.hidden = self.reflection.hidden = YES;
+            if (children.count > 1 && self.containerSpacing > 0) {
+                if (!self.bridges) {
+                    self.bridges = [CAShapeLayer layer];
+                    [self.layer addSublayer:self.bridges];
+                }
+                self.bridges.frame = self.bounds;
+                self.bridges.path = encoreGlassBridges(children, self.containerSpacing).CGPath;
+                self.bridges.fillColor = [UIColor.secondarySystemBackgroundColor colorWithAlphaComponent:
+                    UIAccessibilityIsReduceTransparencyEnabled() ? 1 : 0.7].CGColor;
+                self.bridges.hidden = NO;
+            }
             [CATransaction commit];
             encoreMaybeDumpGlassTree17(self);
             return;
@@ -249,7 +343,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
     BOOL reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled();
-    BOOL cover = NO;
+    BOOL cover = coversPage;
     if (backing == EncoreGlassCover) {
         UIWindow *win = host.window;
         if (!win || CGRectIsEmpty(self.bounds)) {
@@ -259,7 +353,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
             CGSize hs = host.bounds.size;
             BOOL fillsWindow = (hs.width >= ws.width - 2.0 && hs.height >= ws.height - 2.0);
             BOOL hasExplicitCorner = (!self.appliedDefaultCorner && host.layer.cornerRadius > 0.5);
-            cover = fillsWindow && !hasExplicitCorner;
+            cover = coversPage || (fillsWindow && !hasExplicitCorner);
         }
     }
     BOOL panel = (backing != EncoreGlassControl) && !cover;
@@ -293,8 +387,11 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
         if (radius <= 0 && !CGRectIsEmpty(self.bounds)) {
             radius = MIN(self.bounds.size.width, self.bounds.size.height) * 0.5;
             curve = kCACornerCurveContinuous;
-            __weak EncoreGlassRim17 *weakSelf = self;
-            dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf setNeedsLayout]; });
+            if (!self.retriedCorner) {
+                self.retriedCorner = YES;
+                __weak EncoreGlassRim17 *weakSelf = self;
+                dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf setNeedsLayout]; });
+            }
         }
     } else if (!cover && (radius <= 0 || self.appliedDefaultCorner) && host && host.layer.mask == nil && !CGRectIsEmpty(self.bounds)) {
         CGFloat half = MIN(self.bounds.size.width, self.bounds.size.height) * 0.5;
@@ -306,6 +403,13 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
+    if (cover && self.appliedDefaultCorner) {
+        self.appliedDefaultCorner = NO;
+        if (fabs(host.layer.cornerRadius - self.appliedCornerRadius) < 0.5) {
+            host.layer.cornerRadius = 0;
+            host.clipsToBounds = NO;
+        }
+    }
     if (host && !inSystemBg && !cover && radius > 0) {
         if (self.appliedDefaultCorner || host.layer.cornerRadius <= 0) {
             host.layer.cornerRadius = radius;
@@ -319,7 +423,11 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     wash.maskedCorners = self.outline.maskedCorners = masked;
     wash.cornerCurve = self.outline.cornerCurve = curve;
     self.edge.frame = self.outline.frame = self.highlight.frame = self.bounds;
-    self.outline.borderWidth = high ? 1.5 : 1.0;
+    self.outline.borderWidth = high ? 1.5 : 0.85;
+    self.reflection.frame = self.bounds;
+    self.reflection.hidden = cover || reduceTransparency;
+    self.reflection.colors = @[(id)[UIColor.whiteColor colorWithAlphaComponent:self.clearGlass ? 0.12 : 0.19].CGColor,
+        (id)[UIColor.whiteColor colorWithAlphaComponent:0.0].CGColor];
     wash.startPoint = CGPointMake(0.5, 0);
     wash.endPoint = CGPointMake(0.5, 1);
     self.edge.startPoint = CGPointZero;
@@ -328,8 +436,9 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
         : (panel ? (dark ? 0.78 : 0.84)
             : (self.prominentGlass ? 0.035 : (self.clearGlass ? 0.035 : (high ? 0.42 : 0.14))));
     wash.backgroundColor = [base colorWithAlphaComponent:baseAlpha].CGColor;
-    CGFloat topSpec = self.prominentGlass ? 0.34 : (panel ? (dark ? 0.10 : 0.20) : (self.clearGlass ? 0.14 : 0.24));
+    CGFloat topSpec = self.prominentGlass ? 0.19 : (panel ? (dark ? 0.06 : 0.12) : (self.clearGlass ? 0.06 : 0.10));
     CGFloat botCaustic = self.prominentGlass ? 0.22 : (panel ? (dark ? 0.06 : 0.10) : (dark ? 0.10 : 0.16));
+    wash.locations = @[@0, @0.23, @0.78, @1];
     wash.colors = (cover || reduceTransparency) ? nil : @[(id)[UIColor.whiteColor colorWithAlphaComponent:topSpec].CGColor,
                     (id)[tint ?: UIColor.whiteColor colorWithAlphaComponent:tint ? amount * CGColorGetAlpha(tint.CGColor) : 0.04].CGColor,
                     (id)[UIColor.blackColor colorWithAlphaComponent:dark ? 0.10 : 0.04].CGColor,
@@ -337,7 +446,8 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:self.prominentGlass ? 0.85 : (dark ? 0.64 : 0.88)].CGColor;
     id caustic = (id)[UIColor.whiteColor colorWithAlphaComponent:self.prominentGlass ? 0.45 : (dark ? 0.30 : 0.48)].CGColor;
     id shade = (id)[ink colorWithAlphaComponent:high ? 0.72 : (dark ? 0.24 : 0.20)].CGColor;
-    self.edge.colors = @[glint, shade, caustic, shade];
+    self.edge.colors = @[glint, shade, (id)[ink colorWithAlphaComponent:0.05].CGColor, caustic, glint];
+    self.edge.locations = @[@0, @0.23, @0.55, @0.87, @1];
     self.edge.hidden = self.highlight.hidden = cover;
     [CATransaction commit];
     encoreMaybeDumpGlassTree17(self);

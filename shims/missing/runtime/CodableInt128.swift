@@ -24,6 +24,34 @@ extension SingleValueEncodingContainer {
   public mutating func encode(_ value: UInt128) throws { throw _encodingUnsupported("UInt128", codingPath) }
 }
 
+#if ENCORE_IOS26
+// Some encoders share a concrete implementation between single-value and
+// unkeyed containers. Use the single-value witness for exactly representable
+// values. Never truncate, stringify numbers or call the same overload again.
+private func encoreWriteScalar<C: SingleValueEncodingContainer>(_ dest: inout C, _ number: Int64) throws {
+  try dest.encode(number)
+}
+private func encoreWriteScalar<C: SingleValueEncodingContainer>(_ dest: inout C, _ number: UInt64) throws {
+  try dest.encode(number)
+}
+extension SingleValueEncodingContainer where Self: UnkeyedEncodingContainer {
+  @_silgen_name("$ss28SingleValueEncodingContainerPss07UnkeyedcD0RzrlE6encodeyys6Int128VKF")
+  public mutating func encoreWriteSigned128(_ value: Int128) throws {
+    guard let number = Int64(exactly: value) else {
+      throw _encodingUnsupported("Int128", (self as any SingleValueEncodingContainer).codingPath)
+    }
+    try encoreWriteScalar(&self, number)
+  }
+  @_silgen_name("$ss28SingleValueEncodingContainerPss07UnkeyedcD0RzrlE6encodeyys7UInt128VKF")
+  public mutating func encoreWriteUnsigned128(_ value: UInt128) throws {
+    guard let number = UInt64(exactly: value) else {
+      throw _encodingUnsupported("UInt128", (self as any SingleValueEncodingContainer).codingPath)
+    }
+    try encoreWriteScalar(&self, number)
+  }
+}
+#endif
+
 extension UnkeyedDecodingContainer {
   public mutating func decode(_ type: Int128.Type) throws -> Int128 {
     throw _decodingUnsupported("Int128", codingPath)

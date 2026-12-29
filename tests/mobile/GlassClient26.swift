@@ -55,6 +55,22 @@ import UIKit
     [.glass(), .clearGlass(), .prominentGlass(), .prominentClearGlass()]
 }
 
+@MainActor public func inlineBar() -> some View {
+    Text("Page").safeAreaBar(edge: .bottom) {
+        Image(systemName: "cloud")
+        Text("TXT")
+    }.toolbar {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button("Cloud") {}
+            Button("Format") {}
+        }.sharedBackgroundVisibility(.visible)
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
+            Image(systemName: "ellipsis")
+        }.sharedBackgroundVisibility(.hidden)
+    }
+}
+
 @MainActor public func glassView() -> UIVisualEffectView {
     let glass = UIGlassEffect(style: .regular)
     glass.isInteractive = true

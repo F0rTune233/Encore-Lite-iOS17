@@ -1,0 +1,113 @@
+"""Inventory iOS 26 SDK declarations and selectors without shipping Apple headers.
+Declarations, Swift ABI symbols, and runtime behavior are different measurements.
+"""
+from collections import Counter
+import csv
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+swift26 = re.compile(r'@available\(\s*iOS\s+(26(?:\.\d+)*)(?=[,\s)])')
+objc26 = re.compile(r'\b(?:API_AVAILABLE|NS_AVAILABLE_IOS|NS_SWIFT_UI_ACTOR_API_AVAILABLE)\s*\((?:[^;{}]{0,280}?\bios\s*\(\s*)?(26(?:\.\d+)*)(?=[,\s)])')
+name_re = re.compile(r'\b(?:func|var|let|struct|enum|class|protocol|typealias|extension|case|actor|subscript|init)\s*([_\w.]+)?')
+def table(out, name, header, rows):
+    with (out / name).open('w', newline='', encoding='utf-8') as f:
+        w = csv.writer(f, delimiter='\t')
+        w.writerow(header)
+        w.writerows(rows)
+
+def scan(sdk, out):
+    counts = Counter()
+    rows = set()
+    for folder in ['System/Library/Frameworks', 'System/Library/SubFrameworks', 'usr/lib/swift', 'usr/include']:
+        root = sdk / folder
+        for path in root.rglob('*'):
+            sw = path.suffix == '.swiftinterface'
+            if not (sw or path.suffix == '.h') or not path.is_file(): continue
+            if sw and path.name != 'arm64-apple-ios.swiftinterface': continue
+            if 'PrivateHeaders' in path.parts: continue
+            mod = next((x.split('.')[0] for x in path.parts if x.endswith(('.framework','.swiftmodule'))), 'C')
+            text = path.read_text(errors='replace')
+            counts['swiftFiles' if sw else 'headers'] += 1
+            if sw:
+                for m in swift26.finditer(text):
+                    block = text[m.end():m.end()+950]
+                    decl = name_re.search(block)
+                    if decl:
+                        token = decl[0].strip()
+                        rows.add((mod, 'swift', m[1], token, path.name, text.count('\n', 0, m.start())+1))
+            else:
+                for m in objc26.finditer(text):
+                    line = text.count('\n', 0, m.start())+1
+                    start = max(text.rfind(';',0,m.start()), text.rfind('}',0,m.start()),m.start()-750)
+                    body = text[start+1:m.start()]
+                    method = re.search(r'[-+]\s*\([^)]*\)\s*(\w+)(.*)$',body,re.S)
+                    prop = re.search(r'@property\b[^;]+?\b(\w+)\s*$',body)
+                    if method:
+                        labels = re.findall(r'\b(\w+)\s*:',method[1]+method[2])
+                        token = ''.join(s+':' for s in labels) if labels else method[1]
+                        kind = 'selector'
+                    elif prop:
+                        token,kind = prop[1],'property'
+                    else:
+                        decl = re.search(r'@(?:interface|protocol)\s+(\w+)',text[m.end():m.end()+260])
+                        token,kind = (decl[1] if decl else '-'),'other'
+                    rows.add((mod,kind,m[1],token,path.name,line))
+    table(out, 'annotations.tsv', ['module','kind','iOS','candidate','file','line'], sorted(rows))
+    print('SDK availability markers',len(rows),dict(counts))
+    return dict(counts, annotations=len(rows))
+
+def graphs(sdk, out, native, shim):
+    # Exact public identifiers where available. Swift USRs can also represent
+    # generic requirements or inlined functions without a linkable ABI name.
+    rows = set()
+    status = {}
+    with tempfile.TemporaryDirectory() as d:
+        for mod in 'SwiftUI SwiftUICore UIKit Symbols TipKit PhotosUI SwiftData Charts WidgetKit'.split():
+            directory = Path(d)/mod
+            directory.mkdir()
+            command = ['xcrun','swift-symbolgraph-extract','-module-name',mod,'-sdk',str(sdk),
+                       '-target','arm64-apple-ios26.0','-output-dir',str(directory),
+                       '-minimum-access-level','public','-skip-inherited-docs']
+            try:
+                p = subprocess.run(command, capture_output=True, text=True, timeout=65)
+                if p.returncode:
+                    status[mod] = p.stderr[-300:]
+                    continue
+                status[mod] = 'ok'
+                for file in directory.glob('*.symbols.json'):
+                    for sym in json.loads(file.read_bytes()).get('symbols',[]):
+                        v = next((a.get('introduced',{}) for a in sym.get('availability',[])
+                                  if a.get('domain') == 'iOS' and a.get('introduced')), {})
+                        if v.get('major') != 26: continue
+                        ident = sym['identifier']['precise']
+                        name = '.'.join(sym.get('pathComponents',[]))
+                        result = 'check-objc-or-inline'
+                        if ident.startswith('s:'):
+                            key = '_$s'+ident[2:]
+                            choices = {key+suffix for suffix in ('','Ma','Mn','Mp','vg','vs','QOMQ','Tj')}
+                            if key.endswith('p'): choices.update([key[:-1]+'g',key[:-1]+'s'])
+                            result = 'system' if choices & native else 'compat' if choices & shim else 'review'
+                        rows.add((mod,v.get('minor',0),name,result,ident))
+            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                status[mod] = str(error)[:300]
+    table(out,'frameworks.tsv',['module','minor','api','nameEvidence','usr'],sorted(rows))
+    print('Public API inventory',len(rows),status)
+    return dict(modules=status, publicRows=len(rows))
+
+if __name__=='__main__':
+    sdk = Path(subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'], text=True).strip())
+    out = Path('ios26-inventory')
+    out.mkdir(exist_ok=True)
+    ref = Path('build/ios17/ref/17.0')
+    native = set((ref/'have.txt').read_text().splitlines())
+    shim = set((ref/'compat/exports').read_text().splitlines())
+    all_sdk = set(Path('build/ios17/sdk.txt').read_text().splitlines())
+    totals = dict(sdk=sdk.name, tbdSymbols=len(all_sdk), native=len(native), exports=len(shim),
+                  sdkOutside17=len(all_sdk-native), sdkSuppliedByShim=len((all_sdk-native)&shim))
+    del all_sdk
+    totals.update(scan(sdk, out))
+    totals.update(graphs(sdk, out, native, shim))
+    (out/'summary.json').write_text(json.dumps(totals,ensure_ascii=False,indent=2))
