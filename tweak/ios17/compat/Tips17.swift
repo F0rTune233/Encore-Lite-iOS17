@@ -203,16 +203,4 @@ extension View {
             arrowEdge: arrowEdge ?? .top, action: action
         ))
     }
-
-    @_disfavoredOverload
-    nonisolated public func popoverTip(
-        _ tip: (any Tip)?,
-        arrowEdge: Edge = .top,
-        action: @escaping (Tips.Action) -> Void = { _ in }
-    ) -> some View {
-        modifier(EncoreTipPopoverModifier(
-            tip: tip, isPresented: nil, anchor: .rect(.bounds),
-            arrowEdge: arrowEdge, action: action
-        ))
-    }
 }

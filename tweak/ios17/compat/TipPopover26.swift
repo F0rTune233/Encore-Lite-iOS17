@@ -1,6 +1,7 @@
 // Open the existential for the iOS 17 generic initializer. Give both
 // overloads distinct Swift labels to prevent accidental recursion when
 // building with an SDK that also declares the newer initializer.
+import SwiftUI
 import TipKit
 import UIKit
 
@@ -15,6 +16,18 @@ extension TipUIPopoverViewController {
                             sourceItem: any UIPopoverPresentationControllerSourceItem,
                             actionHandler: @escaping (Tips.Action) -> Void) {
         self.init(ios17Tip: tip, sourceItem: sourceItem, actionHandler: actionHandler)
+    }
+}
+
+extension View {
+    // Kept in EncoreTipPopover26 (separate module from EncoreTips) so Tips17.swift's
+    // nativePopover helper still resolves to iOS 17's native generic popoverTip<T: Tip>.
+    nonisolated public func popoverTip(
+        _ tip: (any Tip)?,
+        arrowEdge: Edge = .top,
+        action: @escaping (Tips.Action) -> Void = { _ in }
+    ) -> some View {
+        self.popoverTip(tip, isPresented: nil, attachmentAnchor: .rect(.bounds), arrowEdge: arrowEdge, action: action)
     }
 }
 
