@@ -1,12 +1,15 @@
-"""Check a thin arm64 Encore runtime against the iOS 17.0 platform.
+"""Check the arm64 runtime or the entire RootHide package against iOS 17.0.
 
-Pass the library and either reference.py's have.txt or CI's ios17.0.idx.
+Pass a dylib or .deb and either reference.py's have.txt or CI's ios17.0.idx.
 An import absent from the baseline must be weak. Weak imports still need
 runtime guards on any path that calls them.
 """
 import hashlib
+import io
+import plistlib
 import struct
 import sys
+import tarfile
 from pathlib import Path
 
 
@@ -20,12 +23,12 @@ def reference(path):
     return set(path.read_bytes().splitlines()).__contains__
 
 
-def verify(image, contains):
+def verify(image, contains, *, executable=False, reexport=False):
     if not contains(b'_OBJC_CLASS_$_UIView') or contains(b'_OBJC_CLASS_$_UIGlassEffect'):
         raise ValueError('Expected an iOS 17.0 platform index')
     magic, cpu, _, kind, commands = struct.unpack_from('<5I', image)
-    if (magic, cpu, kind) != (0xfeedfacf, 0x100000c, 6):
-        raise ValueError('Expected an arm64 Mach-O dylib')
+    if (magic, cpu, kind) != (0xfeedfacf, 0x100000c, 2 if executable else 6):
+        raise ValueError('Unexpected Mach-O header or architecture')
     offset, target, table = 32, None, None
     for _ in range(commands):
         cmd, size = struct.unpack_from('<II', image, offset)
@@ -51,10 +54,76 @@ def verify(image, contains):
     print(f'iOS 17.0 imports checked: {checked}, absent weak: {len(optional)}, absent strong: {len(required)}')
     for name in sorted(optional):
         print('Weak import outside iOS 17.0:', name)
-    if not checked or required:
+    if (not checked and not reexport) or required:
         raise ValueError('Unresolved required imports: ' + ', '.join(sorted(required)))
     return checked, optional
 
 
+def slices(data):
+    if data[:4].hex() not in ('cafebabe', 'cafebabf'):
+        yield data
+        return
+    arch = struct.Struct('>IIQQII' if data[:4].hex() == 'cafebabf' else '>5I')
+    count, = struct.unpack_from('>I', data, 4)
+    if not count:
+        raise ValueError('Empty universal binary')
+    for i in range(count):
+        offset, size = arch.unpack_from(data, 8 + i * arch.size)[2:4]
+        yield data[offset:offset + size]
+
+
+def data_archive(path):
+    # MinGW ar writes in text mode and corrupts compressed streams.
+    with path.open('rb') as package:
+        if package.read(8) != b'!<arch>\n':
+            raise ValueError('Expected a Debian archive')
+        while header := package.read(60):
+            if len(header) != 60 or header[-2:] != b'`\n':
+                raise ValueError('Invalid Debian member')
+            size = int(header[48:58])
+            if header[:16].strip().rstrip(b'/') == b'data.tar.xz':
+                return package.read(size)
+            package.seek(size + size % 2, 1)
+    raise ValueError('Missing data.tar.xz')
+
+
+def verify_package(path, contains):
+    archive = data_archive(path)
+    expected = {
+        'Applications/EncoreLite.app/EncoreLite',
+        'Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib',
+        'usr/bin/encore-patch', 'usr/libexec/encore-lite/widget-memory',
+        'usr/libexec/encore-lite/decrypt', 'usr/lib/encore-lite/17.0/EncoreApps16.dylib',
+    }
+    overlays = {f'usr/lib/encore-lite/17.0/libswift_{name}.dylib'
+                for name in ('errno', 'signal', 'stdio')}
+    expected |= overlays
+    plist = 'Applications/EncoreLite.app/Info.plist'
+    expected.add(plist)
+    with tarfile.open(fileobj=io.BytesIO(archive), mode='r:xz') as package:
+        for member in package:
+            if not member.isfile():
+                continue
+            name = member.name.removeprefix('./')
+            if name.startswith('usr/lib/encore-lite/') and not name.startswith('usr/lib/encore-lite/17.0/'):
+                raise ValueError('Unexpected platform directory: ' + name)
+            data = package.extractfile(member).read()
+            if name == plist:
+                if plistlib.loads(data).get('MinimumOSVersion') != '17.0':
+                    raise ValueError('Unexpected app minimum OS')
+            elif name in expected or data[:4].hex() in ('cffaedfe', 'cafebabe', 'cafebabf'):
+                for image in slices(data):
+                    print('Checking', name)
+                    verify(image, contains, executable=not name.endswith('.dylib'), reexport=name in overlays)
+            expected.discard(name)
+    if expected:
+        raise ValueError('Missing package members: ' + ', '.join(sorted(expected)))
+
+
 if __name__ == '__main__':
-    verify(Path(sys.argv[1]).read_bytes(), reference(Path(sys.argv[2])))
+    path = Path(sys.argv[1])
+    contains = reference(Path(sys.argv[2]))
+    if path.suffix == '.deb':
+        verify_package(path, contains)
+    else:
+        verify(path.read_bytes(), contains)

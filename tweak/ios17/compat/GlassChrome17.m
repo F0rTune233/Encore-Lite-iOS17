@@ -4,6 +4,7 @@
 
 // GlassSurface17.swift owns the shared control / panel / cover policy.
 extern int32_t encoreGlassBacking17(double width, double height);
+extern void encoreMarkTabShelf17(UIView *shelf);
 enum { EncoreGlassControl = 0, EncoreGlassCover = 2 };
 
 UIVisualEffect *encoreGlassBlur(BOOL clear) {
@@ -236,6 +237,7 @@ void encoreDisplayTabAccessory(UITabBarController *tabs, UIView *content, BOOL a
         glass.layer.cornerRadius = 22;
         encoreUpdateGlassRim(glass, YES, nil, NO, NO);
         shelf.translatesAutoresizingMaskIntoConstraints = NO;
+        encoreMarkTabShelf17(shelf);
         [root addSubview:shelf];
         glass.frame = shelf.bounds;
         glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;

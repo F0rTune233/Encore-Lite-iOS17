@@ -47,6 +47,10 @@ import UIKit
 
 @MainActor public func tabShelf(_ tabs: UITabBarController, _ item: UIBarButtonItem) -> String? {
     let accessory = UITabAccessory(contentView: UILabel())
+    accessory.contentView.registerForTraitChanges([UITraitTabAccessoryEnvironment.self]) {
+        (view: UIView, _: UITraitCollection) in
+        view.isHidden = view.traitCollection.tabAccessoryEnvironment == .inline
+    }
     tabs.bottomAccessory = accessory
     tabs.setBottomAccessory(nil, animated: true)
     item.badge = .indicator()

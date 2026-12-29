@@ -28,7 +28,7 @@ SDK = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'],
 ROOTHIDE = '--roothide' in sys.argv
 RELEASE = '--release' in sys.argv
 IOS26 = '--ios26' in sys.argv
-IOS26_REVISION = 41
+IOS26_REVISION = 42
 BASE_VERSION = re.search(r'^Version: ([0-9.]+)-ios', (HERE / 'package/control').read_text(), re.M)[1]
 IOS = ['-target', 'arm64-apple-ios17.0', '-isysroot', SDK, '-O2', '-DENCORE_SYSTEM=17', *(['-DENCORE_IOS26'] if IOS26 else [])]
 CHOSEN = tuple(a for a in sys.argv[1:] if a not in ('--roothide', '--release', '--ios26'))
@@ -205,7 +205,7 @@ def main():
             for selector in (b'glassButtonConfiguration', b'clearGlassButtonConfiguration',
                              b'prominentGlassButtonConfiguration', b'prominentClearGlassButtonConfiguration',
                              b'initWithContentView:', b'bottomAccessory', b'setBottomAccessory:',
-                             b'setBottomAccessory:animated:'):
+                             b'setBottomAccessory:animated:', b'tabAccessoryEnvironment'):
                 assert selector + b'\0' in lib, (target, selector)
     deb = b'!<arch>\n'
     for name, content in (('debian-binary', b'2.0\n'), ('control.tar.xz', archive(meta)), ('data.tar.xz', archive(data))):

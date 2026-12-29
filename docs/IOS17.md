@@ -17,8 +17,8 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.41_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 41. GitHub Actions artifacts are separate from tagged releases.
+The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.42_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 42. GitHub Actions artifacts are separate from tagged releases.
 
 The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37)
 (CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513)). It is the RootHide package
@@ -34,10 +34,11 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
-### UIKit bars in ios26.41
+### UIKit bars in ios26.41 and ios26.42
 
 - Both bottom accessory setters show the supplied content in a rounded material above the standard
   iOS 17 tab bar. The shelf reserves space in the child controllers and releases it on removal.
+  A custom iOS 17 trait reports regular placement inside the shelf and none outside.
   Automatic minimization and inline placement are unavailable. Check rotation, tab changes, repeated
   replacement, removal and pre-existing safe area insets on a device.
 - Toolbar badges support numbers, text, dots and styling. A badge is drawn on a custom view already
@@ -48,7 +49,8 @@ replaces the separate package. Keep only one installed.
 The control app, tools and runtime target iOS 17.0. The build skips the older widget availability
 adapter and iOS 16 touch overrides. It still backports APIs introduced after 17.0, including iOS 18
 gesture handling. The historical EncoreApps16.dylib filename is part of the loader contract.
-CI checks every required runtime import against the 17.0 platform index and reports absent weak imports.
+CI checks the runtime and each signed Mach-O slice in the final RootHide package against the 17.0
+platform index. It rejects missing required imports and reports absent weak imports.
 Weak links need separate checks before use.
 
 The iOS 26 concentric shape fallback uses iOS 17's uneven rounded rectangle. It estimates a radius from

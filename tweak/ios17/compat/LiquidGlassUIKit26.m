@@ -166,6 +166,7 @@ static void addIntProp(Class cls, const char *getterName, const char *setterName
 }
 
 extern void encoreDisplayTabAccessory(id controller, id content, BOOL animated);
+extern NSInteger encoreTabEnvironment17(id traits);
 
 static void setAccessory(id controller, UITabAccessory *item, BOOL animated) {
     SEL key = sel_registerName("bottomAccessory");
@@ -207,6 +208,14 @@ static void installLiquidGlassUIKit26(void) {
     Class bbi = objc_getClass("UIBarButtonItem");
     addBoolProp(bbi, "hidesSharedBackground", "setHidesSharedBackground:");
     addBoolProp(bbi, "sharesBackground", "setSharesBackground:");
+
+    Class traits = objc_getClass("UITraitCollection");
+    SEL environment = sel_registerName("tabAccessoryEnvironment");
+    if (traits && !class_getInstanceMethod(traits, environment)) {
+        class_addMethod(traits, environment, imp_implementationWithBlock(^NSInteger(id self) {
+            return encoreTabEnvironment17(self);
+        }), "q@:");
+    }
 
     Class tbc = objc_getClass("UITabBarController");
     addIntProp(tbc, "tabBarMinimizeBehavior", "setTabBarMinimizeBehavior:");

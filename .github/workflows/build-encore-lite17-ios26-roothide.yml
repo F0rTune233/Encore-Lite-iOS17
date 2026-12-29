@@ -227,6 +227,7 @@ jobs:
           ls -lh "$DEB"
           shasum -a 256 "$DEB"
           ar t "$DEB"
+          python3 tests/mobile/CheckRuntime17.py "$DEB" ios17.0.idx
 
       - name: Upload RootHide .deb artifact
         uses: actions/upload-artifact@v4
