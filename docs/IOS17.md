@@ -34,7 +34,7 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.5 package](https://github.com/px86-dev/Encore-Lite/blob/45d16b318bd9a456edacd2f6c94522c17086477b/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
-Synced from upstream 0.5.0 to 0.5.5:
+Synced from upstream 0.5.0 through 0.5.6:
 
 - The iOS 17 library additions of 0.5.0: SwiftData `ModelContainer.init(for:configurations:)`
   ([ModelContainer17.s](../tweak/ios17/compat/ModelContainer17.s)), `CameraCaptureIntent.AppContext` found in an app's own
@@ -46,6 +46,10 @@ Synced from upstream 0.5.0 to 0.5.5:
   end an app as it opens. Libraries for apps replace, for ElleKit alone, `memcpy` and `thread_suspend` with bounded versions.
 - Microsoft Teams on 17.2 and 17.3: a refused exception request now reports success with no handlers instead of returning
   an error ([ExceptionPorts17.c](../tweak/ios17/compat/ExceptionPorts17.c), 0.5.5).
+- `widget-memory` uses the upstream 0.5.6 performance fix (issue 136): it watches widget extensions and reads their memory
+  limits twenty times a second, but lists processes only after a spawn, so a settled daemon uses about 0.1% of a processor
+  instead of 7% or more. The 0.5.6 network-proxy configuration symbols for apps built for iOS 17+ are exported too
+  ([shims/missing/uikit/ServiceClasses.m](../shims/missing/uikit/ServiceClasses.m), `build_compat.py`).
 - The control app allows itself Wi-Fi and mobile data again after each registration (0.5.4), so an update of the package no
   longer leaves it without network; Export Logs reports the current state. App Store requests also replace the iOS version
   and build in their User-Agent whenever the reported version changes (0.5.1).
