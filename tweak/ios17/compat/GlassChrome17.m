@@ -156,7 +156,10 @@ static BOOL encoreHasGlassChild(UIView *view, int depth) {
 }
 - (void)transparencyChanged:(NSNotification *)note { [self setNeedsLayout]; }
 static void encoreMaybeDumpGlassTree17(UIView *anchor) {
-    if (access("/private/var/tmp/encore-dump-glass", F_OK) != 0) return;
+    NSString *docTrigger = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/encore-dump-glass"];
+    BOOL triggered = (access("/private/var/tmp/encore-dump-glass", F_OK) == 0) ||
+                     (access(docTrigger.fileSystemRepresentation, F_OK) == 0);
+    if (!triggered) return;
     static CFTimeInterval lastDump = 0;
     CFTimeInterval now = CFAbsoluteTimeGetCurrent();
     if (now - lastDump < 2.0) return;
@@ -168,19 +171,34 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     __block void (^walk)(UIView *, int) = nil;
     __weak __block void (^weakWalk)(UIView *, int) = nil;
     walk = ^(UIView *v, int depth) {
-        if (!v || depth > 14 || out.length > 48000) return;
+        if (!v || depth > 16 || out.length > 64000) return;
         NSString *cls = NSStringFromClass(v.class);
-        BOOL interesting = [v isKindOfClass:UIVisualEffectView.class] ||
-            [v isKindOfClass:UIButton.class] ||
-            [v isKindOfClass:UIStackView.class] ||
+        CGRect f = [v convertRect:v.bounds toView:win];
+        NSMutableString *extra = [NSMutableString string];
+        if ([v isKindOfClass:UILabel.class]) {
+            NSString *t = ((UILabel *)v).text;
+            if (t.length) [extra appendFormat:@" txt=\"%@\"", [t substringToIndex:MIN(t.length, (NSUInteger)24)]];
+        } else if ([v isKindOfClass:UIImageView.class]) {
+            UIImage *img = ((UIImageView *)v).image;
+            if (img) [extra appendFormat:@" img=%.0fx%.0f", img.size.width, img.size.height];
+        } else if ([v isKindOfClass:UIButton.class]) {
+            UIButton *b = (UIButton *)v;
+            NSString *t = b.currentTitle ?: b.configuration.title;
+            if (t.length) [extra appendFormat:@" btn=\"%@\"", [t substringToIndex:MIN(t.length, (NSUInteger)24)]];
+            if (b.currentImage || b.configuration.image) [extra appendString:@" hasImg=1"];
+        } else if ([v isKindOfClass:UIVisualEffectView.class]) {
+            EncoreGlassRim17 *r = objc_getAssociatedObject(v, &encoreGlassRimKey);
+            if (r) [extra appendFormat:@" glass(cont=%d,clr=%d,prom=%d)", r.isContainer, r.clearGlass, r.prominentGlass];
+        }
+        BOOL interesting = extra.length > 0 || [v isKindOfClass:UIStackView.class] ||
             [cls containsString:@"Toolbar"] || [cls containsString:@"NavigationBar"] ||
             [cls containsString:@"Glass"] || [cls containsString:@"Hosting"] ||
-            objc_getAssociatedObject(v, &encoreGlassRimKey) != nil;
-        if (interesting || depth <= 4) {
-            CGRect f = [v convertRect:v.bounds toView:win];
-            [out appendFormat:@"%*s%@ f=(%.1f,%.1f,%.1f,%.1f) r=%.1f clip=%d hid=%d alpha=%.2f subs=%lu\n",
+            [cls containsString:@"DropShadow"] || [cls containsString:@"Popover"] ||
+            [cls containsString:@"Background"];
+        if (interesting || depth <= 5) {
+            [out appendFormat:@"%*s%@ f=(%.1f,%.1f,%.1f,%.1f) r=%.1f clip=%d hid=%d a=%.2f subs=%lu%@\n",
                 depth * 2, "", cls, f.origin.x, f.origin.y, f.size.width, f.size.height,
-                v.layer.cornerRadius, v.clipsToBounds, v.isHidden, v.alpha, (unsigned long)v.subviews.count];
+                v.layer.cornerRadius, v.clipsToBounds, v.isHidden, v.alpha, (unsigned long)v.subviews.count, extra];
         }
         void (^strongWalk)(UIView *, int) = weakWalk;
         for (UIView *sub in v.subviews) {
@@ -189,6 +207,8 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     };
     weakWalk = walk;
     walk(win, 0);
+    NSString *docOut = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/encore-glass-tree.txt"];
+    [out writeToFile:docOut atomically:YES encoding:NSUTF8StringEncoding error:nil];
     [out writeToFile:@"/private/var/tmp/encore-glass-tree.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
@@ -197,13 +217,20 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     UIVisualEffectView *host = self.host;
     int32_t backing = encoreGlassBacking17(self.bounds.size.width, self.bounds.size.height);
     if (self.isContainer && host) {
-        // Only suppress the outer blur on compact toolbar strips wrapping child
-        // glass controls; panels/drawers must keep their glass backing and rim.
-        BOOL hasGlassChildren = (backing == EncoreGlassControl) && encoreHasGlassChild(host.contentView, 0);
+        // UIGlassContainerEffect is a transparent merge container whenever it
+        // hosts child glass views (even tall top/bottom navigation bars >= 72pt).
+        BOOL hasGlassChildren = encoreHasGlassChild(host.contentView, 0);
         if (hasGlassChildren) {
             if (!self.suppressedContainerBlur) {
                 self.suppressedContainerBlur = YES;
                 encoreSetVisualEffectRaw17(host, nil);
+            }
+            if (self.appliedDefaultCorner) {
+                self.appliedDefaultCorner = NO;
+                if (fabs(host.layer.cornerRadius - self.appliedCornerRadius) <= 0.5) {
+                    host.layer.cornerRadius = 0;
+                    host.clipsToBounds = NO;
+                }
             }
             [CATransaction begin];
             [CATransaction setDisableActions:YES];
@@ -212,6 +239,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
             wash.colors = nil;
             self.edge.hidden = self.highlight.hidden = YES;
             [CATransaction commit];
+            encoreMaybeDumpGlassTree17(self);
             return;
         } else if (self.suppressedContainerBlur) {
             self.suppressedContainerBlur = NO;
@@ -241,15 +269,34 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     UIColor *tint = [self.wash resolvedColorWithTraitCollection:self.traitCollection];
     CGFloat amount = self.clearGlass ? 0.14 : 0.24;
     CAGradientLayer *wash = (CAGradientLayer *)self.layer;
-    if (self.appliedDefaultCorner && host && fabs(host.layer.cornerRadius - self.appliedCornerRadius) > 0.5) {
+    // Inside UIButton's _UISystemBackgroundView, UIKit owns the exact cornerStyle
+    // (.capsule, .large, .medium). Never override host.layer.cornerRadius there.
+    BOOL inSystemBg = host.superview && [NSStringFromClass(host.superview.class) containsString:@"Background"];
+    if (inSystemBg && self.appliedDefaultCorner) {
+        self.appliedDefaultCorner = NO;
+        if (fabs(host.layer.cornerRadius - self.appliedCornerRadius) <= 0.5) {
+            host.layer.cornerRadius = 0;
+        }
+    } else if (self.appliedDefaultCorner && host && fabs(host.layer.cornerRadius - self.appliedCornerRadius) > 0.5) {
         self.appliedDefaultCorner = NO;
     }
-    CALayer *corners = host.layer.cornerRadius > 0 ? host.layer
-        : (host.superview.layer.cornerRadius > 0 ? host.superview.layer : self.superview.layer);
+    CALayer *corners = nil;
+    if (host.layer.cornerRadius > 0 && !self.appliedDefaultCorner) corners = host.layer;
+    else if (host.superview.layer.cornerRadius > 0) corners = host.superview.layer;
+    else if (host.superview.superview.layer.cornerRadius > 0 && inSystemBg) corners = host.superview.superview.layer;
+    else corners = self.superview.layer;
+
     CGFloat radius = cover ? 0 : corners.cornerRadius;
-    CACornerMask masked = corners.maskedCorners;
-    CALayerCornerCurve curve = corners.cornerCurve;
-    if (!cover && (radius <= 0 || self.appliedDefaultCorner) && host && host.layer.mask == nil && !CGRectIsEmpty(self.bounds)) {
+    CACornerMask masked = corners.maskedCorners ?: (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner);
+    CALayerCornerCurve curve = corners.cornerCurve ?: kCACornerCurveContinuous;
+    if (inSystemBg) {
+        if (radius <= 0 && !CGRectIsEmpty(self.bounds)) {
+            radius = MIN(self.bounds.size.width, self.bounds.size.height) * 0.5;
+            curve = kCACornerCurveContinuous;
+            __weak EncoreGlassRim17 *weakSelf = self;
+            dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf setNeedsLayout]; });
+        }
+    } else if (!cover && (radius <= 0 || self.appliedDefaultCorner) && host && host.layer.mask == nil && !CGRectIsEmpty(self.bounds)) {
         CGFloat half = MIN(self.bounds.size.width, self.bounds.size.height) * 0.5;
         radius = (backing == EncoreGlassControl) ? half : MIN(24.0, half);
         masked = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
@@ -259,7 +306,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    if (host && !cover && radius > 0) {
+    if (host && !inSystemBg && !cover && radius > 0) {
         if (self.appliedDefaultCorner || host.layer.cornerRadius <= 0) {
             host.layer.cornerRadius = radius;
             host.layer.maskedCorners = masked;
@@ -361,6 +408,8 @@ static char encoreSheetRimKey;
 @interface EncoreSheetRim17 : UIView
 @property (nonatomic, strong) CAGradientLayer *edge;
 @property (nonatomic, strong) CALayer *outline;
+@property (nonatomic) CGFloat sheetCornerRadius;
+@property (nonatomic) BOOL isPopover;
 @end
 
 @implementation EncoreSheetRim17
@@ -387,17 +436,30 @@ static char encoreSheetRimKey;
     if (!host) return;
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
-    CGFloat radius = host.layer.cornerRadius > 0 ? host.layer.cornerRadius : 20.0;
+    CGFloat radius = self.sheetCornerRadius;
+    if (radius <= 0) radius = host.layer.cornerRadius;
+    if (radius <= 0) {
+        for (UIView *sub in host.subviews) {
+            if (sub != self && sub.layer.cornerRadius > 0) { radius = sub.layer.cornerRadius; break; }
+        }
+    }
+    if (radius <= 0) radius = self.isPopover ? 14.0 : 20.0;
+    CACornerMask masked = host.layer.maskedCorners;
+    if (!masked) {
+        masked = self.isPopover
+            ? (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner)
+            : (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner);
+    }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     self.edge.frame = self.outline.frame = self.bounds;
     self.outline.cornerRadius = radius;
-    self.outline.maskedCorners = host.layer.maskedCorners ?: (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner);
+    self.outline.maskedCorners = masked;
     self.outline.cornerCurve = kCACornerCurveContinuous;
-    self.outline.borderWidth = high ? 1.5 : 1.0;
-    id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.44 : 0.65].CGColor;
-    id caustic = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.26 : 0.36].CGColor;
-    id shade = (id)[(dark ? UIColor.whiteColor : UIColor.blackColor) colorWithAlphaComponent:high ? 0.55 : (dark ? 0.16 : 0.12)].CGColor;
+    self.outline.borderWidth = high ? 1.5 : 1.25;
+    id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.50 : 0.65].CGColor;
+    id caustic = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.34 : 0.36].CGColor;
+    id shade = (id)[(dark ? UIColor.whiteColor : UIColor.blackColor) colorWithAlphaComponent:high ? 0.60 : (dark ? 0.22 : 0.14)].CGColor;
     self.edge.colors = @[glint, shade, caustic, shade];
     [CATransaction commit];
 }
@@ -416,24 +478,34 @@ void encoreDecorateSheet17(id controllerObj) {
     UIView *presented = pres.presentedView;
     UIView *container = pres.containerView;
     if (!presented || !container || CGRectIsEmpty(presented.bounds)) return;
-    BOOL fullScreen = (presented.frame.size.width >= container.bounds.size.width - 2.0 &&
+    CGFloat preferredRadius = 0;
+    if (isSheet) {
+        CGFloat r = ((UISheetPresentationController *)pres).preferredCornerRadius;
+        if (r > 0 && r < 200) preferredRadius = r;
+    }
+    BOOL fullScreen = !isPopover && preferredRadius <= 0 &&
+                      (presented.frame.size.width >= container.bounds.size.width - 2.0 &&
                        presented.frame.size.height >= container.bounds.size.height - 2.0 &&
                        presented.layer.cornerRadius <= 0.5);
     EncoreSheetRim17 *rim = objc_getAssociatedObject(presented, &encoreSheetRimKey);
     if (fullScreen) {
         if (rim) rim.hidden = YES;
+        encoreMaybeDumpGlassTree17(presented);
         return;
     }
     if (!rim) {
         rim = [[EncoreSheetRim17 alloc] initWithFrame:presented.bounds];
         objc_setAssociatedObject(presented, &encoreSheetRimKey, rim, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+    rim.isPopover = isPopover;
+    rim.sheetCornerRadius = preferredRadius;
     rim.hidden = NO;
     if (rim.superview != presented) {
         rim.frame = presented.bounds;
         [presented addSubview:rim];
     }
     [rim setNeedsLayout];
+    encoreMaybeDumpGlassTree17(presented);
 }
 
 // ---- UIKit UIScrollView edge effects (top/bottom/left/rightEdgeEffect) --------------------------

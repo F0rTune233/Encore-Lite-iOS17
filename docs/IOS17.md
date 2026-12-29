@@ -71,6 +71,20 @@ replaces the separate package. Keep only one installed.
     preserved, `MeshGradient` dark mode & background fallback, `UIViewRepresentableContext.animate`,
     live `Stopwatch` at `Date()`, 120Hz `UIUpdateLink`, and `Glyph17` `hash`/`isEqual:` consistency.
 
+### Container bar, button corner parity & sheet hooks in ios26.49
+
+- **Keep `UIGlassContainerEffect` transparent at all heights when hosting child glass views**
+  (`GlassChrome17.m`): fixes the full-width top navigation container bar (`>= 72pt` including safe area)
+  incorrectly rendering an opaque rounded slab behind floating glass pills.
+- **Exact button corner-radius parity** (`GlassChrome17.m`): inside `UIButton`'s `_UISystemBackgroundView`,
+  `EncoreGlassRim17` no longer overwrites `host.layer.cornerRadius` with a capsule radius, instead
+  mirroring the button's exact `cornerStyle` (`.large`, `.medium`, `.capsule`) onto both the gradient
+  wash and luminous border.
+- **Subclass sheet/popover hooks & sandbox-safe diagnostics** (`LiquidGlassUIKit26.m`, `GlassChrome17.m`):
+  swizzles `containerViewDidLayoutSubviews` directly on `UISheetPresentationController` and
+  `UIPopoverPresentationController` (which override `UIPresentationController`), reads real sheet corner
+  radii, and writes opt-in view-tree dumps to `Documents/encore-glass-tree.txt`.
+
 ### Liquid Glass buttons, floating panels & sheet chrome in ios26.48
 
 - **UIKit glass buttons** (`UIKit26.swift`, `LiquidGlassUIKit26.m`, `GlassChrome17.m`):

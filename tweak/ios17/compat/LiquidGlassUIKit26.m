@@ -170,9 +170,16 @@ static void encoreApplyGlass(id host, id effect) {
     }
 }
 
-static _Atomic(uintptr_t) origPresLayoutPtr;
-static void encorePresLayout17(id self, SEL _cmd) {
-    void (*orig)(id, SEL) = (void (*)(id, SEL))atomic_load_explicit(&origPresLayoutPtr, memory_order_acquire);
+static _Atomic(uintptr_t) origSheetLayoutPtr;
+static void encoreSheetLayout17(id self, SEL _cmd) {
+    void (*orig)(id, SEL) = (void (*)(id, SEL))atomic_load_explicit(&origSheetLayoutPtr, memory_order_acquire);
+    orig(self, _cmd);
+    encoreDecorateSheet17(self);
+}
+
+static _Atomic(uintptr_t) origPopoverLayoutPtr;
+static void encorePopoverLayout17(id self, SEL _cmd) {
+    void (*orig)(id, SEL) = (void (*)(id, SEL))atomic_load_explicit(&origPopoverLayoutPtr, memory_order_acquire);
     orig(self, _cmd);
     encoreDecorateSheet17(self);
 }
@@ -280,12 +287,20 @@ static void installLiquidGlassUIKit26(void) {
         }), "v@:@@@");
     }
 
-    Class pres = objc_getClass("UIPresentationController");
-    if (pres) {
-        Method mLayout = class_getInstanceMethod(pres, sel_registerName("containerViewWillLayoutSubviews"));
-        if (mLayout) {
-            atomic_store_explicit(&origPresLayoutPtr, (uintptr_t)method_getImplementation(mLayout), memory_order_release);
-            method_setImplementation(mLayout, (IMP)encorePresLayout17);
+    Class sheetCls = objc_getClass("UISheetPresentationController");
+    if (sheetCls) {
+        Method mSheet = class_getInstanceMethod(sheetCls, sel_registerName("containerViewDidLayoutSubviews"));
+        if (mSheet) {
+            atomic_store_explicit(&origSheetLayoutPtr, (uintptr_t)method_getImplementation(mSheet), memory_order_release);
+            method_setImplementation(mSheet, (IMP)encoreSheetLayout17);
+        }
+    }
+    Class popCls = objc_getClass("UIPopoverPresentationController");
+    if (popCls) {
+        Method mPop = class_getInstanceMethod(popCls, sel_registerName("containerViewDidLayoutSubviews"));
+        if (mPop) {
+            atomic_store_explicit(&origPopoverLayoutPtr, (uintptr_t)method_getImplementation(mPop), memory_order_release);
+            method_setImplementation(mPop, (IMP)encorePopoverLayout17);
         }
     }
 
