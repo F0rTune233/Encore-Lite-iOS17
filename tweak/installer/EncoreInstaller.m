@@ -457,7 +457,8 @@ static NSString *installedMinimumFor(NSString *track, NSString *bundle) {
 }
 static NSString *minimumForBuy(NSDictionary *body, NSString **trackOut, NSString **bundleOut) {
     NSDictionary *params = buyParameters(body);
-    NSArray<NSString *> *trackKeys = @[@"salableAdamId", @"adamId", @"appAdamId", @"itemId", @"trackId"];
+    // appAdamId names the app itself; salableAdamId is the app for an app purchase, but an in-app purchase's product.
+    NSArray<NSString *> *trackKeys = @[@"appAdamId", @"salableAdamId", @"adamId", @"itemId", @"trackId"];
     NSArray<NSString *> *bundleKeys = @[@"appBundleId", @"softwareVersionBundleId", @"bundleId", @"bundleIdentifier"];
     NSArray<NSString *> *minimumKeys = @[@"minimumOSVersion", @"minimumOsVersion", @"minOsVersion", @"appMinimumOSVersion"];
     NSString *track = valueForKeys(body, trackKeys) ?: valueForKeys(params, trackKeys);
