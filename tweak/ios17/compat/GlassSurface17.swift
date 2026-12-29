@@ -147,7 +147,7 @@ struct EncoreGlassSurface<S: Shape>: View {
         #endif
     }
 
-    private var specular: some View {
+    @ViewBuilder private var specular: some View {
         let dark = scheme == .dark
         let high = contrast == .increased
         let base = Color(white: dark ? 0.16 : 0.96)
