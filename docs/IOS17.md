@@ -17,14 +17,14 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The development package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.55_iphoneos-arm64e.deb`.
+The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.55_iphoneos-arm64e.deb`.
 Its control app reports 0.5.7, build 55. GitHub Actions artifacts are separate from tagged releases.
 
-The latest tagged release is [v0.5.7-ios17.0-ios26.49](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.49).
+The latest tagged release is [v0.5.7-ios17.0-ios26.55](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.55).
 
 - The artifact contains `usr/lib/encore-lite/17.0` only and is intended for **iOS 17.0** with RootHide
   (`iphoneos-arm64e`). Other iOS versions are not supported.
-- The previous release, `ios26.48`, remains on the release page for rollback.
+- The previous release, `ios26.49`, remains on the release page for rollback.
 
 ## Extended branch and upstream 0.5.x
 

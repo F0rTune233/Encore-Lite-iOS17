@@ -4,7 +4,7 @@ Encore Lite for iOS 17.0 runs App Store apps that require iOS 17.1–18 on a jai
 With a saved credential, the experimental iOS 26+ path also downloads, decrypts and adapts apps that require iOS 26
 or later. The source is GPL-3.0; no Apple closed-source binaries are included.
 
-## Current development build
+## Current build
 
 The RootHide workflow builds **0.5.7-ios17.0-ios26.55** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
@@ -13,7 +13,7 @@ non-sensitive content before relying on it. See [glass limitations](docs/IOS17.m
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.49](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.49) is
+[v0.5.7-ios17.0-ios26.55](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.55) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 
