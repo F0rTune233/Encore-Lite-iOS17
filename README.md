@@ -11,14 +11,17 @@ covers apps that work with iOS 16's own SwiftUI. It comes for rootful, rootless 
 It can also export an adapted app as an IPA that runs without the package.
 See [docs/TWEAK.md](docs/TWEAK.md).
 
-A separate package runs apps that require iOS 18 on iOS 17.0 to 17.3.1 with a rootless or RootHide jailbreak: see [docs/IOS17.md](docs/IOS17.md).
+The repository also carries the separate iOS 17 package `dev.px86.encore-lite17` for RootHide (`iphoneos-arm64e`):
+start with [README-iOS17.md](README-iOS17.md), then [docs/IOS17.md](docs/IOS17.md) for behavior, credentials, update
+checks and builds. The current CI release targets iOS 17.0 and contains the iOS 17.0 compatibility library; 17.1–17.3
+and rootless variants can be built from source. With a saved credential, iOS 26+ apps are experimental.
 
 This is a research project tested on one device (iPhone X, iOS 16.7). You can [build the Lite compatibility library](#build-encoreapps16)
 from a fresh checkout. Other workflows still require additional inputs.
 
 ## Limits
 
-Apps that require iOS 26 cannot run, because iOS 16 cannot open their encryption.
+On iOS 16, apps that require iOS 26 cannot run, because iOS 16 cannot open their encryption.
 
 Known problems: menus with an app's own button style are not drawn in apps listed in `shims/modern/linked-on.txt`, Perplexity's
 widget crashes, and widgets can exceed iOS 16's memory limit.

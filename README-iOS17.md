@@ -1,20 +1,79 @@
 # Encore Lite for iOS 17.0 (Dopamine-RootHide)
 
-This repository carries the iOS 17.0 Dopamine-RootHide package and its iOS 26+ compatibility work. The source is
-GPL-3.0; no Apple closed-source binaries are included.
+Encore Lite for iOS 17.0 runs App Store apps that require iOS 17.1–18 on a jailbroken iPhone or iPad with iOS 17.0.
+With a saved credential, the experimental iOS 26+ path also downloads, decrypts and adapts apps that require iOS 26
+or later. The source is GPL-3.0; no Apple closed-source binaries are included.
 
-The current package is `dev.px86.encore-lite17` for `iphoneos-arm64e`. It runs App Store apps that require iOS 17.1–18
-on iOS 17.0–17.3.1. With a saved credential, the experimental iOS 26+ path also downloads and adapts apps that require
-iOS 26 or later.
+## Current release
 
-- Install, behavior and credentials: [docs/IOS17.md](docs/IOS17.md)
-- On-device patcher and packaging: [docs/TWEAK.md](docs/TWEAK.md)
-- Build the iOS 17 package: [docs/IOS17.md](docs/IOS17.md#building-it)
+[v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37) is
+the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
+[`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
+
+The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
+iOS 17.0. The source can build libraries for 17.1, 17.2 and 17.3 as well, and can make a rootless package, but the
+GitHub workflow currently builds only 17.0 for RootHide. See [Building it](docs/IOS17.md#building-it).
+
+## What changed in ios26.37
+
+- **Apps You Can Update** checks every installed App Store app through Apple's public lookup service and finds
+  updates whose latest version needs more than the iOS 18.7 update-list baseline, including iOS 26+ versions.
+- **Previous Versions** records the version replaced by those updates again. The extended build runs
+  `encore-patch auto`, which now records version history before patching.
+- **The compatibility switch is gone.** Smart per-app version reporting is always on.
+- Export Logs now also includes `versions.plist` and `installed-apps.plist` (no credentials).
+
+## Install
+
+1. Install **ElleKit**, **AppSync Unified**, `ldid` and `launchctl`. The package suggests AppSync Unified and conflicts
+   with `dev.px86.encore-lite`; keep only one Encore Lite package installed.
+2. Install the `.deb` with Sileo or another package manager. Restart SpringBoard if Sileo asks.
+3. SpringBoard has to be restarted once after AppSync Unified is installed, or it refuses adapted apps because of
+   their signature.
+4. On RootHide, open **RootHide Manager → App List** and enable **Tweak Injection** for the apps you want adapted.
+   Also check that the App Store and the system download processes have injection enabled.
+5. Open **Encore Lite** from the Home Screen. No app is patched during installation.
+
+## Use
+
+- **Apps** lists only apps that need a patch or are already patched. Apps that run as the App Store delivered them
+  are hidden. Tap an app to patch it now, update its patch, restore it, or open it.
+- **Automatic patching.** The extended package runs `encore-patch auto`; App Store installs and updates are adapted in
+  the background, usually within 20–60 seconds. If an app still shows as unpatched or fails, use **Patch** in Encore
+  Lite. iOS 26+ patching is experimental and may need a manual retry.
+- **Credentials.** The gear at the top right manages 16-byte credentials and their optional labels and Apple IDs. They
+  stay on the phone and are never written to logs or exports. Patching tries the credential matching the app's Apple
+  ID first, then the others. iOS 26+ downloads need at least one saved credential.
+- **Updates.** The App Store update list is fetched as iOS 18.7. A single-app download is reported as iOS 17.0, 18.7
+  or 27.2.1 according to the app's minimum iOS (27.2.1 only when a credential is saved). Normal updates appear in the
+  App Store's own Updates tab.
+- **Apps You Can Update** is for updates that the iOS 18.7 update list cannot name. It reads every installed app,
+  queries Apple's public lookup service by storefront, and lists newer versions whose minimum iOS is above 18.7.
+  Tap one to open the App Store page and update; iOS 26+ versions need a saved credential. Pull down to look again.
+- **Previous Versions** shows the versions replaced by updates of apps that need a newer iOS than the phone. The
+  extended build records them from ios26.37 on. Earlier history was not recorded by ios26.36 and older, so it cannot
+  be filled in retroactively.
+- **No compatibility switch.** App Store compatibility is always on; update lists stay at 18.7 and each download gets
+  the version above. An old `/private/var/tmp/encore-installer.off` file is ignored and removed at install.
+
+## Logs and troubleshooting
+
+- **Export Logs** in Encore Lite collects the logs, crash reports concerning Encore, `status.plist`, `failures.plist`,
+  `versions.plist`, `installed-apps.plist` and app records. It never includes credentials.
+- **Live Log** shows `encore-patch` and the decrypt helper as they write.
+- If an app crashes after automatic adaptation, try **Patch** once more in Encore Lite and export the logs.
+- To log every missing symbol an adapted app asks for, create `/private/var/tmp/encore-log-missing`; the calls are
+  written to `/private/var/tmp/encore-missing-calls.txt`.
+- iOS 26+ compatibility is experimental: not every app and library layout works. Features that need iOS 26
+  frameworks which were not backported may still be missing.
+
+## Documentation and builds
+
+- Behavior, credentials, update checks, limitations and builds: [docs/IOS17.md](docs/IOS17.md)
+- Shared installer, patcher and control-app background: [docs/TWEAK.md](docs/TWEAK.md) describes the iOS 16 package
+  and shared source history; the iOS 17 differences are in [docs/IOS17.md](docs/IOS17.md).
 - CI workflow: [`.github/workflows/build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml)
 - AppSync Unified for iOS 17 RootHide: see the separate AppSync release and `appsync-ios17-roothide/`
+- License: [GPL-3.0](LICENSE); third-party terms: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-iOS 26+ compatibility is experimental. The package reports the App Store update list as iOS 18.7 and reports each
-single-app download according to its minimum iOS (17.0, 18.7 or 27.2.1 when a credential is saved). Updates install
-normally; apps that need no patch are not listed in Encore Lite. There is no compatibility switch: smart version
-reporting is always on. `Apps You Can Update` checks the installed apps with Apple's public lookup service for versions
-that need more than iOS 18.7, and Previous Versions records the versions replaced by those updates.
+Not affiliated with Apple or any app developer. App names belong to their owners.

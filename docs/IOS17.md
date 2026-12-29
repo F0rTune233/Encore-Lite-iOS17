@@ -1,13 +1,32 @@
 # iOS 17
 
-`dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0 to 17.3.1, on rootless (`iphoneos-arm64`) and RootHide
-(`iphoneos-arm64e`) jailbreaks. With a saved credential the extended package also downloads, decrypts and patches apps that
-require iOS 26 or later (experimental; see [iOS 26+ compatibility](#ios-26-compatibility-experimental)).
-It shares the installer hook, the patcher and the control app with the package for iOS 16 ([TWEAK.md](TWEAK.md)); what differs is built
-with `ENCORE_SYSTEM=17` or is in [tweak/ios17](../tweak/ios17). Since ios26.25 the control app also drops decrypt.day downloads and the
-App Store button redirect, so the iOS 17 package no longer installs `EncoreStore`; the extended workflow only builds iOS 17.
+`dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0. The source supports rootless
+(`iphoneos-arm64`) and RootHide (`iphoneos-arm64e`) builds; the current CI release is the **RootHide** package for
+iOS 17.0 and contains only the iOS 17.0 compatibility library (see [Current release and support](#current-release-and-support)).
+With a saved credential the extended package also downloads, decrypts and patches apps that require iOS 26 or later
+(experimental; see [iOS 26+ compatibility](#ios-26-compatibility-experimental)).
+For installation and day-to-day use, see [README-iOS17.md](../README-iOS17.md).
 
-It needs ElleKit (1.2 or later recommended), AppSync Unified, ldid and launchctl. SpringBoard has to be restarted once after AppSync Unified is installed.
+It shares the installer hook, the patcher and the control app with the package for iOS 16 ([TWEAK.md](TWEAK.md) describes
+the iOS 16 package and the shared source history; this file is the iOS 17 guide). What differs is built with
+`ENCORE_SYSTEM=17` or is in [tweak/ios17](../tweak/ios17). Since ios26.25 the control app drops decrypt.day downloads and
+the App Store button redirect, so the iOS 17 package no longer installs `EncoreStore`.
+
+It needs ElleKit (1.2 or later recommended), AppSync Unified, ldid and launchctl. SpringBoard has to be restarted once after
+AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps to adapt in RootHide Manager → App List.
+
+## Current release and support
+
+The current release is [v0.4.15-ios17.0-ios26.37](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.4.15-ios17.0-ios26.37)
+(CI [`52452227513`](https://github.com/F0rTune233/Encore-Lite-iOS17/actions/runs/52452227513)). It is the RootHide package
+`dev.px86.encore-lite17_0.4.15-ios17.0-ios26.37_iphoneos-arm64e.deb`.
+
+- The artifact contains `usr/lib/encore-lite/17.0` only. `encore-patch` chooses the folder for the running iOS version
+  (`forSystem`), so use this release on **iOS 17.0**. On 17.1, 17.2 or 17.3 it would look for a folder the package
+  does not contain.
+- The source can build 17.1–17.3 libraries and a rootless package; the GitHub workflow currently builds only 17.0 for
+  RootHide. See [Building it](#building-it).
+- The previous release, `ios26.36`, remains on the release page for rollback.
 
 ## Extended branch and upstream 0.5.x
 
@@ -29,7 +48,7 @@ Synced from upstream 0.5.0 to 0.5.5:
   an error ([ExceptionPorts17.c](../tweak/ios17/compat/ExceptionPorts17.c), 0.5.5).
 - The control app allows itself Wi-Fi and mobile data again after each registration (0.5.4), so an update of the package no
   longer leaves it without network; Export Logs reports the current state. App Store requests also replace the iOS version
-  and build in their User-Agent whenever the reported version changes (0.5.1; the compatibility switch was removed in ios26.37).
+  and build in their User-Agent whenever the reported version changes (0.5.1).
 - The isolated-deinit backport (`shims/missing/runtime/DeinitOnExecutor.c`) runs the isolated deinit of a default actor in
   place when the last reference is released off its executor, as Apple's runtime does after its internal `tryLock`.
   Enqueuing that deinit as a job on the actor itself retained it while being deallocated, so iOS 17's runtime aborted in
@@ -55,6 +74,9 @@ Not synced: the upstream combined installer/package layout and build without Xco
 library-driven patch classification and "Patch Anyway" (they depend on the unified package and launcher changes).
 
 ## Tested
+
+The current `ios26.37` build has been built and checked as a package by CI but has not yet been tested on a device.
+The reports below are for earlier builds.
 
 | System | Device | |
 |---|---|---|
@@ -146,8 +168,31 @@ Released as [ios26.36](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/
   are managed from the gear and decryption happens automatically during Patch. Exporting an app as an IPA,
   TestFlight betas, and the App Store page without its "Requires iOS" banner are for iOS 16 only.
 
-App Store compatibility is always on; there is no switch. An old `/private/var/tmp/encore-installer.off` file is no
-longer read and is removed when the package is installed.
+## Update list and previous versions
+
+**Compatibility is always on.** There is no switch in the iOS 17 builds. The App Store update list is fetched as
+iOS 18.7 / 22H20. In the extended build a single-app download is reported as iOS 17.0 / 21A329 (minimum at most 17.0),
+iOS 18.7 / 22H20 (minimum up to 18.7), or iOS 27.2.1 / 24B156 (minimum 26 or later, only when a credential is ready);
+the standard iOS 17 build reports up to 18.7. In the extended build, App Store page scripts see 27.2.1 when a credential
+is ready, 18.7 otherwise. An old `/private/var/tmp/encore-installer.off` file is ignored and removed at install. The
+credential manager is unaffected.
+
+**Apps You Can Update** does not read the App Store update list. `encore-patch` writes every installed App Store app to
+`installed-apps.plist` (bundle ID, name, installed version, minimum iOS, App Store item ID, storefront). The control app
+groups them by storefront, asks Apple's public lookup service (`itunes.apple.com/lookup`) in batches of up to 50, and
+lists an app only when the lookup version is newer than installed and its minimum iOS is above 18.7. Versions with a
+minimum of 26 or later additionally need a saved credential. Apps that need no patch are checked too, but remain out
+of the Apps lists. Normal updates (minimum 18.7 or lower) are handled by the App Store's own update list; **Apps You Can
+Update** is for the versions that list cannot name. If no installed app has such an update, the list is empty.
+
+**Previous Versions.** `versions.plist` keeps each app's installed version and, for apps that need a later iOS than the
+phone, the versions it replaced. In the extended build `encore-patch auto` calls `noteVersions()` on every pass; before
+ios26.37 it did so only in `requests` mode, so the extended build recorded nothing. History before ios26.37 was not
+recorded and cannot be reconstructed. Apps that run as the App Store delivered them are not listed and do not keep
+Previous Versions entries.
+
+**Export Logs** includes `versions.plist` and `installed-apps.plist` in addition to the existing state files. They
+contain app IDs, versions and numeric storefronts, never credentials.
 
 ## iOS 26+ compatibility (experimental)
 
@@ -158,8 +203,8 @@ libraries may not be supported.
 
 The 16-byte credential belongs to the Apple ID that bought the apps. The gear at the top right of the home tab opens the
 credential manager. Add a credential by pasting its 32 hex characters (Base64 of 16 bytes is also accepted) or by
-choosing a `credential.bin` file; an optional label and Apple ID can be given to each. The list lives in the control app's
-private credentials folder (owner `mobile`, mode 0600). On launch a single old `credential.bin` left in the earlier
+choosing a `credential.bin` file; an optional label and Apple ID can be given to each. The list lives in a private
+folder under `/private/var/tmp` (folder mode 0700, file mode 0600, owner `mobile`). On launch a single old `credential.bin` left in the earlier
 locations is migrated into the list. An existing list, even an empty one, hides those older copies, so deleting the last
 credential in the manager sticks. The full credential is never shown, written to the logs or included in an exported log
 archive; only a short fingerprint is displayed.
@@ -184,19 +229,41 @@ tried as before. Without a credential nothing changes: only the helper is used.
 
 ## Building it
 
-On an Apple silicon Mac with Xcode, `ldid`, `ipsw` and Python 3 with NumPy:
+The release build is defined in
+[`.github/workflows/build-encore-lite17-ios26-roothide.yml`](../.github/workflows/build-encore-lite17-ios26-roothide.yml)
+and runs on `macos-26-intel`. It restores the iOS 17.0 TBD cache, prepares `build/ios17/ref/17.0` and `build/ios17/sdk.txt`,
+fetches the Swift sources, then builds the library and the package:
 
-```
-scripts/modern/swiftrt/fetch_sources.sh                          Swift's sources, for RangeSet
-ipsw extract --dyld --dyld-arch arm64e --remote <url of .ipsw>   the shared cache of iOS 17.0, 17.1, 17.2, 17.3 and 18.6
-python3 tweak/ios17/reference.py 17.0 <folder of the cache>      once for each of them: what that system exports
-python3 tweak/ios17/build_compat.py 17.0                         once for each of 17.0 to 17.3: its library
-python3 tweak/ios17/package.py                                   build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64.deb
+```sh
+python3 tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
+python3 tweak/ios17/package.py --roothide --release --ios26 17.0
 ```
 
-`package.py --roothide` makes the package for RootHide (`iphoneos-arm64e`). It ran on iOS 17.2.1.
-`package.py 17.0` makes a test package for one system only. `tweak/ios17/package/control` holds the base version and
-`tweak/ios17/package.py` appends the `ios26.N` suffix. The GitHub workflow builds both the standalone runtime and the `.deb` on every push.
+For a clean local build on an Apple silicon Mac with Xcode, `ldid`, `ipsw` and Python 3 with NumPy, prepare the iOS 17.0
+reference and Swift sources first:
+
+```sh
+ipsw extract --dyld --dyld-arch arm64e --remote <url of the iOS 17.0 IPSW> -o build/ios17-cache
+python3 tweak/ios17/reference.py 17.0 <folder containing dyld_shared_cache_arm64e>
+bash scripts/modern/swiftrt/fetch_sources.sh
+```
+
+Then run the two build commands above. `reference.py` writes `build/ios17/ref/<version>`; `build_compat.py` reads the
+SDK, `build/ios17/sdk.txt` and `ref/<version>/have.txt`. The CI uses the cached TBDS and currently builds only 17.0, so
+the release package contains only `usr/lib/encore-lite/17.0`.
+
+`package.py --roothide` makes the RootHide package (`iphoneos-arm64e`); without it the package is rootless
+(`iphoneos-arm64`). `package.py --release` keeps the plain version; without it a test package gets a time suffix.
+`--ios26` selects the extended installer and app. The `ios26.N` suffix is set in `tweak/ios17/package.py`; the base
+version is in `tweak/ios17/package/control`. The GitHub workflow builds both the standalone runtime and the `.deb` on
+every push.
+
+To include 17.1, 17.2 and 17.3 as well, prepare each version with `reference.py`, build each library with
+`build_compat.py`, and pass all four to `package.py`:
+
+```sh
+python3 tweak/ios17/package.py --roothide --release --ios26 17.0 17.1 17.2 17.3
+```
 
 `build_compat.py` compiles the shims this repository has for iOS 16 together with [tweak/ios17/compat](../tweak/ios17/compat), and exports
 what the SDK or iOS 18.6 has and the system lacks. `salvage.py` and `without_dups.py` leave out declarations the system has.
