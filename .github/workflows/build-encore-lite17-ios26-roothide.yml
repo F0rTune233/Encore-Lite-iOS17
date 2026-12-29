@@ -8,7 +8,16 @@ on:
         required: false
         default: "macos-26-intel"
   push:
-    branches: [ ios17-0.4.15-ios26 ]
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'local/**'
+      - '.github/workflows/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-encore-lite17-ios26-roothide:

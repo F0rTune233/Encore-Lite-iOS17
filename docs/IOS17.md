@@ -246,8 +246,8 @@ Then run the two build commands above. `reference.py` writes `build/ios17/ref/17
 
 `package.py --roothide --release --ios26 17.0` makes the RootHide package (`iphoneos-arm64e`) in
 `build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64e.deb`. The `ios26.N` suffix is set in
-`tweak/ios17/package.py`; the base version is in `tweak/ios17/package/control`. The GitHub workflow builds both the
-standalone runtime and the `.deb` on every push.
+`tweak/ios17/package.py`; the base version is in `tweak/ios17/package/control`. On pushes to `main` that change build
+inputs, the GitHub workflow builds both the standalone runtime and the `.deb`; documentation-only pushes are skipped.
 
 `build_compat.py` compiles the shims this repository has for iOS 16 together with [tweak/ios17/compat](../tweak/ios17/compat), and exports
 what the SDK or iOS 18.6 has and the system lacks. `salvage.py` and `without_dups.py` leave out declarations the system has.
