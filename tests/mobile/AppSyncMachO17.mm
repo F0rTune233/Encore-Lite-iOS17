@@ -50,6 +50,9 @@ bool find_cdhash(const char *path, amfid_cdhash_t *cdhash);
 #ifndef CPU_SUBTYPE_PTRAUTH_ABI
 #define CPU_SUBTYPE_PTRAUTH_ABI ((cpu_subtype_t)0x80000000U)
 #endif
+static constexpr cpu_subtype_t kArm64eSubtype =
+	static_cast<cpu_subtype_t>(static_cast<uint32_t>(CPU_SUBTYPE_ARM64E) |
+	                           static_cast<uint32_t>(CPU_SUBTYPE_PTRAUTH_ABI));
 #ifndef CPU_SUBTYPE_ARM_V7
 #define CPU_SUBTYPE_ARM_V7 ((cpu_subtype_t)9)
 #endif
@@ -110,7 +113,7 @@ static std::vector<uint8_t> buildCodeDirectory(uint8_t hashType, const std::stri
 	const size_t identLen = ident.size() + 1;
 	const uint32_t totalLen = static_cast<uint32_t>(headerLen + identLen + hashSize);
 
-	CS_CodeDirectory cd;
+	alignas(8) CS_CodeDirectory cd = {};
 	memset(&cd, 0, sizeof(cd));
 	cd.magic = htonl(CSMAGIC_CODEDIRECTORY);
 	cd.length = htonl(totalLen);
@@ -323,7 +326,7 @@ static void testCdHashHashTypesAndRanking(void) {
 		auto macho = buildThinMachO64(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, sb);
 		amfid_cdhash_t got = {};
 		bool ok = compute_cdhash_for_arch(macho.data(), macho.size(),
-		                                  CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E | CPU_SUBTYPE_PTRAUTH_ABI,
+		                                  CPU_TYPE_ARM64, kArm64eSubtype,
 		                                  got);
 		check(ok && memcmp(got, expected.data(), CS_CDHASH_LEN) == 0, label);
 	};
@@ -384,10 +387,10 @@ static void testFatSliceMatchingOnArm64e(void) {
 	                                            buildSuperBlob({{CSSLOT_CODEDIRECTORY, cdArm64All}}));
 	const auto sliceArm64V8 = buildThinMachO64(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_V8,
 	                                           buildSuperBlob({{CSSLOT_CODEDIRECTORY, cdArm64V8}}));
-	const auto sliceArm64e = buildThinMachO64(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E | CPU_SUBTYPE_PTRAUTH_ABI,
+	const auto sliceArm64e = buildThinMachO64(CPU_TYPE_ARM64, kArm64eSubtype,
 	                                          buildSuperBlob({{CSSLOT_CODEDIRECTORY, cdArm64e}}));
 
-	const cpu_subtype_t arm64eHostSub = CPU_SUBTYPE_ARM64E | CPU_SUBTYPE_PTRAUTH_ABI;
+	const cpu_subtype_t arm64eHostSub = kArm64eSubtype;
 
 	// 1. Fat armv7 + arm64 (ARM64_ALL) on arm64e host must fall back to arm64 slice!
 	{
@@ -418,7 +421,7 @@ static void testFatSliceMatchingOnArm64e(void) {
 		auto fat = buildFatBinary({
 			{CPU_TYPE_ARM, CPU_SUBTYPE_ARM_V7, sliceArmv7},
 			{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, sliceArm64All},
-			{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E | CPU_SUBTYPE_PTRAUTH_ABI, sliceArm64e},
+			{CPU_TYPE_ARM64, kArm64eSubtype, sliceArm64e},
 		});
 		amfid_cdhash_t got = {};
 		bool ok = compute_cdhash_for_arch(fat.data(), fat.size(), CPU_TYPE_ARM64, arm64eHostSub, got);
@@ -429,7 +432,7 @@ static void testFatSliceMatchingOnArm64e(void) {
 	// 4. Non-arm64e arm64 host selects arm64, never arm64e.
 	{
 		auto fat = buildFatBinary({
-			{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E | CPU_SUBTYPE_PTRAUTH_ABI, sliceArm64e},
+			{CPU_TYPE_ARM64, kArm64eSubtype, sliceArm64e},
 			{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, sliceArm64All},
 		});
 		amfid_cdhash_t got = {};
@@ -458,7 +461,7 @@ static void testFatSliceMatchingOnArm64e(void) {
 
 		auto fat = buildFatBinary({
 			{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, badSlice},
-			{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E | CPU_SUBTYPE_PTRAUTH_ABI, sliceArm64e},
+			{CPU_TYPE_ARM64, kArm64eSubtype, sliceArm64e},
 		});
 		amfid_cdhash_t got = {};
 		bool ok = compute_cdhash_for_arch(fat.data(), fat.size(), CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, got);
@@ -693,7 +696,7 @@ static void testDumpEntitlementsAndMalformed(NSString *tmpDir) {
 		                                       {CSSLOT_CODEDIRECTORY, cd},
 		                                       {CSSLOT_ENTITLEMENTS, buildXmlEntitlementsBlob(xmlArm64)},
 		                                   }));
-		auto sliceArm64e = buildThinMachO64(CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E | CPU_SUBTYPE_PTRAUTH_ABI,
+		auto sliceArm64e = buildThinMachO64(CPU_TYPE_ARM64, kArm64eSubtype,
 		                                    buildSuperBlob({
 		                                        {CSSLOT_CODEDIRECTORY, cd},
 		                                        {CSSLOT_ENTITLEMENTS, buildXmlEntitlementsBlob(xmlArm64e)},
@@ -701,7 +704,7 @@ static void testDumpEntitlementsAndMalformed(NSString *tmpDir) {
 		auto fat = buildFatBinary({
 			{CPU_TYPE_ARM, CPU_SUBTYPE_ARM_V7, sliceArmv7},
 			{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64_ALL, sliceArm64},
-			{CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E | CPU_SUBTYPE_PTRAUTH_ABI, sliceArm64e},
+			{CPU_TYPE_ARM64, kArm64eSubtype, sliceArm64e},
 		});
 		NSString *p = writeTempFile(tmpDir, @"fat_armv7_arm64_arm64e.bin", fat);
 		int ret = -1;
