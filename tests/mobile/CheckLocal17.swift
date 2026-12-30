@@ -17,8 +17,15 @@ import AppKit
         precondition(EncoreGlassGeometry.inner(inner, in: cloud) == nil)
         precondition(EncoreGlassGeometry.pair(in: slot, cloud: cloud,
             glyph: glyph.offsetBy(dx: 44, dy: 0), rtl: false) == nil)
+        precondition(EncoreGlassGeometry.pair(in: slot, cloud: CGRect(x: 0,y: 8,width: 20,height: 12),
+            glyph: CGRect(x: 19,y: 8,width: 20,height: 12), rtl: false) != nil)
         let side = CGRect(x: 50, y: -6, width: 72, height: 58)
         let below = CGRect(x: -12, y: 50, width: 36, height: 30)
+        let row = [slot, side.offsetBy(dx: 50, dy: 0), side, slot.offsetBy(dx: 240, dy: 0), .zero]
+        precondition(EncoreGlassJoin.clusters(row, spacing: 8) { _,_ in true } == [[0,1,2],[3]])
+        precondition(EncoreGlassJoin.clusters(row, spacing: 8) { _,k in k != 2 } == [[0],[1],[2],[3]])
+        precondition(EncoreGlassJoin.clusters([slot,side], spacing: 6) { _,_ in true } == [[0],[1]])
+        precondition(EncoreGlassJoin.bridge(slot, slot.offsetBy(dx: 44, dy: 0), spacing: 8) != nil)
         precondition(EncoreGlassJoin.bridge(slot, side, spacing: 8) != nil)
         precondition(EncoreGlassJoin.bridge(below, slot, spacing: 8) != nil)
         precondition(EncoreGlassJoin.bridge(slot, side, spacing: 6) == nil)

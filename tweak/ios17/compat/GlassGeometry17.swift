@@ -13,8 +13,7 @@ enum EncoreGlassGeometry {
     static func pair(in bounds: CGRect, cloud: CGRect, glyph: CGRect, rtl: Bool) -> (CGRect, CGRect)? {
         guard !bounds.isEmpty, !bounds.isInfinite, !cloud.isEmpty, !glyph.isEmpty else { return nil }
         let overlap = cloud.intersection(glyph)
-        guard overlap.width > min(cloud.width, glyph.width) * 0.35,
-              overlap.height > min(cloud.height, glyph.height) * 0.35 else { return nil }
+        guard !overlap.isEmpty else { return nil }
         let gap = min(bounds.width, bounds.height) / 22
         let w = (bounds.width - 3 * gap) * 0.5
         func fit(_ source: CGRect, trailing: Bool) -> CGRect {

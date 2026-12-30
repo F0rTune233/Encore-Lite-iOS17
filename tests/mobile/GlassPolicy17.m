@@ -38,6 +38,16 @@ int main(void) {
         CGRect pill = encoreBarContents17(logo,logo,bar);
         assert(CGRectContainsRect(pill,logo) && pill.size.width > logo.size.width);
         assert(CGRectContainsRect(bar,encoreBarContents17(symbol,symbol,bar)));
+        CGRect viewport = CGRectMake(3,120,320,640);
+        CGRect visible = encoreViewport17(viewport,20,7,34,9,96);
+        assert(CGRectEqualToRect(visible,CGRectMake(10,140,304,524)));
+        assert(CGRectEqualToRect(visible,encoreViewport17(viewport,20,7,96,9,34)));
+        assert(CGRectIsEmpty(encoreViewport17(viewport,20,7,34,9,620)));
+        assert(encoreStopOffset17(-100,1000,320,20,0,NO) == -20);
+        assert(encoreStopOffset17(810,1000,320,20,10,NO) == 690);
+        assert(encoreStopOffset17(285,1000,320,20,10,YES) == 300);
+        assert(encoreStopOffset17(50,100,320,0,0,YES) == 0);
+        puts("Verified editor viewport, overlapping insets, paging and overscroll");
         puts("Verified minimum version, full-window exclusion and compact bar label padding");
     }
 }

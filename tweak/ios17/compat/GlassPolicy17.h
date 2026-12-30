@@ -50,3 +50,21 @@ static inline CGRect encoreBarContents17(CGRect control, CGRect ink, CGRect boun
 }
 
 extern int32_t encoreUsesGlass17(void);
+
+// Insets and overlays share an origin. Taking their maximum avoids deducting
+// the same toolbar twice when UIKit has already adjusted the scroll insets.
+static inline CGRect encoreViewport17(CGRect bounds, CGFloat top, CGFloat left,
+                                      CGFloat bottom, CGFloat right, CGFloat overlay) {
+    CGFloat x = MAX(0,left), y = MAX(0,top);
+    CGFloat w = bounds.size.width - x - MAX(0,right);
+    CGFloat h = bounds.size.height - y - MAX(0,MAX(bottom,overlay));
+    if (w <= 0 || h <= 0) return CGRectZero;
+    return CGRectMake(bounds.origin.x+x,bounds.origin.y+y,w,h);
+}
+
+static inline CGFloat encoreStopOffset17(CGFloat value, CGFloat length, CGFloat viewport,
+                                         CGFloat leading, CGFloat trailing, BOOL paging) {
+    CGFloat start = -leading, end = MAX(start, length - viewport + trailing);
+    if (paging && viewport > 0) value = round((value-start)/viewport)*viewport + start;
+    return MAX(start,MIN(end,value));
+}

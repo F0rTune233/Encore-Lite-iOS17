@@ -125,7 +125,7 @@ private struct EncoreGlassModifier<S: Shape>: ViewModifier {
             .environment(\.encoreGlassID, nil)
             .background {
             if glass.kind != 2 {
-                if inContainer, let union {
+                if inContainer && (union != nil || (id == nil && transition.kind == 0)) {
                     Color.clear.allowsHitTesting(false)
                         .anchorPreference(key: EncoreGlassMembers.self, value: .bounds) { bounds in
                             [EncoreGlassMember(id: union, bounds: bounds, shape: AnyShape(shape),
@@ -155,7 +155,7 @@ private enum EncoreHasGlassChildren: PreferenceKey {
 }
 
 private struct EncoreGlassMember {
-    let id: EncoreGlassID
+    let id: EncoreGlassID?
     let bounds: Anchor<CGRect>
     let shape: AnyShape
     let glass: Glass
@@ -169,11 +169,11 @@ private struct EncoreGlassMembers: PreferenceKey {
     }
 }
 
-// Fold explicit unions into one material per namespace and ID. Fill only
-// short gaps in aligned rows/columns, leaving empty space between distant
-// controls untouched. Anchors track rotations and Dynamic Type without state.
+// Explicit unions retain the app's namespace. Plain glass joins only
+// nearby matching materials. Matched geometry stays on its original view.
 private struct EncoreGlassGroup: Identifiable {
-    let id: EncoreGlassID
+    enum Key: Hashable { case explicit(EncoreGlassID), automatic(Int) }
+    let id: Key
     let frame: CGRect
     let path: Path
     let clear: Bool
@@ -182,15 +182,25 @@ private struct EncoreGlassGroup: Identifiable {
 
     static func resolve(_ members: [EncoreGlassMember], in proxy: GeometryProxy,
                         spacing: CGFloat) -> [Self] {
-        var order = [EncoreGlassID]()
-        var groups = [EncoreGlassID: [EncoreGlassMember]]()
-        for member in members {
-            if groups[member.id] == nil { order.append(member.id) }
-            groups[member.id, default: []].append(member)
+        let frames = members.map { proxy[$0.bounds] }
+        let clusters = EncoreGlassJoin.clusters(frames, spacing: spacing) { i, j in
+            let a = members[i], b = members[j]
+            return a.id == nil && b.id == nil && a.glass.kind == b.glass.kind &&
+                a.glass.color == b.glass.color
+        }
+        var order = [Key]()
+        var groups = [Key: [Int]]()
+        for indices in clusters {
+            guard let index = indices.first else { continue }
+            let key = members[index].id.map(Key.explicit) ?? .automatic(index)
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(contentsOf: indices)
         }
         return order.compactMap { id in
-            guard let group = groups[id], let first = group.first else { return nil }
-            let rects = group.map { proxy[$0.bounds] }
+            guard let indices = groups[id] else { return nil }
+            let group = indices.map { members[$0] }
+            guard let first = group.first else { return nil }
+            let rects = indices.map { frames[$0] }
             let frame = rects.reduce(CGRect.null) { $0.union($1) }
             guard !frame.isEmpty else { return nil }
             var path = Path()
@@ -247,7 +257,9 @@ public struct GlassEffectContainer<Content: View>: View {
                 }
             }
             .transformPreference(EncoreGlassMembers.self) { $0.removeAll() }
-            .transformPreference(EncoreHasGlassChildren.self) { $0 = false }
+            // A nested container has painted its own backdrop. Its parent
+            // must not add a second opaque slab underneath.
+            .transformPreference(EncoreHasGlassChildren.self) { $0 = true }
     }
 }
 
@@ -293,6 +305,7 @@ private struct EncoreGlassButton: ButtonStyle {
                 if glass.kind != 2 {
                     EncoreGlassSurface(shape: Capsule(), clear: glass.kind == 1, tint: resolvedTint,
                                        pressed: enabled && configuration.isPressed, prominent: prominent)
+                        .preference(key: EncoreHasGlassChildren.self, value: true)
                 }
             }
             .opacity(enabled ? (configuration.isPressed ? 0.90 : 1) : 0.48)

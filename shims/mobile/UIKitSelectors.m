@@ -155,6 +155,17 @@ static void installMissingUIKitSelectors(void) {
         // AppSelectorGaps reports the scene activation failure. A no-op installed
         // first would suppress its error handler depending on constructor order.
         if (!strcmp(entry->selector, "activateSceneSessionForRequest:errorHandler:")) continue;
+#if ENCORE_SYSTEM == 17 && defined(ENCORE_IOS26)
+        // GlassChrome17 provides geometry and animation-aware implementations.
+        // Constructor order must not determine which implementation wins.
+        if ((!strcmp(entry->className, "UIScrollView") &&
+             (!strcmp(entry->selector, "isScrollAnimating") || !strcmp(entry->selector, "isZoomAnimating") ||
+              !strcmp(entry->selector, "stopScrollingAndZooming"))) ||
+            (!strcmp(entry->className, "UITabBarController") &&
+             (!strcmp(entry->selector, "contentLayoutGuide") || !strcmp(entry->selector, "isTabBarHidden") ||
+              !strcmp(entry->selector, "setTabBarHidden:") || !strcmp(entry->selector, "setTabBarHidden:animated:"))))
+            continue;
+#endif
         Class cls = objc_getClass(entry->className);
         SEL selector = sel_registerName(entry->selector);
         if (!cls || class_getInstanceMethod(cls, selector)) continue;

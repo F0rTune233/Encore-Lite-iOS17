@@ -6,19 +6,28 @@ or later. The source is GPL-3.0; no Apple closed-source binaries are included.
 
 ## Current build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.56** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.57** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. Page coverage is relative to the window safe area. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.55](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.55) is
+[v0.5.7-ios17.0-ios26.57](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.57) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.57
+
+- Automatic glass follows the original deployment target and respects design compatibility.
+  Full-window views are excluded from sheet outlines.
+- Nearby compatible SwiftUI glass elements share a surface. UIKit navigation items use
+  the visible bounds of their text and images. See the [layout notes](docs/IOS17.md#layout-and-materials-in-ios2657).
+- Editor viewport, scroll and zoom control, tab visibility and content guides use UIKit state.
+  These remain approximations on iOS 17.0 and need on-device validation.
 
 ## What changed in ios26.55
 

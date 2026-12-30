@@ -177,6 +177,7 @@ static void installMisc(void) {
     add("PKToolPicker", "initWithToolItems:", ^id(id self, NSArray *items) {
         return ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("init"));
     }, "@@:@", NO);
+#if ENCORE_SYSTEM != 17 || !defined(ENCORE_IOS26)
     add("UIScrollView", "stopScrollingAndZooming", ^(id self) {
         CGPoint offset = ((CGPoint (*)(id, SEL))objc_msgSend)(self, sel_registerName("contentOffset"));
         ((void (*)(id, SEL, CGPoint, BOOL))objc_msgSend)(self, sel_registerName("setContentOffset:animated:"), offset, NO);
@@ -189,6 +190,7 @@ static void installMisc(void) {
         id bar = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("tabBar"));
         ((void (*)(id, SEL, BOOL))objc_msgSend)(bar, sel_registerName("setHidden:"), hidden);
     }, "v@:B", NO);
+#endif
     add("UIApplication", "activateSceneSessionForRequest:errorHandler:", ^(id self, id request, void (^failed)(NSError *)) {
         if (failed) dispatch_async(dispatch_get_main_queue(), ^{
             failed([NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil]);

@@ -5,7 +5,7 @@ private var iconKey: UInt8 = 0
 private var footerKey: UInt8 = 0
 
 @MainActor private final class GlyphFit {
-    weak var image: UIImageView?
+    weak var image: UIView?
     var applied = CGAffineTransform.identity
 
     func restore() {
@@ -13,9 +13,9 @@ private var footerKey: UInt8 = 0
         image = nil
     }
 
-    static func canMove(_ image: UIImageView, to target: CGRect, in host: UIView) -> Bool {
+    static func canMove(_ image: UIView, to target: CGRect, in host: UIView) -> Bool {
         guard let parent = image.superview, image.transform.isIdentity, !image.bounds.isEmpty,
-              !image.isAnimating, !image.isHighlighted, !image.isHidden, image.alpha > 0 else { return false }
+              (image as? UIImageView)?.isAnimating != true, (image as? UIImageView)?.isHighlighted != true, !image.isHidden, image.alpha > 0 else { return false }
         var node: UIView? = image
         while let view = node, view !== host {
             if view.isHidden || view.alpha == 0 || !view.transform.isIdentity ||
@@ -28,7 +28,7 @@ private var footerKey: UInt8 = 0
         return node === host && !parent.convert(target, from: host).isEmpty
     }
 
-    func fit(_ image: UIImageView, to target: CGRect, in host: UIView) {
+    func fit(_ image: UIView, to target: CGRect, in host: UIView) {
         guard let parent = image.superview, image.transform.isIdentity,
               !image.bounds.isEmpty, image.layer.animation(forKey: "transform") == nil else { return }
         let r = parent.convert(target, from: host)
@@ -63,6 +63,7 @@ private var footerKey: UInt8 = 0
         let primary = control?.imageView
         var stack = [button]
         var images: [UIImageView] = []
+        var marks: [UILabel] = []
         var outlines: [CAShapeLayer] = []
         while let view = stack.popLast() {
             if view !== button && (view.isHidden || view.alpha == 0 || view is UIControl || view is UIScrollView ||
@@ -72,6 +73,10 @@ private var footerKey: UInt8 = 0
                !glyph.isEqual(primary?.image),
                EncoreGlassGeometry.foreground(image.convert(image.bounds, to: button), in: button.bounds) {
                 images.append(image)
+            }
+            if let mark = view as? UILabel, mark.numberOfLines == 1, mark.text?.isEmpty == false,
+               EncoreGlassGeometry.foreground(mark.convert(mark.bounds, to: button), in: button.bounds) {
+                marks.append(mark)
             }
             for case let shape as CAShapeLayer in view.layer.sublayers ?? [] {
                 guard !shape.isHidden, shape.opacity > 0, shape.strokeEnd > shape.strokeStart,
@@ -83,11 +88,18 @@ private var footerKey: UInt8 = 0
         // A custom glyph and a button image can be independently centered
         // by UIKit. Split their shared slot only when both are really drawn.
         // Avoid guessing which layer is foreground in composite artwork.
-        guard images.count == 1, let glyph = images.first else { return }
+        let glyph: UIView
+        if images.count == 1, let image = images.first {
+            glyph = image
+        } else if images.isEmpty, marks.count == 1, let mark = marks.first, primary != nil {
+            // Text-backed marks have no UIImage. Do not rearrange ordinary
+            // titles unless the two visible elements actually collide.
+            glyph = mark
+        } else { return }
         let glyphRect = glyph.convert(glyph.bounds, to: button)
         if let image = primary, let symbol = image.image, !image.isHidden, image.alpha > 0,
            image.isDescendant(of: button), image.transform.isIdentity,
-           !symbol.isEqual(glyph.image),
+           !symbol.isEqual((glyph as? UIImageView)?.image),
            EncoreGlassGeometry.foreground(image.convert(image.bounds, to: button), in: button.bounds),
            let pair = EncoreGlassGeometry.pair(in: button.bounds,
                cloud: image.convert(image.bounds, to: button), glyph: glyphRect,
@@ -100,6 +112,7 @@ private var footerKey: UInt8 = 0
         }
         // Progress outlines and glyphs share a local parent. Preserve paths,
         // their animation and the control's frame. Only fit the inner mark.
+        guard glyph is UIImageView else { return }
         for shape in outlines where shape.superlayer === glyph.superview?.layer {
             guard let path = shape.path else { continue }
             let frame = button.layer.convert(path.boundingBoxOfPath, from: shape)
@@ -120,10 +133,20 @@ public func encoreRefreshFooter17(_ scroll: UIScrollView) {
     (objc_getAssociatedObject(scroll, &footerKey) as? GlassFooter)?.refresh()
 }
 
+// Exclude the controls themselves, not the fade extending above them.
+@MainActor @_cdecl("encoreFooterInset17")
+public func encoreFooterInset17(_ scroll: UIScrollView) -> CGFloat {
+    guard let footer = objc_getAssociatedObject(scroll, &footerKey) as? GlassFooter,
+          footer.superview === scroll, !footer.isHidden else { return 0 }
+    return footer.coveredBottom
+}
+
 @MainActor private final class GlassFooter: UIView {
     let anchors = NSHashTable<UIView>.weakObjects()
-    var depth: NSLayoutConstraint?
+    weak var depth: NSLayoutConstraint?
+    private(set) var coveredBottom: CGFloat = 0
     func refresh() {
+        coveredBottom = 0
         guard let scroll = superview as? UIScrollView, !managesFooter(scroll), let window = scroll.window else {
             isHidden = true
             return
@@ -134,6 +157,7 @@ public func encoreRefreshFooter17(_ scroll: UIScrollView) {
         for item in anchors.allObjects where item.window === window {
             guard let r = floatingRect(item, in: window), r.intersects(viewport),
                   safe.maxY - r.maxY <= r.height, r.minY > safe.midY else { continue }
+            coveredBottom = max(coveredBottom, viewport.maxY - r.minY)
             height = max(height, min(viewport.height, viewport.maxY - r.minY + r.height))
         }
         isHidden = height == 0
@@ -146,6 +170,7 @@ public func encoreRefreshFooter17(_ scroll: UIScrollView) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
+        layer.zPosition = 900
         addSubview(blur)
         layer.addSublayer(shade)
         layer.mask = fade

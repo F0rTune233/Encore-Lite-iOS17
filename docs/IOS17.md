@@ -17,20 +17,35 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.55_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 55. GitHub Actions artifacts are separate from tagged releases.
+The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.57_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 57. GitHub Actions artifacts are separate from tagged releases.
 
-The latest tagged release is [v0.5.7-ios17.0-ios26.55](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.55).
+The latest tagged release is [v0.5.7-ios17.0-ios26.57](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.57).
 
 - The artifact contains `usr/lib/encore-lite/17.0` only and is intended for **iOS 17.0** with RootHide
   (`iphoneos-arm64e`). Other iOS versions are not supported.
-- The previous release, `ios26.49`, remains on the release page for rollback.
+- The previous release, `ios26.55`, remains on the release page for rollback.
 
 ## Extended branch and upstream 0.5.x
 
 This branch retains the separate `dev.px86.encore-lite17` package. The extended workflow builds its library for 17.0.
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
+
+### Layout and materials in ios26.57
+
+SwiftUI groups adjacent glass of the same tint and kind within one container. Explicit unions
+keep their namespace. Views with their own matched geometry or transition stay local. Nested
+containers and glass buttons signal that they already supplied a background. UIKit restores
+the clipping and corners it changed on effect removal. Floating form sheets get bottom corners.
+Shared toolbar plates measure the full label and icon area and use a single foreground stroke.
+An individual glass icon does not suppress a larger compound button's backing.
+
+The editor viewport uses scroll bounds, insets, ancestor clipping and bottom controls in text-input
+coordinates. It does not subtract the keyboard a second time. A tab content guide follows the
+visible bar and expanded shelf. Scroll stopping uses visible offsets, bounds and paging. Zoom
+uses the presentation transform when the delegate supplies the zoom view. Native implementations
+take precedence. The fallback cannot inspect every private UIKit animation or custom obstruction.
 
 ### Automatic glass scope in ios26.56
 

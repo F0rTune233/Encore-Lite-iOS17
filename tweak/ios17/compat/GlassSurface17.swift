@@ -3,8 +3,36 @@ import SwiftUI
 // Join only the span shared by the facing edges. At the spacing limit
 // the waist tapers to zero. Never flood the entire union of the two frames.
 enum EncoreGlassJoin {
+    // Connected components, not one bounding box for the whole toolbar.
+    // Colour/style compatibility is supplied by the container.
+    static func clusters(_ frames: [CGRect], spacing: CGFloat,
+                         compatible: (Int, Int) -> Bool) -> [[Int]] {
+        var visited = Set<Int>()
+        var result = [[Int]]()
+        for i in frames.indices where !visited.contains(i) && !frames[i].isEmpty {
+            var group = [i]
+            visited.insert(i)
+            var cursor = 0
+            while cursor < group.count {
+                let j = group[cursor], a = frames[j]
+                cursor += 1
+                for k in frames.indices where !visited.contains(k) && !frames[k].isEmpty {
+                    let b = frames[k]
+                    let dx = max(a.minX,b.minX) - min(a.maxX,b.maxX)
+                    let dy = max(a.minY,b.minY) - min(a.maxY,b.maxY)
+                    guard (dx < 0 && dy < spacing) || (dy < 0 && dx < spacing),
+                          compatible(j,k) else { continue }
+                    group.append(k)
+                    visited.insert(k)
+                }
+            }
+            result.append(group.sorted())
+        }
+        return result
+    }
+
     static func bridge(_ a: CGRect, _ b: CGRect, spacing: CGFloat) -> Path? {
-        guard spacing.isFinite, spacing > 0, !a.isEmpty, !b.isEmpty, !a.intersects(b) else { return nil }
+        guard spacing.isFinite, spacing > 0, !a.isEmpty, !b.isEmpty, a.intersection(b).isEmpty else { return nil }
         let vertical = a.maxY <= b.minY || b.maxY <= a.minY
         func axis(_ r: CGRect) -> CGRect {
             vertical ? CGRect(x: r.minY, y: r.minX, width: r.height, height: r.width) : r
