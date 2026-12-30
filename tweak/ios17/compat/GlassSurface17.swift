@@ -110,6 +110,35 @@ struct EncoreGlassBase<S: Shape>: View {
     var container = false
     var viewport: CGRect? = nil
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    private var drawsPanelEdge: Bool {
+        #if canImport(UIKit)
+        return encoreUsesGlass17() != 0
+        #else
+        return true
+        #endif
+    }
+
+    // A menu's backing stays opaque over document text. Paint a narrow
+    // inside bevel below the page probe so a full-page cover has no seam.
+    @ViewBuilder private var panelEdge: some View {
+        let dark = scheme == .dark
+        let high = contrast == .increased
+        let edge = dark ? Color.white : Color.black
+        if !opaque {
+            shape.fill(LinearGradient(colors: [.white.opacity(dark ? 0.075 : 0.28),
+                                                .clear, .black.opacity(dark ? 0.08 : 0.025)],
+                                      startPoint: .top, endPoint: .bottom))
+        }
+        shape.stroke(LinearGradient(
+            colors: [edge.opacity(high ? 0.85 : (dark ? 0.65 : 0.27)),
+                     edge.opacity(high ? 0.52 : (dark ? 0.24 : 0.15)),
+                     edge.opacity(high ? 0.68 : (dark ? 0.44 : 0.22))],
+            startPoint: .topLeading, endPoint: .bottomTrailing),
+            lineWidth: high ? 3 : 2).clipShape(shape)
+    }
 
     var body: some View {
         let base = Color(white: scheme == .dark ? 0.16 : 0.96)
@@ -117,6 +146,7 @@ struct EncoreGlassBase<S: Shape>: View {
             if container {
                 shape.fill(base)
                     .shadow(color: .black.opacity(0.18), radius: 9, y: 4)
+                if drawsPanelEdge { panelEdge }
             }
             #if canImport(UIKit)
             EncorePageProbe17(dark: scheme == .dark).ignoresSafeArea()

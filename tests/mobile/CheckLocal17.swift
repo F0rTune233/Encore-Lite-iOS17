@@ -94,6 +94,14 @@ import AppKit
         let white = render(panel, size: size, over: .white)
         precondition(black.colorAt(x: 98, y: 65) == white.colorAt(x: 98, y: 65))
         precondition(black.colorAt(x: 0, y: 0) != white.colorAt(x: 0, y: 0))
+        // Compare adjacent pixels, not the corners or the drop shadow.
+        // A flat fill or a gradual wash alone must fail in both appearances.
+        func red(_ x: Int) -> CGFloat {
+            black.colorAt(x: x, y: 65)!.usingColorSpace(.sRGB)!.redComponent
+        }
+        let sign: CGFloat = dark ? 1 : -1
+        precondition((red(0) - red(3)) * sign > 0.04 && (red(195) - red(192)) * sign > 0.04,
+                     "Missing menu edge")
         let menu = VStack(alignment: .leading, spacing: 12) {
             Label("Copy", systemImage: "doc.on.doc")
             Label("Share", systemImage: "square.and.arrow.up")
