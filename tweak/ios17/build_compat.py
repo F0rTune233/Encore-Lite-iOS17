@@ -566,11 +566,49 @@ def pack_names(run, objects):       # compat/PackNames17.cpp with a private copy
     return run('PackNames17', ['ld', '-r', '-arch', 'arm64', '-exported_symbol', '_encore_pack_conformances', *parts, '-o', out])
 
 
+def _strip_post17_swiftinterface(text):
+    post17 = re.compile(r'\biOS(?:\s+|\s*,\s*introduced:\s*)(?:1[89]|[2-9]\d)\b')
+    lines = text.splitlines(keepends=True)
+    out, i, n = [], 0, len(lines)
+    while i < n:
+        stripped = lines[i].lstrip()
+        if stripped.startswith('@') and not stripped.startswith('@_exported'):
+            indent = len(lines[i]) - len(stripped)
+            j = i
+            has_post17 = False
+            while j < n:
+                s = lines[j].lstrip()
+                if s.startswith('@') and (len(lines[j]) - len(s)) == indent:
+                    if s.startswith('@available(') and post17.search(s):
+                        has_post17 = True
+                    j += 1
+                else:
+                    break
+            if has_post17 and j < n:
+                # Skip the full declaration following the attribute header.
+                brace = paren = 0
+                k = j
+                while k < n:
+                    for ch in lines[k]:
+                        if ch == '{': brace += 1
+                        elif ch == '}': brace -= 1
+                        elif ch == '(': paren += 1
+                        elif ch == ')': paren -= 1
+                    k += 1
+                    if brace <= 0 and paren <= 0:
+                        break
+                i = k
+                continue
+        out.append(lines[i])
+        i += 1
+    return ''.join(out)
+
+
 def store_content(run, objects):      # missing/storeui/StoreContent.swift
-    # The iOS 26 SDK's _StoreKit_SwiftUI already conforms Never/Optional/_ConditionalContent to
-    # StoreContent with an iOS 18 _IdentifiedView opaque type, blocking our own StoreContent
-    # conformances. Strip only those StoreContent extensions from a private copy of its interface,
-    # keeping native iOS 17.0 SubscriptionStoreView and marketing/button types intact.
+    # The iOS 26 SDK's _StoreKit_SwiftUI already declares iOS 18 StoreContent, SubscriptionOptionGroup,
+    # and Never/Optional/_ConditionalContent conformances. Strip all iOS 18+ declarations from a private
+    # copy of its interface so StoreContent.swift compiles cleanly against native iOS 17.0
+    # SubscriptionStoreView and button/marketing types without colliding or importing iOS 18 symbols.
     plain = REF.parent / 'storekit-plain'
     candidates = [
         (True, Path(SDK) / 'System/Library/Frameworks/_StoreKit_SwiftUI.framework/Modules/_StoreKit_SwiftUI.swiftmodule'),
@@ -593,14 +631,12 @@ def store_content(run, objects):      # missing/storeui/StoreContent.swift
         home = plain / '_StoreKit_SwiftUI.swiftmodule'
         search_flag = ['-I', plain]
     home.mkdir(parents=True, exist_ok=True)
-    block = re.compile(r'(?m)(?:^@[^\n]+\n)*^extension (?:(?:Swift|SwiftUI)(?:\.|::))?(?:Never|Optional|_ConditionalContent)\b[^\n]*\{(?:\n(?!\}).*)*\n\}$')
-    text = block.sub(lambda m: '' if ('StoreContent' in m.group(0) or '_IdentifiedView' in m.group(0)) else m.group(0), source.read_text())
+    text = _strip_post17_swiftinterface(source.read_text())
     dst = home / source.name
     if not dst.exists() or dst.read_text() != text: dst.write_text(text)
     objects['EncoreStoreContent17'] = OUT / 'EncoreStoreContent17.o'
     return run('EncoreStoreContent17', [*SWIFT, *search_flag, '-module-cache-path', plain / 'cache',
-                                        '-DENCORE_STOREUI17', '-enable-experimental-feature', 'ModuleSelector',
-                                        '-module-name', 'EncoreStoreContent17',
+                                        '-DENCORE_STOREUI17', '-module-name', 'EncoreStoreContent17',
                                         '-Xfrontend', '-module-abi-name', '-Xfrontend', '_StoreKit_SwiftUI',
                                         '-emit-object', SHIMS / 'missing/storeui/StoreContent.swift',
                                         '-o', objects['EncoreStoreContent17']])
