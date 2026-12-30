@@ -566,11 +566,29 @@ def pack_names(run, objects):       # compat/PackNames17.cpp with a private copy
     return run('PackNames17', ['ld', '-r', '-arch', 'arm64', '-exported_symbol', '_encore_pack_conformances', *parts, '-o', out])
 
 
-def _strip_post17_swiftinterface(text):
+def _strip_post17_swiftinterface(text, module_name='_StoreKit_SwiftUI'):
     post17 = re.compile(r'\biOS(?:\s+|\s*,\s*introduced:\s*)(?:1[89]|[2-9]\d)\b')
     decl_kw = re.compile(r'\b(?:public|internal|open|private|fileprivate|extension|struct|class|enum|protocol|typealias|associatedtype|func|var|let|init|subscript|static|override|convenience|required|actor)\b')
+    type_decl = re.compile(r'\b(?:struct|class|enum|protocol|actor|typealias)\s+([A-Za-z_]\w*)')
+
+    def consume_decl(lines, start):
+        brace = paren = 0
+        k = start
+        n = len(lines)
+        while k < n:
+            for ch in lines[k]:
+                if ch == '{': brace += 1
+                elif ch == '}': brace -= 1
+                elif ch == '(': paren += 1
+                elif ch == ')': paren -= 1
+            k += 1
+            if brace <= 0 and paren <= 0:
+                break
+        return k
+
+    # Pass 1: strip all @available(iOS 18+/26+) declarations and record removed top-level type names.
     lines = text.splitlines(keepends=True)
-    out, i, n = [], 0, len(lines)
+    out, removed, i, n = [], set(), 0, len(lines)
     while i < n:
         stripped = lines[i].lstrip()
         if stripped.startswith('@') and not stripped.startswith('@_exported'):
@@ -579,26 +597,50 @@ def _strip_post17_swiftinterface(text):
             has_post17 = False
             while j < n:
                 s = lines[j].lstrip()
-                if s.startswith('@') and (len(lines[j]) - len(s)) == indent and not decl_kw.search(s):
+                if s.startswith('@') and (len(lines[j]) - len(s)) == indent:
                     if s.startswith('@available(') and post17.search(s):
                         has_post17 = True
+                    if decl_kw.search(s):
+                        break
                     j += 1
                 else:
                     break
             if has_post17 and j < n:
-                brace = paren = 0
-                k = j
-                while k < n:
-                    for ch in lines[k]:
-                        if ch == '{': brace += 1
-                        elif ch == '}': brace -= 1
-                        elif ch == '(': paren += 1
-                        elif ch == ')': paren -= 1
-                    k += 1
-                    if brace <= 0 and paren <= 0:
-                        break
+                k = consume_decl(lines, j)
+                if indent == 0:
+                    m = type_decl.search(lines[j])
+                    if m:
+                        removed.add(m.group(1))
                 i = k
                 continue
+        out.append(lines[i])
+        i += 1
+
+    if not removed:
+        return ''.join(out)
+
+    # Pass 2: strip top-level extensions targeting (or constraining on) any removed type,
+    # e.g. unannotated `extension _StoreKit_SwiftUI.StoreContent { }` or
+    # `@available(*, unavailable) extension _StoreKit_SwiftUI.<Removed> : Swift.Sendable {}`.
+    mod_ref = re.compile(r'\b' + re.escape(module_name) + r'(?:\.|::)(?:' + '|'.join(sorted(removed)) + r')\b')
+    bare_ext = re.compile(r'^\s*(?:(?:public|internal|private|fileprivate)\s+)?extension\s+(?:' + '|'.join(sorted(removed)) + r')\b')
+    lines, out, i, n = out, [], 0, len(out)
+    while i < n:
+        j = i
+        while j < n and lines[j].startswith('@') and not lines[j].startswith('@_exported') and not decl_kw.search(lines[j]):
+            j += 1
+        if j < n and re.match(r'^(?:(?:public|internal|private|fileprivate)\s+)?extension\b', lines[j]):
+            k = consume_decl(lines, j)
+            head_end = j
+            while head_end < k and '{' not in lines[head_end]:
+                head_end += 1
+            header = ''.join(lines[j:min(head_end + 1, k)])
+            if mod_ref.search(header) or bare_ext.search(header):
+                i = k
+                continue
+            out.extend(lines[i:k])
+            i = k
+            continue
         out.append(lines[i])
         i += 1
     return ''.join(out)
