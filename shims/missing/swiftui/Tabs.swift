@@ -1,7 +1,10 @@
 // iOS 18's TabView { Tab(...) { ... } } on iOS 16's TabView. As in Apple's version, each piece of TabContent offers itself as
 // an ordinary view: for a Tab that is its content with a tab item and a tag, which is all the older TabView needs.
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
+@_spi(Reflection) import Swift
 
 @available(iOS 17.0, *)
 @MainActor @preconcurrency public protocol TabContent<TabValue> {
@@ -11,10 +14,38 @@ import UIKit
     associatedtype Body: EncoreSwiftUIMissing::TabContent
     var body: Body { get }
 }
+// A custom TabContent is not itself a View. Storing it as an ordinary
+// field leaves @Environment, @EnvironmentObject and @State uninstalled
+// when body reads them. Register its direct dynamic fields in this view's
+// property buffer. SwiftUI owns their storage, updates and invalidation.
+private struct EncoreTabFields17<Value>: DynamicProperty {
+    var value: Value
+
+    static func _makeProperty<Container>(in buffer: inout _DynamicPropertyBuffer,
+            container: _GraphValue<Container>, fieldOffset: Int, inputs: inout _GraphInputs) {
+        guard let offset = MemoryLayout<Self>.offset(of: \.value) else { return }
+        let base = fieldOffset + offset
+        if let property = Value.self as? any DynamicProperty.Type {
+            property._makeProperty(in: &buffer, container: container, fieldOffset: base, inputs: &inputs)
+            return
+        }
+        // Reflect the value type only. Do not traverse referenced objects or
+        // child views, whose properties belong to a different graph node.
+        _ = _forEachField(of: Value.self) { _, position, field, _ in
+            if let property = field as? any DynamicProperty.Type {
+                property._makeProperty(in: &buffer, container: container,
+                                       fieldOffset: base + position, inputs: &inputs)
+            }
+            return true
+        }
+    }
+}
+
 @available(iOS 17.0, *)
 public struct _TabContentBodyAdaptor<C: EncoreSwiftUIMissing::TabContent>: View {
-    let content: C
-    public var body: C.Body._IdentifiedView { content.body._identifiedView }
+    private var fields: EncoreTabFields17<C>
+    init(content: C) { fields = EncoreTabFields17(value: content) }
+    public var body: C.Body._IdentifiedView { fields.value.body._identifiedView }
 }
 @available(iOS 17.0, *)
 extension EncoreSwiftUIMissing::TabContent where _IdentifiedView == EncoreSwiftUIMissing::_TabContentBodyAdaptor<Self> {

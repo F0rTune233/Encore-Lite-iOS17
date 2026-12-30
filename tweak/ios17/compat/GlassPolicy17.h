@@ -31,14 +31,28 @@ static inline BOOL encorePanelHasEdge17(CGRect frame, CGRect window, CGFloat sca
 // Backing and rim are separate so that the page behind cannot shine through
 // between cells. The dark and light ramp endpoints are fully opaque.
 typedef struct {
-    CGFloat top, center, bottom, bright, shade, width;
+    CGFloat top, center, bottom, bright, shade;
 } EncoreSheetPalette17;
 static inline EncoreSheetPalette17 encoreSheetPalette17(BOOL dark, BOOL high, BOOL reduced) {
     CGFloat base = dark ? 0.132 : 0.963;
     return (EncoreSheetPalette17){
         reduced ? base : (dark ? 0.198 : 0.995), base, reduced ? base : (dark ? 0.155 : 0.937),
-        high ? 0.82 : (dark ? 0.53 : 0.32), high ? 0.47 : (dark ? 0.14 : 0.10),
-        high ? 1.5 : 0.85
+        high ? 0.78 : (dark ? 0.43 : 0.28), high ? 0.40 : (dark ? 0.12 : 0.10)
+    };
+}
+
+// Fade the side glints with the corner arc. A sheet rooted at the
+// bottom of the display has no exposed lower rim.
+typedef struct {
+    CGFloat width, shoulder, end, sideAlpha, lowerAlpha;
+} EncoreSheetEdge17;
+static inline EncoreSheetEdge17 encoreSheetEdge17(CGFloat height, CGFloat radius, CGFloat scale,
+                                                  BOOL floating, BOOL high) {
+    CGFloat pixel = 1 / MAX(1, scale);
+    CGFloat shoulder = MIN(0.22, MAX(pixel, radius) / MAX(pixel, height));
+    return (EncoreSheetEdge17){
+        high ? 1 : pixel, shoulder, MIN(0.48, shoulder * 2.8),
+        high ? 0.9 : (floating ? 0.26 : 0), floating ? (high ? 1 : 0.54) : 0
     };
 }
 

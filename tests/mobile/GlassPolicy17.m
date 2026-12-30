@@ -31,7 +31,7 @@ int main(void) {
             EncoreSheetPalette17 reduced = encoreSheetPalette17(dark,YES,YES);
             assert(reduced.top == reduced.center && reduced.center == reduced.bottom);
             assert(normal.top > normal.center && normal.bright > normal.shade);
-            assert(reduced.width > normal.width && reduced.bright > normal.bright);
+            assert(reduced.bright > normal.bright && reduced.shade > normal.shade);
         }
         // Drag from half to expanded and back, with two actions in the header.
         // No selected detent should be needed, including the first frame.
@@ -40,6 +40,16 @@ int main(void) {
             CGFloat y = 54 + fabs(100.0-tick)*3.68;
             CGRect panel = CGRectMake(0,y,390,844-y);
             assert(encorePanelHasEdge17(panel,display,3));
+            for (int scale = 1; scale <= 3; ++scale) {
+                EncoreSheetEdge17 line = encoreSheetEdge17(panel.size.height, 24, scale, NO, NO);
+                assert(fabs(line.width * scale - 1) < 0.0001);
+                assert(line.shoulder > 0 && line.shoulder < line.end && line.end < 0.5);
+                assert(line.sideAlpha == 0 && line.lowerAlpha == 0);
+                EncoreSheetEdge17 card = encoreSheetEdge17(panel.size.height, 24, scale, YES, NO);
+                assert(card.sideAlpha > 0 && card.lowerAlpha > card.sideAlpha);
+                EncoreSheetEdge17 high = encoreSheetEdge17(panel.size.height, 24, scale, NO, YES);
+                assert(high.width >= line.width && high.sideAlpha > 0);
+            }
             assert(encorePanelBarVisible17(CGRectMake(12,y+12,44,44),panel,display));
             assert(encorePanelBarVisible17(CGRectMake(334,y+12,44,44),panel,display));
             assert(!encorePanelBarVisible17(CGRectMake(20,y-45,44,44),panel,display));

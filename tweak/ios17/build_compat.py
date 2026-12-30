@@ -243,6 +243,12 @@ TIP_POPOVER = ('_$s7SwiftUI4ViewP6TipKitE07popoverD0_11isPresented16attachmentAn
                'QrAD0D0_pSg_AA7BindingVySbGSgAA017PopoverAttachmentJ0OAA0L0OSgyAD4TipsO6ActionVctF')
 SUBTITLE = '_$s7SwiftUI4ViewPAAE18navigationSubtitleyQrAA4TextVF'
 REQUIRED_UI = {
+    # A missing adaptor silently loses the dynamic tab content path.
+    '_$s7SwiftUI22_TabContentBodyAdaptorV4body0E0_15_IdentifiedViewQZvg',
+    '_$s7SwiftUI22_TabContentBodyAdaptorVMn',
+    '_$s7SwiftUI22_TabContentBodyAdaptorVMa',
+    '_$s7SwiftUI22_TabContentBodyAdaptorVyxGAA4ViewAAMc',
+    '_$s7SwiftUI22_TabContentBodyAdaptorVyxGAA4ViewAAWP',
     # Keep login, selection, tag, navigation and typed action labels through salvage.
     '_$s31_AuthenticationServices_SwiftUI03WebA7SessionV12authenticate5using8callback016preferredBrowserF022additionalHeaderFields10Foundation3URLVAK_So05ASWebaF8CallbackCAC0kF0VSgSDyS2SGtYaKF',
     '_$s31_AuthenticationServices_SwiftUI03WebA7SessionV12authenticate5using8callback016preferredBrowserF022additionalHeaderFields10Foundation3URLVAK_So05ASWebaF8CallbackCAC0kF0VSgSDyS2SGtYaKFTu',

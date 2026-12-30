@@ -85,6 +85,15 @@ jobs:
           xcrun swiftc -parse-as-library shims/missing/swiftui/InsertionEnd.swift tests/mobile/CheckInsertionEnd17.swift -o "$RUNNER_TEMP/check-edit"
           "$RUNNER_TEMP/check-edit"
 
+      - name: Exercise the custom tab adaptor in SwiftUI
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          sed '/^@resultBuilder public struct TabContentBuilder/,$d' shims/missing/swiftui/Tabs.swift | sed '$d' > "$RUNNER_TEMP/TabAdaptor.swift"
+          xcrun swiftc -parse-as-library -module-name EncoreSwiftUIMissing -O \
+            "$RUNNER_TEMP/TabAdaptor.swift" tests/mobile/TabFields17.swift -o "$RUNNER_TEMP/check-tab"
+          "$RUNNER_TEMP/check-tab"
+
       - name: Test local storage checks and toolbar surfaces
         timeout-minutes: 10
         run: |

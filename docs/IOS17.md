@@ -32,6 +32,19 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
+### Custom tabs and sheet edges in ios26.59 (test build)
+
+The tab adaptor registers dynamic properties stored directly on a custom TabContent
+before evaluating its body. This lets the surrounding SwiftUI hierarchy supply its own
+objects, state and environment. A rendering test uses independent model objects in two
+roots. The runtime still requires the app to supply those objects.
+
+Standard bottom sheets keep the opaque backing introduced in .58. A one-pixel
+highlight follows the top corners and fades down the sides. Floating panels retain a
+weaker lower edge. Increased contrast uses a stronger stroke. These changes do not
+alter selection of detents or the app's controls. Check actual sheets and custom tab
+startup on iOS 17.0 before promoting the test build.
+
 ### Panel layout and Swift metadata in ios26.58
 
 For opted-in apps, standard sheet chrome puts an opaque adaptive gradient behind the presented
