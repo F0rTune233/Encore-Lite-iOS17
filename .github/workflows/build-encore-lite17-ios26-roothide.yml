@@ -267,6 +267,15 @@ jobs:
         timeout-minutes: 20
         run: python3 -u tweak/ios17/build_compat.py 17.0 tweak/ios17/extra-wanted.txt --ios26
 
+      - name: Archive compiler diagnostics before packaging
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios17-compiler-logs
+          path: build/ios17/ref/17.0/compat/*/log
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Check iOS 17.0 runtime target and required imports
         run: python3 tests/mobile/CheckRuntime17.py build/ios17/ref/17.0/compat/EncoreApps17.dylib ios17.0.idx
 
@@ -329,6 +338,7 @@ jobs:
           if-no-files-found: error
 
       - name: Inventory iOS 26 SDK declarations and public UI symbols
+        timeout-minutes: 25
         run: python3 -u tests/mobile/Inventory26.py
 
       - uses: actions/upload-artifact@v4

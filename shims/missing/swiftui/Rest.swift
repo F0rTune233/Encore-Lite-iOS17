@@ -262,6 +262,9 @@ public struct TabViewCustomization: Equatable, Sendable, Codable, RawRepresentab
         var sections: [String: [String]] = [:]
     }
     private var settings = Settings()
+    // The RawRepresentable default compares encoded strings and does not
+    // emit the concrete equality function used by iOS 18+ callers.
+    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.settings == rhs.settings }
     public init() {}
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)

@@ -852,6 +852,20 @@ def main():
                 if not out: continue
                 objects[name] = out
                 print('salvaged', name, count, 'names;', left_out, 'declarations left out')
+    if IOS26:
+        # Only native/previously supplied symbols may be removed. A failed
+        # rescue used to have no log at all and could look like zero errors.
+        errors = []
+        for name, *_ in SALVAGED:
+            if name not in objects:
+                errors.append(name + ': no compiled object')
+                continue
+            for line in (OUT / name / 'log').read_text().splitlines():
+                if line.strip() and not line.endswith(' | in the system'):
+                    errors.append(name + ': ' + line)
+        if errors:
+            sys.exit('Unresolved overlay diagnostics (' + str(len(errors)) + '):\n' + '\n'.join(errors[:40]))
+        print('All', len(SALVAGED), 'overlay groups compiled without compiler omissions')
     views = OUT / 'EncoreViews_own.o'; views.write_bytes(objects['EncoreViews'].read_bytes()); objects['EncoreViews'] = views      # the other is kept for next time
     compat_symbols.keep_system_names(views)
     aliases = dict(reversed(l.split()) for l in (SHIMS / 'mobile/aliases.txt').read_text().splitlines() if l.strip())      # source -> name
@@ -983,6 +997,7 @@ def main():
                     sys.exit('Missing native 17.0 modifier call: ' + required_call)
             for must in (
                 # Later property descriptors can still be missing when the getter is native.
+                '_$s7SwiftUI20TabViewCustomizationV2eeoiySbAC_ACtFZ',
                 '_$s7SwiftUI17ButtonBorderShapeV6circleACvpZMV',
                 '_$s7SwiftUI17EnvironmentValuesVAAE28verticalScrollBounceBehaviorAA0fgH0Vvg',
                 '_$s7SwiftUI17EnvironmentValuesVAAE28verticalScrollBounceBehaviorAA0fgH0Vvs',
