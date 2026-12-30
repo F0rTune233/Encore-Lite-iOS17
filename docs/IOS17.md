@@ -17,20 +17,44 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.59_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 59. GitHub Actions artifacts are separate from tagged releases.
+The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.60_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 60. GitHub Actions artifacts are separate from tagged releases.
 
-The latest tagged release is [v0.5.7-ios17.0-ios26.59](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.59).
+The latest tagged release is [v0.5.7-ios17.0-ios26.60](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.60).
+The companion AppSync Unified RootHide release is
+[appsync-v118.0-ios17-roothide2](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/appsync-v118.0-ios17-roothide2).
 
 - The artifact contains `usr/lib/encore-lite/17.0` only and is intended for **iOS 17.0** with RootHide
   (`iphoneos-arm64e`). Other iOS versions are not supported.
-- The previous release, `ios26.58`, remains on the release page for rollback.
+- The previous release, `ios26.59`, remains on the release page for rollback.
 
 ## Extended branch and upstream 0.5.x
 
 This branch retains the separate `dev.px86.encore-lite17` package. The extended workflow builds its library for 17.0.
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
+
+### Audit hardening and recovered shims in ios26.60
+
+This release consolidates fixes from the full-repository and multi-era (iOS 17.1–27) audits:
+
+- **Host & runtime:** `OSVersion.m` now reports `17.7` for iOS 17.1–17.7 targets with full `(major, minor, patch)`
+  comparison (verified by `OSVersion17.m`). `SQLiteOctets17.c` wraps `sqlite3_open` and `sqlite3_open16` in addition to
+  `sqlite3_open_v2` and exports all three in `FORCED`. `shims/runtime/compat.c` clears `ExtendedFlagsMask` before
+  forwarding Swift 6 function metadata lookups to iOS 17.0's legacy entry points. `tweak/patcher/rewrite.cpp` rewrites
+  `__swift60_hooks`, `__swift62_hooks`, and `__swift64_hooks` to `__swift59_hooks`. `Descriptors17.s` supplies
+  `ScrollTargetBehavior._updateEnvironment...Tq` (absent weak imports drop from 14 to 13; absent strong remains 0).
+- **Recovered `_StoreKit_SwiftUI` and iOS 18 UI shims:** `build_compat.py` strips iOS 18+ declarations and orphaned
+  extensions from a private copy of `_StoreKit_SwiftUI.swiftinterface` so `EncoreStoreContent17` (`StoreContent.swift`)
+  compiles with zero conflicts and zero `NOT COMPILED` modules (6,976 exported names total). `TabGroup17.m` provides
+  `UITabGroup`, `UIKitGaps.m` adds `AVCaptureEventInteraction` and `initWithTabs:`, and `ImagePlayground`/`AppIntents`
+  Spotlight/`Recurrence.swift` (`isLeapMonth`, `daysOfTheYear` negative offsets)/`UIKitOverlay`/`WebCallback`/`Location17`/
+  `GlassChrome17` are updated.
+- **Patcher, credentials and AppSync RootHide:** `fairplay_offline.mm` uses mmap-backed reads and 64 MiB chunked writes;
+  `FairPlayCredentials.h` replaces process-wide `umask(077)` with `O_NOFOLLOW` atomic temp files and `fchmod`;
+  `EncoreLite.m` and `EncoreInstaller.m` harden zlib/dlopen/symlink/plist/EINTR paths; and companion
+  `appsync-v118.0-ios17-roothide2` fixes arm64e fat-slice selection, SHA-384/truncated SHA-256 CdHash, overflow-safe
+  `cdhash.m`/`dump.cpp` parsing, and standalone Mach-O CdHash support (tested by `AppSyncMachO17.mm`).
 
 ### Custom tabs and sheet edges in ios26.59
 

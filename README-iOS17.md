@@ -6,19 +6,39 @@ or later. The source is GPL-3.0; no Apple closed-source binaries are included.
 
 ## Current build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.59** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.60** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. Page coverage is relative to the window safe area. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.59](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.59) is
+[v0.5.7-ios17.0-ios26.60](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.60) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
+The companion AppSync Unified RootHide package is
+[appsync-v118.0-ios17-roothide2](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/appsync-v118.0-ios17-roothide2).
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.60
+
+- **iOS 17.1–17.7 and runtime hardening:** Fixes iOS 17.1–17.7 OS version spoofing (`OSVersion.m`), wraps
+  `sqlite3_open` and `sqlite3_open16` alongside `sqlite3_open_v2`, clears Swift 6 `ExtendedFlagsMask` before
+  forwarding to legacy function metadata entry points, rewrites `__swift60_hooks`/`__swift62_hooks`/`__swift64_hooks`,
+  and adds `ScrollTargetBehavior._updateEnvironment` witness descriptor (reducing absent weak imports to 13, with 0 absent strong).
+- **Recovered shims (0 `NOT COMPILED`, 6,976 exports):** Restores `_StoreKit_SwiftUI` `StoreContent` and
+  subscription option group builders (`EncoreStoreContent17`) cleanly against a stripped iOS 17.0 SDK interface;
+  adds `TabGroup17.m` (`UITabGroup`), `AVCaptureEventInteraction` / `initWithTabs:`, `ImagePlayground` controller,
+  `AppIntents` Spotlight bridge, leap-month/year-day recurrence fixes, and `UIKitOverlay`/`WebCallback`/`Location17`/`GlassChrome17` fixes.
+- **Patcher, installer and credential security:** Switches offline FairPlay decryption to mmap + 64 MiB chunked writes,
+  replaces non-thread-safe `umask(077)` credential writes with `O_NOFOLLOW` atomic temp files + `fchmod`, hardens
+  `EncoreLite.m` and `EncoreInstaller.m`, and accompanies `appsync-v118.0-ios17-roothide2` (arm64e fat-slice ranking,
+  SHA-384/truncated SHA-256, overflow-safe `cdhash.m`/`dump.cpp`, standalone Mach-O CdHash).
+- See [implementation and limitations](docs/IOS17.md#audit-hardening-and-recovered-shims-in-ios2660).
+  The [previous build](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.59)
+  remains available for rollback.
 
 ## What changed in ios26.59
 
