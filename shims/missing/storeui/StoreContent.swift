@@ -29,17 +29,20 @@ extension EncoreStoreContent17::StoreContent {
 }
 extension Never: EncoreStoreContent17::StoreContent {
     public typealias Body = Never
+    public typealias _IdentifiedView = EmptyView
     public var body: Never { return fatalError() }
-    public var _identifiedContent: EncoreStoreContent17::IdentifiedStoreContent<some View> { EncoreStoreContent17::IdentifiedStoreContent(view: EmptyView()) }
+    public var _identifiedContent: EncoreStoreContent17::IdentifiedStoreContent<EmptyView> { EncoreStoreContent17::IdentifiedStoreContent(view: EmptyView()) }
 }
 extension Optional: EncoreStoreContent17::StoreContent where Wrapped: EncoreStoreContent17::StoreContent {
+    public typealias _IdentifiedView = EmptyView
     public var body: Never { return fatalError() }
-    public var _identifiedContent: EncoreStoreContent17::IdentifiedStoreContent<some View> { EncoreStoreContent17::IdentifiedStoreContent(view: EmptyView()) }
+    public var _identifiedContent: EncoreStoreContent17::IdentifiedStoreContent<EmptyView> { EncoreStoreContent17::IdentifiedStoreContent(view: EmptyView()) }
     public var _encoreNodes: [StoreNode] { self?._encoreNodes ?? [] }
 }
 extension _ConditionalContent: EncoreStoreContent17::StoreContent where TrueContent: EncoreStoreContent17::StoreContent, FalseContent: EncoreStoreContent17::StoreContent {
+    public typealias _IdentifiedView = EmptyView
     public var body: Never { return fatalError() }
-    public var _identifiedContent: EncoreStoreContent17::IdentifiedStoreContent<some View> { EncoreStoreContent17::IdentifiedStoreContent(view: EmptyView()) }
+    public var _identifiedContent: EncoreStoreContent17::IdentifiedStoreContent<EmptyView> { EncoreStoreContent17::IdentifiedStoreContent(view: EmptyView()) }
     public var _encoreNodes: [StoreNode] {
         for child in Mirror(reflecting: self).children.flatMap({ [$0.value] + Mirror(reflecting: $0.value).children.map(\.value) }) { if let content = child as? any EncoreStoreContent17::StoreContent { return content._encoreNodes } }
         return []
