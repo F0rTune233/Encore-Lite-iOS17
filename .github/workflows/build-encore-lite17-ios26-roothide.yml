@@ -71,14 +71,24 @@ jobs:
             tests/mobile/CheckSymbolTransition.swift "$RUNNER_TEMP/transition.o" -o "$RUNNER_TEMP/test-transition"
           "$RUNNER_TEMP/test-transition"
 
-      - name: Test local storage checks and toolbar surfaces
+      - name: Verify crash parsing and build inputs
         run: |
           set -euo pipefail
           xcrun clang -fobjc-arc -Wall -Werror -framework Foundation tweak/tests/CrashDetails.m -o "$RUNNER_TEMP/check-details"
           "$RUNNER_TEMP/check-details"
           python3 tests/mobile/BuildInputs17.py
+
+      - name: Check text edit positions
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
           xcrun swiftc -parse-as-library shims/missing/swiftui/InsertionEnd.swift tests/mobile/CheckInsertionEnd17.swift -o "$RUNNER_TEMP/check-edit"
           "$RUNNER_TEMP/check-edit"
+
+      - name: Test local storage checks and toolbar surfaces
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
           xcrun clang -Wall -Werror tests/mobile/ProtocolNames17.c -o "$RUNNER_TEMP/check-protocol-names"
           "$RUNNER_TEMP/check-protocol-names"
           xcrun clang tests/mobile/CheckCancellation17.c -o "$RUNNER_TEMP/check-cancel"

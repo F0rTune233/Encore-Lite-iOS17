@@ -9,7 +9,17 @@ import tempfile
 
 sys.path.insert(0, 'scripts')
 from restore_ios17_tbds import extract
-from Inventory26 import header_entries
+from Inventory26 import graph_target, header_entries, swift26
+
+assert graph_target(Path('iPhoneOS26.5.sdk')) == 'arm64-apple-ios26.5'
+assert swift26.findall("""
+@available(macOS 26, iOS 26.3, *)
+@available(iOS 26.0, macOS 26, *)
+@available(iOS, introduced: 26.5, deprecated: 27.0)
+@available(iOS 17.0, macOS 26, *)
+@available(iOS, introduced: 18, deprecated: 26)
+@available(iOSApplicationExtension 26, *)
+""") == ['26.3', '26.0', '26.5']
 
 declarations = """
 @property(nonatomic) BOOL sample API_AVAILABLE(ios(26.0));

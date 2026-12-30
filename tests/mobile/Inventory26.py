@@ -10,7 +10,9 @@ import re
 import subprocess
 import tempfile
 
-swift26 = re.compile(r'@available\(\s*iOS\s+(26(?:\.\d+)*)(?=[,\s)])')
+# iOS may follow any of the other platforms. Do not count macOS, Catalyst,
+# extension-only availability or a deprecation version as an introduction.
+swift26 = re.compile(r'@available\(\s*(?:[^(),]*,\s*)*?iOS(?:\s+|\s*,\s*introduced\s*:\s*)(26(?:\.\d+)*)(?=[,\s)])')
 objc26 = re.compile(r'\b(?:API_AVAILABLE|NS_AVAILABLE_IOS|NS_SWIFT_UI_ACTOR_API_AVAILABLE)\s*\((?:[^;{}]{0,280}?\bios\s*\(\s*)?(26(?:\.\d+)*)(?=[,\s)])')
 name_re = re.compile(r'\b(?:func|var|let|struct|enum|class|protocol|typealias|extension|case|actor|subscript|init)\s*([_\w.]+)?')
 def table(out, name, header, rows):
@@ -108,6 +110,18 @@ def scan(sdk, out, native=(), shim=()):
     print('SDK availability markers',len(rows),dict(counts))
     return dict(counts, annotations=len(rows))
 
+def graph_target(sdk):
+    version = re.search(r'iPhoneOS(26\.\d+)', sdk.name)
+    if version:
+        return 'arm64-apple-ios' + version[1]
+    settings = sdk / 'SDKSettings.json'
+    if settings.is_file():
+        match = re.match(r'26\.\d+', str(json.loads(settings.read_text()).get('Version', '')))
+        if match:
+            return 'arm64-apple-ios' + match[0]
+    return 'arm64-apple-ios26.0'
+
+
 def graphs(sdk, out, native, shim):
     # Exact public identifiers where available. Swift USRs can also represent
     # generic requirements or inlined functions without a linkable ABI name.
@@ -119,7 +133,7 @@ def graphs(sdk, out, native, shim):
             directory = Path(d)/mod
             directory.mkdir()
             command = ['xcrun','swift-symbolgraph-extract','-module-name',mod,'-sdk',str(sdk),
-                       '-target','arm64-apple-ios26.0','-output-dir',str(directory),
+                       '-target',graph_target(sdk),'-output-dir',str(directory),
                        '-minimum-access-level','public','-skip-inherited-docs']
             if '-skip-synthesized-members' in help_text.stdout + help_text.stderr:
                 command.append('-skip-synthesized-members')
@@ -141,6 +155,10 @@ def graphs(sdk, out, native, shim):
                             key = '_$s'+ident[2:]
                             choices = {key+suffix for suffix in ('','Ma','Mn','Mp','vg','vs','QOMQ','Tj')}
                             if key.endswith('p'): choices.update([key[:-1]+'g',key[:-1]+'s'])
+                            if key.endswith('cfc'): choices.add(key[:-1]+'C')
+                            if key.endswith('vpZ'): choices.add(key[:-2]+'gZ')
+                            if key.endswith('vp'): choices.add(key[:-1]+'g')
+                            choices.update(k.replace('14CoreFoundation7CGFloat','12CoreGraphics7CGFloat') for k in list(choices))
                             result = 'system' if choices & native else 'compat' if choices & shim else 'review'
                         rows.add((mod,v.get('minor',0),name,result,ident))
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
@@ -149,7 +167,7 @@ def graphs(sdk, out, native, shim):
                 print('Symbol graph',mod,status.get(mod),flush=True)
     table(out,'frameworks.tsv',['module','minor','api','nameEvidence','usr'],sorted(rows))
     print('Public API inventory',len(rows),status)
-    return dict(modules=status, publicRows=len(rows))
+    return dict(modules=status, graphTarget=graph_target(sdk), publicRows=len(rows))
 
 if __name__=='__main__':
     sdk = Path(subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'], text=True).strip())
