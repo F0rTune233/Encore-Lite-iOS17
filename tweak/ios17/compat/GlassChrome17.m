@@ -673,6 +673,9 @@ static void encoreRefreshSheetBars17(UIView *content, UIView *host);
     }
     return self;
 }
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
 - (void)willMoveToSuperview:(UIView *)parent {
     if (parent != self.superview) {
         [self.backing removeFromSuperlayer];

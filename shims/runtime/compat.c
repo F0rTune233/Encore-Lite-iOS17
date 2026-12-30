@@ -866,7 +866,14 @@ const void *swift_conformsToProtocol2(const void *type, const void *protocol) {
 typedef const void *(*fn_fm0)(size_t, const void *const *, const uint32_t *, const void *);
 typedef const void *(*fn_fmD)(size_t, size_t, const void *const *, const uint32_t *, const void *);
 typedef const void *(*fn_fmG)(size_t, size_t, const void *const *, const uint32_t *, const void *, const void *);
+// TargetFunctionTypeFlags::ExtendedFlagsMask (0x80000000U) marks trailing
+// ExtendedFlags / ThrownError words after FunctionTypeMetadata. Legacy iOS
+// 16/17 constructors do not allocate those words, so clear the bit before
+// delegating to avoid out-of-bounds reads and metadata identity mismatches.
 const void *swift_getExtendedFunctionTypeMetadata(size_t flags, size_t diffKind, const void *const *params, const uint32_t *paramFlags, const void *result, const void *globalActor, uint32_t extFlags, const void *thrownError) {
+    (void)extFlags;
+    (void)thrownError;
+    flags &= ~(size_t)0x80000000U;
     if (globalActor) {
         static fn_fmG f; if (!f) f = (fn_fmG)old_sym("swift_getFunctionTypeMetadataGlobalActor");
         if (f) return f(flags, diffKind, params, paramFlags, result, globalActor);

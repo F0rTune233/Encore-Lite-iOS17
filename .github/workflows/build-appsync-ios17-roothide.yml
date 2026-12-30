@@ -25,10 +25,13 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           if [ "$ARCH" = "arm64" ]; then
             LDID_ASSET="ldid_macosx_arm64"
+            LDID_SHA=99b8c3052c188184e259b9c512f8ceb7c40ca89e44c99bb96b38c4bd635ff4df
           else
             LDID_ASSET="ldid_macosx_x86_64"
+            LDID_SHA=d15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6
           fi
           curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/${LDID_ASSET}" -o "$HOME/.local/bin/ldid"
+          echo "$LDID_SHA  $HOME/.local/bin/ldid" | shasum -a 256 -c -
           chmod +x "$HOME/.local/bin/ldid"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           NEWEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1 || true)
@@ -42,6 +45,18 @@ jobs:
         with:
           path: build/ios17_tbds
           key: ios17-0-arm64e-tbds-v1
+
+      - name: Test AppSync Mach-O cdhash and entitlement bounds
+        run: |
+          set -euo pipefail
+          xcrun clang -fno-objc-arc -Wall -Werror -Iappsync-ios17-roothide \
+            -c appsync-ios17-roothide/cdhash.m -o "$RUNNER_TEMP/appsync-cdhash.o"
+          xcrun clang++ -std=c++17 -Wall -Werror -Iappsync-ios17-roothide \
+            -c appsync-ios17-roothide/dump.cpp -o "$RUNNER_TEMP/appsync-dump.o"
+          xcrun clang++ -std=c++17 -ObjC++ -fobjc-arc -Wall -Werror -Iappsync-ios17-roothide \
+            tests/mobile/AppSyncMachO17.mm "$RUNNER_TEMP/appsync-cdhash.o" "$RUNNER_TEMP/appsync-dump.o" \
+            -framework Foundation -framework CoreFoundation -o "$RUNNER_TEMP/check-appsync-macho"
+          "$RUNNER_TEMP/check-appsync-macho"
 
       - name: Build AppSync Unified iOS 17 RootHide .deb
         run: python3 appsync-ios17-roothide/build_appsync_ios17.py

@@ -1,4 +1,7 @@
 // The builder iOS 18 added to SubscriptionStoreView: groups and sections of plans (module _StoreKit_SwiftUI).
+#if ENCORE_STOREUI17
+import _StoreKit_SwiftUI
+#endif
 import StoreKit
 import SwiftUI
 
@@ -70,8 +73,30 @@ private enum Choice<First, Second> {
 
 public struct SubscriptionStoreContentView<Content: StoreContent>: View, Sendable {
     nonisolated(unsafe) let content: Content
+    #if ENCORE_STOREUI17
+    public var body: some View {
+        content._encoreNodes.flatMap { $0.groups([]) }.compactMap(\.marketing).first ?? AnyView(EmptyView())
+    }
+    #else
     public var body: some View { AutomaticSubscriptionStoreMarketingContent() }
+    #endif
 }
+#if ENCORE_STOREUI17
+extension SubscriptionStoreView {
+    nonisolated public init<C: StoreContent>(groupID: String, visibleRelationships: Product.SubscriptionRelationship = .all, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> {
+        let built = content()
+        self.init(groupID: groupID, visibleRelationships: visibleRelationships, marketingContent: { SubscriptionStoreContentView(content: built) })
+    }
+    nonisolated public init<C: StoreContent>(subscriptions: some Collection<Product>, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> {
+        let built = content()
+        self.init(subscriptions: subscriptions, marketingContent: { SubscriptionStoreContentView(content: built) })
+    }
+    nonisolated public init<C: StoreContent>(productIDs: some Collection<Product.ID>, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> {
+        let built = content()
+        self.init(productIDs: productIDs, marketingContent: { SubscriptionStoreContentView(content: built) })
+    }
+}
+#else
 extension SubscriptionStoreView {
     nonisolated private init<C: StoreContent>(_ plans: Plans, _ content: C) where Content == SubscriptionStoreContentView<C> {
         self.plans = plans
@@ -84,6 +109,7 @@ extension SubscriptionStoreView {
     nonisolated public init<C: StoreContent>(subscriptions: some Collection<Product>, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> { self.init(.given(Array(subscriptions)), content()) }
     nonisolated public init<C: StoreContent>(productIDs: some Collection<Product.ID>, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> { self.init(.ids(Array(productIDs)), content()) }
 }
+#endif
 
 public struct SubscriptionOptionSection<Header: View, Content: StoreContent, Footer: View>: StoreContent, Sendable {
     nonisolated(unsafe) let section: StoreNode.Section
@@ -106,33 +132,37 @@ public struct AutomaticSubscriptionOptionGroupLabel: View, Sendable {
     public var body: some View { Text(text) }
 }
 public struct SubscriptionOptionGroup<Content: StoreContent, Label: View, MarketingContent: View>: StoreContent, Sendable {
-    nonisolated(unsafe) private let isIncluded: ((Product) -> Bool)?, content: Content?, label: Label, marketing: MarketingContent
+    nonisolated(unsafe) private let isIncluded: ((Product) -> Bool)?, content: Content?, label: Label, marketing: MarketingContent?
+    private init(isIncluded: ((Product) -> Bool)?, content: Content?, label: Label, marketing: MarketingContent?) {
+        self.isIncluded = isIncluded; self.content = content; self.label = label; self.marketing = marketing
+    }
     public init(isIncluded: @escaping (Product) -> Bool, @ViewBuilder label: () -> Label, @ViewBuilder marketingContent: () -> MarketingContent) where Content == Never {
-        self.isIncluded = isIncluded; content = nil; self.label = label(); marketing = marketingContent()
+        self.init(isIncluded: isIncluded, content: nil, label: label(), marketing: marketingContent())
     }
     public init(@StoreContentBuilder content: () -> Content, @ViewBuilder label: () -> Label, @ViewBuilder marketingContent: () -> MarketingContent) {
-        isIncluded = nil; self.content = content(); self.label = label(); marketing = marketingContent()
+        self.init(isIncluded: nil, content: content(), label: label(), marketing: marketingContent())
     }
     public var body: Never { return fatalError() }
     public var _identifiedContent: IdentifiedStoreContent<some View> { IdentifiedStoreContent(view: EmptyView()) }
     public var _encoreNodes: [StoreNode] {
         let sections = content?._encoreNodes.flatMap(\.sections) ?? []
         let test = isIncluded ?? { product in sections.contains { $0.isIncluded(product) } }
-        let group = StoreNode.Group(isIncluded: test, label: AnyView(label), marketing: MarketingContent.self == AutomaticSubscriptionStoreMarketingContent.self ? nil : AnyView(marketing), sections: sections)
+        let renderedMarketing = MarketingContent.self == AutomaticSubscriptionStoreMarketingContent.self ? nil : marketing.map { AnyView($0) }
+        let group = StoreNode.Group(isIncluded: test, label: AnyView(label), marketing: renderedMarketing, sections: sections)
         return [StoreNode(makeGroups: { _ in [group] })]
     }
 }
 extension SubscriptionOptionGroup where MarketingContent == AutomaticSubscriptionStoreMarketingContent {
-    public init(isIncluded: @escaping (Product) -> Bool, @ViewBuilder label: () -> Label) where Content == Never { self.init(isIncluded: isIncluded, label: label) { AutomaticSubscriptionStoreMarketingContent() } }
-    public init(@StoreContentBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(content: content, label: label) { AutomaticSubscriptionStoreMarketingContent() } }
+    public init(isIncluded: @escaping (Product) -> Bool, @ViewBuilder label: () -> Label) where Content == Never { self.init(isIncluded: isIncluded, content: nil, label: label(), marketing: nil) }
+    public init(@StoreContentBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(isIncluded: nil, content: content(), label: label(), marketing: nil) }
 }
 extension SubscriptionOptionGroup where Label == AutomaticSubscriptionOptionGroupLabel {
     public init(isIncluded: @escaping (Product) -> Bool, @ViewBuilder marketingContent: () -> MarketingContent) where Content == Never { self.init(isIncluded: isIncluded, label: { AutomaticSubscriptionOptionGroupLabel() }, marketingContent: marketingContent) }
     public init(@StoreContentBuilder content: () -> Content, @ViewBuilder marketingContent: () -> MarketingContent) { self.init(content: content, label: { AutomaticSubscriptionOptionGroupLabel() }, marketingContent: marketingContent) }
 }
 extension SubscriptionOptionGroup where Label == AutomaticSubscriptionOptionGroupLabel, MarketingContent == AutomaticSubscriptionStoreMarketingContent {
-    public init(isIncluded: @escaping (Product) -> Bool) where Content == Never { self.init(isIncluded: isIncluded, label: { AutomaticSubscriptionOptionGroupLabel() }) { AutomaticSubscriptionStoreMarketingContent() } }
-    public init(@StoreContentBuilder content: () -> Content) { self.init(content: content, label: { AutomaticSubscriptionOptionGroupLabel() }) { AutomaticSubscriptionStoreMarketingContent() } }
+    public init(isIncluded: @escaping (Product) -> Bool) where Content == Never { self.init(isIncluded: isIncluded, content: nil, label: AutomaticSubscriptionOptionGroupLabel(), marketing: nil) }
+    public init(@StoreContentBuilder content: () -> Content) { self.init(isIncluded: nil, content: content(), label: AutomaticSubscriptionOptionGroupLabel(), marketing: nil) }
 }
 extension SubscriptionOptionGroup where Label == Text {
     public init(_ label: LocalizedStringKey, isIncluded: @escaping (Product) -> Bool, @ViewBuilder marketingContent: () -> MarketingContent) where Content == Never { self.init(isIncluded: isIncluded, label: { Text(label) }, marketingContent: marketingContent) }
@@ -141,18 +171,21 @@ extension SubscriptionOptionGroup where Label == Text {
     @_disfavoredOverload public init(_ label: some StringProtocol, @StoreContentBuilder content: () -> Content, @ViewBuilder marketingContent: () -> MarketingContent) { self.init(content: content, label: { Text(label) }, marketingContent: marketingContent) }
 }
 extension SubscriptionOptionGroup where Label == Text, MarketingContent == AutomaticSubscriptionStoreMarketingContent {
-    public init(_ label: LocalizedStringKey, isIncluded: @escaping (Product) -> Bool) where Content == Never { self.init(label, isIncluded: isIncluded) { AutomaticSubscriptionStoreMarketingContent() } }
-    @_disfavoredOverload public init(_ label: some StringProtocol, isIncluded: @escaping (Product) -> Bool) where Content == Never { self.init(label, isIncluded: isIncluded) { AutomaticSubscriptionStoreMarketingContent() } }
-    public init(_ label: LocalizedStringKey, @StoreContentBuilder content: () -> Content) { self.init(label, content: content) { AutomaticSubscriptionStoreMarketingContent() } }
-    @_disfavoredOverload public init(_ label: some StringProtocol, @StoreContentBuilder content: () -> Content) { self.init(label, content: content) { AutomaticSubscriptionStoreMarketingContent() } }
+    public init(_ label: LocalizedStringKey, isIncluded: @escaping (Product) -> Bool) where Content == Never { self.init(isIncluded: isIncluded, content: nil, label: Text(label), marketing: nil) }
+    @_disfavoredOverload public init(_ label: some StringProtocol, isIncluded: @escaping (Product) -> Bool) where Content == Never { self.init(isIncluded: isIncluded, content: nil, label: Text(label), marketing: nil) }
+    public init(_ label: LocalizedStringKey, @StoreContentBuilder content: () -> Content) { self.init(isIncluded: nil, content: content(), label: Text(label), marketing: nil) }
+    @_disfavoredOverload public init(_ label: some StringProtocol, @StoreContentBuilder content: () -> Content) { self.init(isIncluded: nil, content: content(), label: Text(label), marketing: nil) }
 }
 public struct SubscriptionOptionGroupSet<GroupID: Hashable, Label: View, MarketingContent: View>: StoreContent, Sendable {
-    nonisolated(unsafe) private let transform: (Product) -> GroupID, label: (GroupID) -> Label, marketing: (GroupID) -> MarketingContent
+    nonisolated(unsafe) private let transform: (Product) -> GroupID, label: (GroupID) -> Label, marketing: ((GroupID) -> MarketingContent)?
+    fileprivate init(groupedBy transform: @escaping (Product) -> GroupID, label: @escaping (GroupID) -> Label, optionalMarketing: ((GroupID) -> MarketingContent)?) {
+        self.transform = transform; self.label = label; marketing = optionalMarketing
+    }
     public init(idType: GroupID.Type = GroupID.self, groupedBy transform: @escaping (Product) -> GroupID, @ViewBuilder label: @escaping (GroupID) -> Label, @ViewBuilder marketingContent: @escaping (GroupID) -> MarketingContent) {
-        self.transform = transform; self.label = label; marketing = marketingContent
+        self.init(groupedBy: transform, label: label, optionalMarketing: marketingContent)
     }
     public init(idType: GroupID.Type = GroupID.self, groupedBy transform: @escaping (Product) -> GroupID, @ViewBuilder label: @escaping (GroupID) -> Label) where MarketingContent == AutomaticSubscriptionStoreMarketingContent {
-        self.transform = transform; self.label = label; marketing = { _ in AutomaticSubscriptionStoreMarketingContent() }
+        self.init(groupedBy: transform, label: label, optionalMarketing: nil)
     }
     public var body: Never { return fatalError() }
     public var _identifiedContent: IdentifiedStoreContent<some View> { IdentifiedStoreContent(view: EmptyView()) }
@@ -161,15 +194,15 @@ public struct SubscriptionOptionGroupSet<GroupID: Hashable, Label: View, Marketi
         return [StoreNode(makeGroups: { products in
             var ids: [GroupID] = []
             for id in products.map(transform) where !ids.contains(id) { ids.append(id) }
-            return ids.map { id in .init(isIncluded: { transform($0) == id }, label: AnyView(label(id)), marketing: MarketingContent.self == AutomaticSubscriptionStoreMarketingContent.self ? nil : AnyView(marketing(id)), sections: []) }
+            return ids.map { id in .init(isIncluded: { transform($0) == id }, label: AnyView(label(id)), marketing: MarketingContent.self == AutomaticSubscriptionStoreMarketingContent.self ? nil : marketing.map { AnyView($0(id)) }, sections: []) }
         })]
     }
 }
 public struct SubscriptionPeriodGroupSet<Label: View, MarketingContent: View>: StoreContent, Sendable {
-    nonisolated(unsafe) private let label: (Product.SubscriptionPeriod?) -> Label, marketing: (Product.SubscriptionPeriod?) -> MarketingContent
+    nonisolated(unsafe) private let label: (Product.SubscriptionPeriod?) -> Label, marketing: ((Product.SubscriptionPeriod?) -> MarketingContent)?
     public init(@ViewBuilder marketingContent: @escaping (Product.SubscriptionPeriod?) -> MarketingContent, @ViewBuilder label: @escaping (Product.SubscriptionPeriod?) -> Label) { self.label = label; marketing = marketingContent }
     public init(@ViewBuilder marketingContent: @escaping (Product.SubscriptionPeriod?) -> MarketingContent) where Label == AutomaticSubscriptionOptionGroupLabel { label = Self.automatic; marketing = marketingContent }
-    public init() where Label == AutomaticSubscriptionOptionGroupLabel, MarketingContent == AutomaticSubscriptionStoreMarketingContent { label = Self.automatic; marketing = { _ in AutomaticSubscriptionStoreMarketingContent() } }
+    public init() where Label == AutomaticSubscriptionOptionGroupLabel, MarketingContent == AutomaticSubscriptionStoreMarketingContent { label = Self.automatic; marketing = nil }
     private static func automatic(_ period: Product.SubscriptionPeriod?) -> AutomaticSubscriptionOptionGroupLabel {
         guard let period else { return AutomaticSubscriptionOptionGroupLabel() }
         let words: String
@@ -177,7 +210,7 @@ public struct SubscriptionPeriodGroupSet<Label: View, MarketingContent: View>: S
         return AutomaticSubscriptionOptionGroupLabel(text: words)
     }
     public var body: some StoreContent {
-        SubscriptionOptionGroupSet(groupedBy: { $0.subscription?.subscriptionPeriod }, label: label, marketingContent: marketing)
+        SubscriptionOptionGroupSet(groupedBy: { $0.subscription?.subscriptionPeriod }, label: label, optionalMarketing: marketing)
     }
 }
 
@@ -196,7 +229,9 @@ extension StoreContent {
     nonisolated private func same() -> some StoreContent { self }
     public func subscriptionStoreOptionGroupStyle(_ style: some SubscriptionOptionGroupStyle) -> some StoreContent { same() }
     nonisolated public func storeButton(_ visibility: Visibility, for buttonKinds: StoreButtonKind...) -> some StoreContent { same() }
+    #if !ENCORE_STOREUI17
     nonisolated public func subscriptionStoreControlStyle<S: SubscriptionStoreControlStyle>(_ style: S, placement: S.Placement = .automatic) -> some StoreContent { same() }
+    #endif
     nonisolated public func subscriptionStoreControlBackground(_ backgroundStyle: some ShapeStyle) -> some StoreContent { same() }
     nonisolated public func subscriptionStoreControlBackground(_ backgroundStyle: SubscriptionStoreControlBackground) -> some StoreContent { same() }
     nonisolated public func subscriptionStorePickerItemBackground(_ backgroundStyle: some ShapeStyle) -> some StoreContent { same() }

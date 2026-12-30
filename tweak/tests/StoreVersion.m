@@ -78,6 +78,9 @@ int main(void) {
         assert([versionForMinimum(@"17.5") isEqual:@"18.7"]);
         assert([versionForMinimum(@"18.7") isEqual:@"18.7"]);
         assert(!versionForMinimum(@"26.0"));
+        assert(!versionForMinimum(@"27.0"));
+        assert(!versionForMinimum(@"27.2.1"));
+        assert(!versionForMinimum(@"28.0"));
         NSString *bundleOut = nil;
         assert([minimumForBuy(@{@"buyParameters": @"bundleID=com.example.Bundle&minimumOSVersion=17.5"}, NULL, &bundleOut) isEqual:@"17.5"]);
         assert([bundleOut isEqual:@"com.example.Bundle"]);
@@ -112,6 +115,14 @@ int main(void) {
             assert([chosenBody isEqual:@"18.7"] && [sent[@"osVersion"] isEqual:@"18.7"] && [sent[@"mtOsVersion"] isEqual:@"18.7"]);
             assert([sent[@"osBuildNumber"] isEqual:@"22H20"] && [sent[@"mtOsBuildNumber"] isEqual:@"22H20"]);
             assert([sent[@"buyParameters"] isEqual:@"salableAdamId=123456&minimumOSVersion=18.0"]);
+            // Already-matching body must not be redundantly re-serialized.
+            NSString *chosenAgain = nil;
+            NSData *rewrittenAgain = rewriteStoreRequestBody(storeRequest, rewritten, &chosenAgain);
+            assert(rewrittenAgain == rewritten && [chosenAgain isEqual:@"18.7"]);
+            NSMutableURLRequest *req17 = buyRequest(@"17.0");
+            NSString *chosen17 = nil;
+            NSData *same17 = rewriteStoreRequestBody(req17, req17.HTTPBody, &chosen17);
+            assert(same17 == req17.HTTPBody && [chosen17 isEqual:@"17.0"]);
             storeRequest.HTTPBody = rewritten;
             NSString *length = @"1";
             rewriteStoreRequestField(storeRequest, @"content-length", &length);
@@ -126,6 +137,10 @@ int main(void) {
         assert(ELFairPlayWriteCredentialList(entries, &error));
         assert([storeVersion() isEqual:@"27.2.1"] && [storeBuild() isEqual:@"24B156"] && [pageVersion() isEqual:@"27.2.1"]);
         assert([versionForMinimum(@"26.0") isEqual:@"27.2.1"]);
+        assert([versionForMinimum(@"27.0") isEqual:@"27.2.1"]);
+        assert([versionForMinimum(@"27.2.1") isEqual:@"27.2.1"]);
+        assert(!versionForMinimum(@"27.3"));
+        assert(!versionForMinimum(@"28.0"));
         for (NSNumber *format in @[@(NSPropertyListXMLFormat_v1_0), @(NSPropertyListBinaryFormat_v1_0)]) {
             NSDictionary *sent = asked(buy, body, format.unsignedIntegerValue);
             assert([sent[@"osVersion"] isEqual:@"27.2.1"] && [sent[@"mtOsVersion"] isEqual:@"27.2.1"] && [sent[@"osBuildNumber"] isEqual:@"24B156"]);
@@ -137,6 +152,11 @@ int main(void) {
                 @"buyParameters": @"salableAdamId=123456&minimumOSVersion=26.0"};
             assert([chosenVersionForPurchase(purchase26, NULL, NULL, NULL) isEqual:@"27.2.1"]);
             assert([chosenVersionForPurchase(@{@"buyParameters": @"productType=C&price=0"}, NULL, NULL, NULL) isEqual:@"27.2.1"]);
+            NSDictionary *purchase28 = @{@"itemID": @123456, @"bundleID": @"com.example.twentyeight",
+                @"buyParameters": @"salableAdamId=123456&minimumOSVersion=28.0"};
+            assert(!chosenVersionForPurchase(purchase28, NULL, NULL, NULL));
+            NSMutableURLRequest *request28 = buyRequest(@"28.0");
+            assert(!chosenVersionForStoreRequest(request28, NULL, NULL, NULL));
             NSMutableURLRequest *request26 = buyRequest(@"26.0");
             assert([chosenVersionForStoreRequest(request26, NULL, NULL, NULL) isEqual:@"27.2.1"]);
             NSString *agent = [request26 valueForHTTPHeaderField:@"User-Agent"];

@@ -161,10 +161,12 @@ public struct UIShadowProperties: Hashable, @unchecked Sendable {
     public var offset: CGSize = .zero
     public var path: UIBezierPath?
     public static func == (a: Self, b: Self) -> Bool { a.color == b.color && a.opacity == b.opacity && a.radius == b.radius && a.offset == b.offset && a.path == b.path }
-    public func hash(into hasher: inout Hasher) { hasher.combine(color); hasher.combine(opacity); hasher.combine(radius) }
+    public func hash(into hasher: inout Hasher) { hasher.combine(color); hasher.combine(opacity); hasher.combine(radius); hasher.combine(offset.width); hasher.combine(offset.height); hasher.combine(path) }
 }
 extension UIBackgroundConfiguration {
     public var shadowProperties: EncoreUIKitMore::UIShadowProperties { get { .init() } set {} }
-    public static func listHeader() -> UIBackgroundConfiguration { .listPlainHeaderFooter() }
-    public static func listFooter() -> UIBackgroundConfiguration { .listPlainHeaderFooter() }
+    // Align with shims/mobile/NewerInitializers.m (+listHeaderConfiguration/+listFooterConfiguration)
+    // and UIListContentConfiguration.header()/footer() grouped defaults on iOS 17.
+    public static func listHeader() -> UIBackgroundConfiguration { .listGroupedHeaderFooter() }
+    public static func listFooter() -> UIBackgroundConfiguration { .listGroupedHeaderFooter() }
 }

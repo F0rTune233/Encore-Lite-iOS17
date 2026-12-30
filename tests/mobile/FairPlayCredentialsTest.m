@@ -61,11 +61,29 @@ int main(void) {
     check(ELFairPlayReadyForInstaller(), @"installer sees the ready marker");
     check(![ELFairPlayCredentials()[0][@"credential"] isEqualToData:legacy], @"legacy file is hidden by the list");
 
-    // Owner-only permissions.
+    // Owner-only permissions, enforced without mutating the process umask.
     NSDictionary *attributes = [fm attributesOfItemAtPath:ELFairPlayCredentialListPath() error:nil];
     check([attributes[NSFilePosixPermissions] unsignedShortValue] == 0600, @"credentials.plist is 0600");
     attributes = [fm attributesOfItemAtPath:folder error:nil];
     check([attributes[NSFilePosixPermissions] unsignedShortValue] == 0700, @"folder is 0700");
+    {
+        mode_t savedUmask = umask(0002);
+        check(ELFairPlayWriteCredentialList(entries, &credentialError), @"write credentials under permissive umask");
+        mode_t currentUmask = umask(0077);
+        check(currentUmask == 0002, @"permissive process umask is not mutated");
+        NSDictionary *listAttrs = [fm attributesOfItemAtPath:ELFairPlayCredentialListPath() error:nil];
+        NSDictionary *markerAttrs = [fm attributesOfItemAtPath:ELFairPlayReadyMarkerPath() error:nil];
+        check([listAttrs[NSFilePosixPermissions] unsignedShortValue] == 0600, @"credentials.plist stays 0600 under permissive umask");
+        check([markerAttrs[NSFilePosixPermissions] unsignedShortValue] == 0644, @"ready marker is 0644 under permissive umask");
+
+        check(ELFairPlayWriteCredentialList(entries, &credentialError), @"write credentials under restrictive umask");
+        currentUmask = umask(savedUmask);
+        check(currentUmask == 0077, @"restrictive process umask is not mutated");
+        listAttrs = [fm attributesOfItemAtPath:ELFairPlayCredentialListPath() error:nil];
+        markerAttrs = [fm attributesOfItemAtPath:ELFairPlayReadyMarkerPath() error:nil];
+        check([listAttrs[NSFilePosixPermissions] unsignedShortValue] == 0600, @"credentials.plist stays 0600 under restrictive umask");
+        check([markerAttrs[NSFilePosixPermissions] unsignedShortValue] == 0644, @"ready marker stays 0644 under restrictive umask");
+    }
 
     // Apple IDs that match come first, case-insensitively; the rest keep the user's order.
     check([ELFairPlayOrderedCredentials(@"OTHER@example.com")[0][@"id"] isEqual:secondID], @"matching Apple ID is tried first");
@@ -103,6 +121,16 @@ int main(void) {
           @"write a damaged credentials.plist");
     check(ELFairPlayReadCredentialList().count == 0, @"damaged list reads as zero");
     check(ELFairPlayCredentials().count == 0, @"damaged list hides the legacy credential");
+
+    // A symlink in place of the FairPlay folder must be rejected (O_NOFOLLOW).
+    [fm removeItemAtPath:folder error:nil];
+    NSString *decoy = [folder stringByAppendingString:@"-decoy"];
+    [fm removeItemAtPath:decoy error:nil];
+    check([fm createDirectoryAtPath:decoy withIntermediateDirectories:YES attributes:nil error:nil], @"create decoy folder");
+    check(symlink(decoy.fileSystemRepresentation, folder.fileSystemRepresentation) == 0, @"replace folder with symlink");
+    credentialError = nil;
+    check(!ELFairPlayWriteCredentialList(entries, &credentialError) && credentialError.length > 0, @"refuse symlinked FairPlay folder");
+    [fm removeItemAtPath:decoy error:nil];
 
         [fm removeItemAtPath:ELFairPlayReadyMarkerPath() error:nil];
         [fm removeItemAtPath:folder error:nil];

@@ -8,6 +8,7 @@
 #include <dlfcn.h>
 #include <os/log.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #import "cdhash.h"
@@ -144,16 +145,70 @@ static const uint8_t kSecSigningCertificate[] = {
 };
 #define kSecSigningCertificateLength sizeof(kSecSigningCertificate)
 
-static void copyIdentifierAndEntitlements(NSString *path, NSString **identifier, NSDictionary **info) {
+static NSString *resolveMachOPathAndBundleID(NSString *path, NSString **outBundleID) {
+    if (outBundleID != NULL) *outBundleID = nil;
+    if (path == nil || path.length == 0) return nil;
+
+    struct stat st;
+    if (stat(path.UTF8String, &st) != 0) {
+        return nil;
+    }
+    if (S_ISREG(st.st_mode)) {
+        return path;
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        return nil;
+    }
+
+    NSString *bundleID = nil;
+    NSString *execPath = nil;
+    NSDictionary *infoPlist = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Info.plist"]];
+    if ([infoPlist isKindOfClass:[NSDictionary class]]) {
+        id rawID = [infoPlist objectForKey:@"CFBundleIdentifier"];
+        if ([rawID isKindOfClass:[NSString class]] && [(NSString *)rawID length] > 0) {
+            bundleID = (NSString *)rawID;
+        }
+        id rawExec = [infoPlist objectForKey:@"CFBundleExecutable"];
+        if ([rawExec isKindOfClass:[NSString class]] && [(NSString *)rawExec length] > 0) {
+            NSString *execName = (NSString *)rawExec;
+            if (![execName hasPrefix:@"/"] && ![[execName pathComponents] containsObject:@".."]) {
+                NSString *candidate = [path stringByAppendingPathComponent:execName];
+                struct stat execSt;
+                if (stat(candidate.UTF8String, &execSt) == 0 && S_ISREG(execSt.st_mode)) {
+                    execPath = candidate;
+                }
+            }
+        }
+    }
+
+    if (bundleID == nil || execPath == nil) {
+        NSBundle *bundle = [NSBundle bundleWithPath:path];
+        if (bundleID == nil) {
+            bundleID = [bundle bundleIdentifier];
+        }
+        if (execPath == nil) {
+            execPath = [bundle executablePath];
+        }
+    }
+
+    if (outBundleID != NULL && bundleID != nil) {
+        *outBundleID = bundleID;
+    }
+    return execPath;
+}
+
+static void copyIdentifierAndEntitlements(NSString *path, NSString **identifier, NSDictionary **info, NSString **outBinaryPath) {
+    if (outBinaryPath != NULL) *outBinaryPath = nil;
     if (path == nil || identifier == NULL || info == NULL) return;
 
-    NSBundle *bundle = [NSBundle bundleWithPath:path];
-    NSString *bundleIdentifier = [bundle bundleIdentifier];
+    NSString *bundleIdentifier = nil;
+    NSString *executablePath = resolveMachOPathAndBundleID(path, &bundleIdentifier);
+    if (outBinaryPath != NULL) {
+        *outBinaryPath = executablePath;
+    }
     if (bundleIdentifier != nil) {
         *identifier = [[NSString alloc] initWithString:bundleIdentifier];
     }
-
-    NSString *executablePath = [bundle executablePath];
     if (executablePath == nil) return;
 
     NSMutableData *data = [NSMutableData data];
@@ -167,9 +222,9 @@ static void copyIdentifierAndEntitlements(NSString *path, NSString **identifier,
         if ([plist isKindOfClass:[NSDictionary class]]) {
             NSMutableDictionary *mutableInfo = [[NSMutableDictionary alloc] initWithDictionary:plist];
             if ([mutableInfo objectForKey:@"application-identifier"] == nil && bundleIdentifier != nil) {
-                NSString *team = [mutableInfo objectForKey:@"com.apple.developer.team-identifier"];
-                if (team != nil) {
-                    [mutableInfo setObject:[NSString stringWithFormat:@"%@.%@", team, bundleIdentifier]
+                id teamObj = [mutableInfo objectForKey:@"com.apple.developer.team-identifier"];
+                if ([teamObj isKindOfClass:[NSString class]] && [(NSString *)teamObj length] > 0) {
+                    [mutableInfo setObject:[NSString stringWithFormat:@"%@.%@", (NSString *)teamObj, bundleIdentifier]
                                     forKey:@"application-identifier"];
                 } else {
                     [mutableInfo setObject:bundleIdentifier forKey:@"application-identifier"];
@@ -186,42 +241,41 @@ static void copyIdentifierAndEntitlements(NSString *path, NSString **identifier,
 static uintptr_t ASU_MISValidateSignatureAndCopyInfo(NSString *path, NSDictionary **info) {
     if (info != NULL && *info == nil) {
         NSMutableDictionary *fakeInfo = [[NSMutableDictionary alloc] init];
-        NSDictionary *entitlements = nil;
-        NSString *identifier = nil;
+        @autoreleasepool {
+            NSDictionary *entitlements = nil;
+            NSString *identifier = nil;
+            NSString *binaryPath = nil;
 
-        copyIdentifierAndEntitlements(path, &identifier, &entitlements);
+            copyIdentifierAndEntitlements(path, &identifier, &entitlements, &binaryPath);
 
-        if (entitlements != nil) {
-            [fakeInfo setObject:entitlements forKey:@"Entitlements"];
-            NSString *teamID = [entitlements objectForKey:@"com.apple.developer.team-identifier"];
-            if (teamID != nil) {
-                [fakeInfo setObject:teamID forKey:@"TeamID"];
+            if (entitlements != nil) {
+                [fakeInfo setObject:entitlements forKey:@"Entitlements"];
+                id teamID = [entitlements objectForKey:@"com.apple.developer.team-identifier"];
+                if ([teamID isKindOfClass:[NSString class]] && [(NSString *)teamID length] > 0) {
+                    [fakeInfo setObject:teamID forKey:@"TeamID"];
+                }
+                [entitlements release];
             }
-            [entitlements release];
-        }
-        if (identifier != nil) {
-            [fakeInfo setObject:identifier forKey:@"SigningID"];
-            [identifier release];
-        }
-
-        amfid_cdhash_t computedCdHash = {};
-        NSDictionary *appBundleInfoPlist = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/Info.plist", path]];
-        NSString *execName = [appBundleInfoPlist objectForKey:@"CFBundleExecutable"];
-        if ([execName isKindOfClass:[NSString class]] && execName.length > 0) {
-            NSString *binaryPath = [NSString stringWithFormat:@"%@/%@", path, execName];
-            if (find_cdhash([binaryPath UTF8String], &computedCdHash)) {
-                [fakeInfo setObject:[NSData dataWithBytes:computedCdHash length:sizeof(computedCdHash)] forKey:@"CdHash"];
+            if (identifier != nil) {
+                [fakeInfo setObject:identifier forKey:@"SigningID"];
+                [identifier release];
             }
+
+            if (binaryPath != nil) {
+                amfid_cdhash_t computedCdHash = {};
+                if (find_cdhash(binaryPath.UTF8String, &computedCdHash)) {
+                    [fakeInfo setObject:[NSData dataWithBytes:computedCdHash length:sizeof(computedCdHash)] forKey:@"CdHash"];
+                }
+            }
+
+            [fakeInfo setObject:[NSData dataWithBytes:kSecSigningCertificate length:kSecSigningCertificateLength] forKey:@"SignerCertificate"];
+            [fakeInfo setObject:[NSDate date] forKey:@"SigningTime"];
+            [fakeInfo setObject:@NO forKey:@"ValidatedByProfile"];
+            [fakeInfo setObject:@NO forKey:@"ValidatedByUniversalProfile"];
+            [fakeInfo setObject:@NO forKey:@"ValidatedByLocalProfile"];
+            [fakeInfo setObject:@(0x20100) forKey:@"SignatureVersion"];
+            [fakeInfo setObject:@(2) forKey:@"SignerType"];
         }
-
-        [fakeInfo setObject:[NSData dataWithBytes:kSecSigningCertificate length:kSecSigningCertificateLength] forKey:@"SignerCertificate"];
-        [fakeInfo setObject:[NSDate date] forKey:@"SigningTime"];
-        [fakeInfo setObject:@NO forKey:@"ValidatedByProfile"];
-        [fakeInfo setObject:@NO forKey:@"ValidatedByUniversalProfile"];
-        [fakeInfo setObject:@NO forKey:@"ValidatedByLocalProfile"];
-        [fakeInfo setObject:@(0x20100) forKey:@"SignatureVersion"];
-        [fakeInfo setObject:@(2) forKey:@"SignerType"];
-
         *info = fakeInfo;
     }
     return 0;

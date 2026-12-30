@@ -579,9 +579,9 @@ static NSString *chosenVersionForPurchase(id purchase, NSString **trackOut, NSSt
     if (bundle.length) routing[@"appBundleId"] = bundle;
     NSString *minimum = minimumForBuy(routing, &track, &bundle);
     NSString *chosen = versionForMinimum(minimum);
-    // If Apple's lookup did not answer in time, a saved credential still lets a 26+ app through; a plain iOS 18 app
-    // without an answer stays on the baseline.
-    if (!chosen.length && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
+    // If Apple's lookup did not answer in time (minimum unknown), a saved credential still lets a 26+ app through;
+    // a known minimum above kNewestVersion is not overridden.
+    if (!chosen.length && !ELVersionNumber(minimum) && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
     if (trackOut) *trackOut = track;
     if (bundleOut) *bundleOut = bundle;
     if (minimumOut) *minimumOut = minimum;
@@ -612,7 +612,7 @@ static NSString *chosenVersionForStoreRequest(NSURLRequest *request, NSString **
     NSString *minimum = minimumForBuy(routing, trackOut, bundleOut);
     if (minimumOut) *minimumOut = minimum;
     NSString *chosen = versionForMinimum(minimum);
-    if (!chosen.length && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
+    if (!chosen.length && !ELVersionNumber(minimum) && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
     return chosen;
 }
 static const void *kBuyRouteLogged = &kBuyRouteLogged;
@@ -665,13 +665,19 @@ static NSData *rewriteStoreRequestBody(NSMutableURLRequest *request, NSData *bod
     NSString *track = nil, *bundle = nil, *minimum = nil;
     minimum = minimumForBuy(routing, &track, &bundle);
     NSString *chosen = versionForMinimum(minimum);
-    if (!chosen.length && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
+    if (!chosen.length && !ELVersionNumber(minimum) && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
     if (!chosen.length) return body;
     if (chosenOut) *chosenOut = chosen;
     BOOL changed = NO;
-    for (NSString *key in @[@"osVersion", @"mtOsVersion"]) if (dictionary[key]) { dictionary[key] = chosen; changed = YES; }
+    for (NSString *key in @[@"osVersion", @"mtOsVersion"]) {
+        id existing = dictionary[key];
+        if (existing && ![existing isEqual:chosen]) { dictionary[key] = chosen; changed = YES; }
+    }
     NSString *build = buildForVersion(chosen);
-    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) if (dictionary[key] && build.length) { dictionary[key] = build; changed = YES; }
+    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) {
+        id existing = dictionary[key];
+        if (existing && build.length && ![existing isEqual:build]) { dictionary[key] = build; changed = YES; }
+    }
     if (!changed) return body;
     NSData *data = [NSPropertyListSerialization dataWithPropertyList:dictionary format:format options:0 error:nil];
     logBuyRoute(request, track, bundle, minimum, chosen, @"body");
@@ -795,8 +801,14 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
     request = withAgentVersion(request, version ?: sRealVersion, build ?: sRealBuild);
     if (!version.length) return request;
     BOOL changed = NO;
-    for (NSString *key in @[@"osVersion", @"mtOsVersion"]) if (body[key]) { body[key] = version; changed = YES; }
-    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) if (body[key] && build.length) { body[key] = build; changed = YES; }
+    for (NSString *key in @[@"osVersion", @"mtOsVersion"]) {
+        id existing = body[key];
+        if (existing && ![existing isEqual:version]) { body[key] = version; changed = YES; }
+    }
+    for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) {
+        id existing = body[key];
+        if (existing && build.length && ![existing isEqual:build]) { body[key] = build; changed = YES; }
+    }
     NSData *data = changed ? [NSPropertyListSerialization dataWithPropertyList:body format:format options:0 error:nil] : nil;
     if (!data) return request;
     NSMutableURLRequest *copy = [request mutableCopy];
@@ -1009,8 +1021,8 @@ static void hookPages(void) {
 }
 
 // What the App Store's processes were actually given. The control app includes this file in Export Logs.
-// App Store/appstored/installd may not be allowed to write /private/var/tmp, so also write to the process's own
-// caches/container (the root daemon collects those for Export Logs), and to the shared stores it might have.
+// App Store/appstored/installd may not be allowed to write /private/var/tmp, so each process writes to a
+// single cached path in its own Caches directory (the root daemon collects those for Export Logs).
 static NSString *installerStatusName(void) {
     const char *process = getprogname(); NSMutableString *name = [NSMutableString string];
     for (const char *p = process ?: "process"; *p; p++)
@@ -1037,6 +1049,7 @@ static void recordInstallerAction(NSString *line) {
             size_t left = text ? strlen(text) : 0;
             while (left) {
                 ssize_t n = write(fd, text, left);
+                if (n < 0 && errno == EINTR) continue;
                 if (n <= 0) break;
                 text += n; left -= (size_t)n;
             }
@@ -1125,7 +1138,7 @@ static const NSOperatingSystemVersion appStoreOS = {27, 2, 1};
 static IMP realStoreOS, realStoreOSString, realStoreAtLeast, realStoreDeviceVersion;
 static BOOL appStoreReportsNewer(const void *caller) {
     Dl_info info;
-    return dladdr(caller, &info) && info.dli_fname && strstr(info.dli_fname, "/AppStore.app/") &&
+    return caller && dladdr(caller, &info) && info.dli_fname && strstr(info.dli_fname, "/AppStore.app/") &&
            ELFairPlayReadyForInstaller() && [pageVersion() isEqual:kNewestVersion];
 }
 static NSOperatingSystemVersion appStoreVersion(id self, SEL cmd) {

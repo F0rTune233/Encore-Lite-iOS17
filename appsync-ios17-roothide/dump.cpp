@@ -16,54 +16,80 @@
 **/
 
 #include "dump.h"
-#include <sys/stat.h>
+
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <libkern/OSByteOrder.h>
+#include <mach/machine.h>
+#include <stdint.h>
+#include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#ifdef DUMP_TEST
+#include <stdio.h>
+#endif
+
 #include <vector>
 
-#define _packed \
-	__attribute__((packed))
+#ifndef CPU_SUBTYPE_ARM64_ALL
+#define CPU_SUBTYPE_ARM64_ALL ((cpu_subtype_t)0)
+#endif
+#ifndef CPU_SUBTYPE_ARM64_V8
+#define CPU_SUBTYPE_ARM64_V8  ((cpu_subtype_t)1)
+#endif
+#ifndef CPU_SUBTYPE_ARM64E
+#define CPU_SUBTYPE_ARM64E    ((cpu_subtype_t)2)
+#endif
 
-#define _not(type) \
-	((type) ~ (type) 0)
+namespace {
 
-#define FAT_MAGIC 0xcafebabe
-#define FAT_CIGAM 0xbebafeca
-#define MH_MAGIC 0xfeedface
-#define MH_CIGAM 0xcefaedfe
-#define MH_MAGIC_64 0xfeedfacf
-#define MH_CIGAM_64 0xcffaedfe
-#define MH_EXECUTE	0x2
-#define MH_DYLIB	  0x6
-#define MH_BUNDLE	 0x8
-#define LC_CODE_SIGNATURE	 uint32_t(0x1d)
-#define CSSLOT_ENTITLEMENTS   uint32_t(5)
+constexpr uint32_t kFatMagic = 0xcafebabeU;
+constexpr uint32_t kFatCigam = 0xbebafecaU;
+constexpr uint32_t kFatMagic64 = 0xcafebabfU;
+constexpr uint32_t kFatCigam64 = 0xbfbafecaU;
+constexpr uint32_t kMhMagic = 0xfeedfaceU;
+constexpr uint32_t kMhCigam = 0xcefaedfeU;
+constexpr uint32_t kMhMagic64 = 0xfeedfacfU;
+constexpr uint32_t kMhCigam64 = 0xcffaedfeU;
+constexpr uint32_t kMhExecute = 0x2U;
+constexpr uint32_t kMhDylib = 0x6U;
+constexpr uint32_t kMhBundle = 0x8U;
+constexpr uint32_t kLcCodeSignature = 0x1dU;
 
-template <typename Type_>
-struct Iterator_ {
-	typedef typename Type_::const_iterator Result;
-};
+constexpr uint32_t kCsMagicEmbeddedSignature = 0xfade0cc0U;
+constexpr uint32_t kCsMagicEmbeddedEntitlements = 0xfade7171U;
+constexpr uint32_t kCsMagicEmbeddedDerEntitlements = 0xfade7172U;
+constexpr uint32_t kCsSlotEntitlements = 5U;
+constexpr uint32_t kCsSlotDerEntitlements = 7U;
 
-#define _foreach(item, list) \
-	for (bool _stop(true); _stop; ) \
-		for (const __typeof__(list) &_list = (list); _stop; _stop = false) \
-			for (Iterator_<__typeof__(list)>::Result _item = _list.begin(); _item != _list.end(); ++_item) \
-				for (bool _suck(true); _suck; _suck = false) \
-					for (const __typeof__(*_item) &item = *_item; _suck; _suck = false)
+constexpr uint32_t kMaxFatArches = 0x1000U;
+constexpr uint32_t kMaxSuperBlobSlots = 0x10000U;
 
-struct fat_header {
+struct __attribute__((packed)) FatHeaderRaw {
 	uint32_t magic;
 	uint32_t nfat_arch;
-} _packed;
+};
 
-struct fat_arch {
+struct __attribute__((packed)) FatArchRaw {
 	uint32_t cputype;
 	uint32_t cpusubtype;
 	uint32_t offset;
 	uint32_t size;
 	uint32_t align;
-} _packed;
+};
 
-struct mach_header {
+struct __attribute__((packed)) FatArch64Raw {
+	uint32_t cputype;
+	uint32_t cpusubtype;
+	uint64_t offset;
+	uint64_t size;
+	uint32_t align;
+	uint32_t reserved;
+};
+
+struct __attribute__((packed)) MachHeaderRaw {
 	uint32_t magic;
 	uint32_t cputype;
 	uint32_t cpusubtype;
@@ -71,134 +97,81 @@ struct mach_header {
 	uint32_t ncmds;
 	uint32_t sizeofcmds;
 	uint32_t flags;
-} _packed;
+};
 
-struct segment_command {
+struct __attribute__((packed)) LoadCommandRaw {
 	uint32_t cmd;
 	uint32_t cmdsize;
-	char segname[16];
-	uint32_t vmaddr;
-	uint32_t vmsize;
-	uint32_t fileoff;
-	uint32_t filesize;
-	uint32_t maxprot;
-	uint32_t initprot;
-	uint32_t nsects;
-	uint32_t flags;
-} _packed;
+};
 
-struct segment_command_64 {
-	uint32_t cmd;
-	uint32_t cmdsize;
-	char segname[16];
-	uint64_t vmaddr;
-	uint64_t vmsize;
-	uint64_t fileoff;
-	uint64_t filesize;
-	uint32_t maxprot;
-	uint32_t initprot;
-	uint32_t nsects;
-	uint32_t flags;
-} _packed;
-
-struct section {
-	char sectname[16];
-	char segname[16];
-	uint32_t addr;
-	uint32_t size;
-	uint32_t offset;
-	uint32_t align;
-	uint32_t reloff;
-	uint32_t nreloc;
-	uint32_t flags;
-	uint32_t reserved1;
-	uint32_t reserved2;
-} _packed;
-
-struct section_64 {
-	char sectname[16];
-	char segname[16];
-	uint64_t addr;
-	uint64_t size;
-	uint32_t offset;
-	uint32_t align;
-	uint32_t reloff;
-	uint32_t nreloc;
-	uint32_t flags;
-	uint32_t reserved1;
-	uint32_t reserved2;
-} _packed;
-
-struct linkedit_data_command {
+struct __attribute__((packed)) LinkeditDataCommandRaw {
 	uint32_t cmd;
 	uint32_t cmdsize;
 	uint32_t dataoff;
 	uint32_t datasize;
-} _packed;
+};
 
-struct load_command {
-	uint32_t cmd;
-	uint32_t cmdsize;
-} _packed;
-
-struct BlobIndex {
-	uint32_t type;
-	uint32_t offset;
-} _packed;
-
-struct Blob {
+struct __attribute__((packed)) BlobRaw {
 	uint32_t magic;
 	uint32_t length;
-} _packed;
+};
 
-struct SuperBlob {
-	struct Blob blob;
+struct __attribute__((packed)) BlobIndexRaw {
+	uint32_t type;
+	uint32_t offset;
+};
+
+struct __attribute__((packed)) SuperBlobRaw {
+	BlobRaw blob;
 	uint32_t count;
-	struct BlobIndex index[];
-} _packed;
+};
 
-static uint32_t Swap_(uint32_t value) {
-	value = ((value >>  8) & 0x00ff00ff) |
-			((value <<  8) & 0xff00ff00);
-	value = ((value >> 16) & 0x0000ffff) |
-			((value << 16) & 0xffff0000);
-	return value;
+static uint32_t ReadBE32(uint32_t value) {
+	return ntohl(value);
 }
 
-static bool little_(true);
-
-static uint32_t Swap(uint32_t value) {
-	return little_ ? Swap_(value) : value;
+static unsigned RankSliceForIOS17(uint32_t cputype, uint32_t cpusubtype) {
+	if (cputype == static_cast<uint32_t>(CPU_TYPE_ARM64)) {
+		uint32_t sub = cpusubtype & ~static_cast<uint32_t>(CPU_SUBTYPE_MASK);
+		if (sub == static_cast<uint32_t>(CPU_SUBTYPE_ARM64E)) {
+			return 4;
+		}
+		if (sub == static_cast<uint32_t>(CPU_SUBTYPE_ARM64_V8)) {
+			return 3;
+		}
+		if (sub == static_cast<uint32_t>(CPU_SUBTYPE_ARM64_ALL)) {
+			return 2;
+		}
+		return 1;
+	}
+	return 0;
 }
-
-template <typename Target_>
-class Pointer;
 
 class Data {
   private:
-	void *base_;
+	const uint8_t *base_;
 	size_t size_;
 
   protected:
 	bool swapped_;
 
   public:
-	Data(void *base, size_t size) :
-		base_(base),
+	Data(const void *base, size_t size) :
+		base_(static_cast<const uint8_t *>(base)),
 		size_(size),
 		swapped_(false)
 	{
 	}
 
 	uint32_t Swap(uint32_t value) const {
-		return swapped_ ? Swap_(value) : value;
+		return swapped_ ? OSSwapInt32(value) : value;
 	}
 
-	int32_t Swap(int32_t value) const {
-		return Swap(static_cast<uint32_t>(value));
+	uint64_t Swap64(uint64_t value) const {
+		return swapped_ ? OSSwapInt64(value) : value;
 	}
 
-	void *GetBase() const {
+	const uint8_t *GetBase() const {
 		return base_;
 	}
 
@@ -207,170 +180,242 @@ class Data {
 	}
 };
 
-class MachHeader :
-	public Data
-{
+class MachHeader : public Data {
   private:
 	bool bits64_;
-
-	struct mach_header *mach_header_;
-	struct load_command *load_command_;
+	size_t header_size_;
+	uint32_t ncmds_;
+	uint32_t sizeofcmds_;
 
   public:
-	MachHeader(void *base, size_t size) :
-		Data(base, size)
+	MachHeader(const void *base, size_t size) :
+		Data(base, size),
+		bits64_(false),
+		header_size_(0),
+		ncmds_(0),
+		sizeofcmds_(0)
 	{
-		mach_header_ = (mach_header *) base;
+		if (base == NULL || size < sizeof(MachHeaderRaw)) {
+			throw "truncated Mach-O header";
+		}
 
-		switch (Swap(mach_header_->magic)) {
-			case MH_CIGAM:
-				swapped_ = !swapped_;
-			case MH_MAGIC:
+		MachHeaderRaw hdr;
+		memcpy(&hdr, base, sizeof(hdr));
+
+		switch (hdr.magic) {
+			case kMhCigam:
+				swapped_ = true;
 				bits64_ = false;
-			break;
-
-			case MH_CIGAM_64:
-				swapped_ = !swapped_;
-			case MH_MAGIC_64:
+				break;
+			case kMhMagic:
+				swapped_ = false;
+				bits64_ = false;
+				break;
+			case kMhCigam64:
+				swapped_ = true;
 				bits64_ = true;
-			break;
-
+				break;
+			case kMhMagic64:
+				swapped_ = false;
+				bits64_ = true;
+				break;
 			default:
 				throw "unknown Mach-O magic";
 		}
 
-		void *post = mach_header_ + 1;
-		if (bits64_)
-			post = (uint32_t *) post + 1;
-		load_command_ = (struct load_command *) post;
+		header_size_ = bits64_ ? (sizeof(MachHeaderRaw) + sizeof(uint32_t)) : sizeof(MachHeaderRaw);
+		if (size < header_size_) {
+			throw "truncated 64-bit Mach-O header";
+		}
 
-		if (!(Swap(mach_header_->filetype) == MH_EXECUTE ||
-			Swap(mach_header_->filetype) == MH_DYLIB ||
-			Swap(mach_header_->filetype) == MH_BUNDLE)) {
+		uint32_t filetype = Swap(hdr.filetype);
+		if (filetype != kMhExecute && filetype != kMhDylib && filetype != kMhBundle) {
 			throw "bad Mach-O file type";
+		}
+
+		ncmds_ = Swap(hdr.ncmds);
+		sizeofcmds_ = Swap(hdr.sizeofcmds);
+		if (sizeofcmds_ > size - header_size_) {
+			throw "Mach-O load commands exceed slice bounds";
 		}
 	}
 
-	struct mach_header *operator ->() const {
-		return mach_header_;
+	size_t GetHeaderSize() const {
+		return header_size_;
 	}
 
-	std::vector<struct load_command *> GetLoadCommands() const {
-		std::vector<struct load_command *> load_commands;
+	std::vector<const LoadCommandRaw *> GetLoadCommands() const {
+		std::vector<const LoadCommandRaw *> load_commands;
+		const uint8_t *lc_base = GetBase() + header_size_;
+		size_t offset = 0;
+		size_t limit = sizeofcmds_;
 
-		struct load_command *load_command = load_command_;
-		for (uint32_t cmd = 0; cmd != Swap(mach_header_->ncmds); ++cmd) {
-			load_commands.push_back(load_command);
-			load_command = (struct load_command *) ((uint8_t *) load_command + Swap(load_command->cmdsize));
+		for (uint32_t cmd = 0; cmd < ncmds_; ++cmd) {
+			if (limit - offset < sizeof(LoadCommandRaw)) {
+				throw "truncated load command";
+			}
+			LoadCommandRaw lc;
+			memcpy(&lc, lc_base + offset, sizeof(lc));
+			uint32_t cmdsize = Swap(lc.cmdsize);
+			if (cmdsize < sizeof(LoadCommandRaw) || cmdsize > limit - offset) {
+				throw "invalid load command size";
+			}
+			load_commands.push_back(reinterpret_cast<const LoadCommandRaw *>(lc_base + offset));
+			offset += cmdsize;
 		}
 
 		return load_commands;
 	}
 };
 
-class FatMachHeader :
-	public MachHeader
-{
+class FatHeader : public Data {
   private:
-	fat_arch *fat_arch_;
+	std::vector<MachHeader> mach_headers_;
 
   public:
-	FatMachHeader(void *base, size_t size, fat_arch *fat_arch) :
-		MachHeader(base, size),
-		fat_arch_(fat_arch)
-	{
-	}
-};
-
-class FatHeader :
-	public Data
-{
-  private:
-	fat_header *fat_header_;
-	std::vector<FatMachHeader> mach_headers_;
-
-  public:
-	FatHeader(void *base, size_t size) :
+	FatHeader(const void *base, size_t size) :
 		Data(base, size)
 	{
-		fat_header_ = reinterpret_cast<struct fat_header *>(base);
+		if (base == NULL || size < sizeof(uint32_t)) {
+			throw "file too small";
+		}
 
-		if (Swap(fat_header_->magic) == FAT_CIGAM) {
-			swapped_ = !swapped_;
-			goto fat;
-		} else if (Swap(fat_header_->magic) != FAT_MAGIC) {
-			fat_header_ = NULL;
-			mach_headers_.push_back(FatMachHeader(base, size, NULL));
-		} else fat: {
-			size_t fat_narch = Swap(fat_header_->nfat_arch);
-			fat_arch *fat_arch = reinterpret_cast<struct fat_arch *>(fat_header_ + 1);
-			size_t arch;
-			for (arch = 0; arch != fat_narch; ++arch) {
-				uint32_t arch_offset = Swap(fat_arch->offset);
-				uint32_t arch_size = Swap(fat_arch->size);
-				mach_headers_.push_back(FatMachHeader((uint8_t *) base + arch_offset, arch_size, fat_arch));
-				++fat_arch;
+		uint32_t raw_magic = 0;
+		memcpy(&raw_magic, base, sizeof(raw_magic));
+
+		if (raw_magic == kFatMagic || raw_magic == kFatCigam) {
+			swapped_ = (raw_magic == kFatCigam);
+			if (size < sizeof(FatHeaderRaw)) {
+				throw "truncated fat header";
 			}
+			FatHeaderRaw fh;
+			memcpy(&fh, base, sizeof(fh));
+			uint32_t nfat = Swap(fh.nfat_arch);
+			if (nfat == 0 || nfat > kMaxFatArches ||
+					static_cast<size_t>(nfat) > (size - sizeof(FatHeaderRaw)) / sizeof(FatArchRaw)) {
+				throw "invalid fat arch count";
+			}
+			size_t header_bytes = sizeof(FatHeaderRaw) + static_cast<size_t>(nfat) * sizeof(FatArchRaw);
+
+			bool found = false;
+			unsigned best_rank = 0;
+			size_t best_offset = 0;
+			size_t best_size = 0;
+
+			for (uint32_t i = 0; i < nfat; ++i) {
+				FatArchRaw fa;
+				memcpy(&fa, GetBase() + sizeof(FatHeaderRaw) + static_cast<size_t>(i) * sizeof(FatArchRaw), sizeof(fa));
+				uint32_t arch_offset = Swap(fa.offset);
+				uint32_t arch_size = Swap(fa.size);
+				if (arch_offset < header_bytes || static_cast<size_t>(arch_offset) > size ||
+						arch_size == 0 || static_cast<size_t>(arch_size) > size - static_cast<size_t>(arch_offset)) {
+					throw "fat slice out of bounds";
+				}
+				unsigned rank = RankSliceForIOS17(Swap(fa.cputype), Swap(fa.cpusubtype));
+				if (!found || rank > best_rank) {
+					found = true;
+					best_rank = rank;
+					best_offset = arch_offset;
+					best_size = arch_size;
+				}
+			}
+
+			if (!found) {
+				throw "no usable fat slice";
+			}
+			mach_headers_.push_back(MachHeader(GetBase() + best_offset, best_size));
+		} else if (raw_magic == kFatMagic64 || raw_magic == kFatCigam64) {
+			swapped_ = (raw_magic == kFatCigam64);
+			if (size < sizeof(FatHeaderRaw)) {
+				throw "truncated fat64 header";
+			}
+			FatHeaderRaw fh;
+			memcpy(&fh, base, sizeof(fh));
+			uint32_t nfat = Swap(fh.nfat_arch);
+			if (nfat == 0 || nfat > kMaxFatArches ||
+					static_cast<size_t>(nfat) > (size - sizeof(FatHeaderRaw)) / sizeof(FatArch64Raw)) {
+				throw "invalid fat64 arch count";
+			}
+			size_t header_bytes = sizeof(FatHeaderRaw) + static_cast<size_t>(nfat) * sizeof(FatArch64Raw);
+
+			bool found = false;
+			unsigned best_rank = 0;
+			size_t best_offset = 0;
+			size_t best_size = 0;
+
+			for (uint32_t i = 0; i < nfat; ++i) {
+				FatArch64Raw fa;
+				memcpy(&fa, GetBase() + sizeof(FatHeaderRaw) + static_cast<size_t>(i) * sizeof(FatArch64Raw), sizeof(fa));
+				uint64_t arch_offset = Swap64(fa.offset);
+				uint64_t arch_size = Swap64(fa.size);
+				if (arch_offset < header_bytes || arch_offset > size ||
+						arch_size == 0 || arch_size > size - arch_offset) {
+					throw "fat64 slice out of bounds";
+				}
+				unsigned rank = RankSliceForIOS17(Swap(fa.cputype), Swap(fa.cpusubtype));
+				if (!found || rank > best_rank) {
+					found = true;
+					best_rank = rank;
+					best_offset = static_cast<size_t>(arch_offset);
+					best_size = static_cast<size_t>(arch_size);
+				}
+			}
+
+			if (!found) {
+				throw "no usable fat64 slice";
+			}
+			mach_headers_.push_back(MachHeader(GetBase() + best_offset, best_size));
+		} else {
+			mach_headers_.push_back(MachHeader(base, size));
 		}
 	}
 
-	std::vector<FatMachHeader> &GetMachHeaders() {
+	const std::vector<MachHeader> &GetMachHeaders() const {
 		return mach_headers_;
-	}
-
-	bool IsFat() const {
-		return fat_header_ != NULL;
-	}
-
-	struct fat_header *operator ->() const {
-		return fat_header_;
 	}
 };
 
-static void *map(const char *path, size_t offset, size_t size, size_t *psize) {
-	int fd;
-	void *base = NULL;
-
-	fd = open(path, O_RDONLY);
+static void *mapFile(const char *path, size_t *psize) {
+	if (path == NULL || psize == NULL) {
+		return NULL;
+	}
+	int fd = open(path, O_RDONLY);
 	if (fd == -1) {
 		return NULL;
 	}
 
-	if (size == _not(size_t)) {
-		struct stat stat;
-		if (fstat(fd, &stat) == -1) {
-			goto fail;
+	void *base = NULL;
+	struct stat st;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) {
+		size_t size = static_cast<size_t>(st.st_size);
+		base = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+		if (base == MAP_FAILED) {
+			base = NULL;
+		} else {
+			*psize = size;
 		}
-		size = stat.st_size;
 	}
 
-	if (psize != NULL)
-		*psize = size;
-
-	base = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, offset);
-	if (base == MAP_FAILED) {
-		base = NULL;
-	}
-
-fail:
 	close(fd);
 	return base;
 }
 
+}  // namespace
+
 #ifdef DEBUG
-	CFStringRef entErrorString(int code) {
-		static CFStringRef strings[] = {
-			CFSTR("success"),
-			CFSTR("argument is null"),
-			CFSTR("file read error"),
-			CFSTR("malformed Mach-O file"),
-			CFSTR("unknown error")
-		};
-		if (code >= kCopyEntSuccess && code < kCopyEntUnknown) {
-			return strings[code];
-		}
-		return strings[kCopyEntUnknown];
+CFStringRef entErrorString(int code) {
+	static CFStringRef strings[] = {
+		CFSTR("success"),
+		CFSTR("argument is null"),
+		CFSTR("file read error"),
+		CFSTR("malformed Mach-O file"),
+		CFSTR("unknown error")
+	};
+	if (code >= kCopyEntSuccess && code < kCopyEntUnknown) {
+		return strings[code];
 	}
+	return strings[kCopyEntUnknown];
+}
 #endif
 
 int copyEntitlementDataFromFile(const char *path, CFMutableDataRef output) {
@@ -378,15 +423,8 @@ int copyEntitlementDataFromFile(const char *path, CFMutableDataRef output) {
 		return kCopyEntArgumentNull;
 	}
 
-	static union {
-		uint16_t word;
-		uint8_t byte[2];
-	} endian = {1};
-
-	little_ = endian.byte[0];
-
-	size_t size;
-	void *base(map(path, 0, _not(size_t), &size));
+	size_t size = 0;
+	void *base = mapFile(path, &size);
 	if (base == NULL) {
 		return kCopyEntMapFail;
 	}
@@ -394,44 +432,119 @@ int copyEntitlementDataFromFile(const char *path, CFMutableDataRef output) {
 	int result = kCopyEntUnknown;
 	try {
 		FatHeader fat_header(base, size);
-		struct linkedit_data_command *signature(NULL);
 
-		_foreach (mach_header, fat_header.GetMachHeaders()) {
-			_foreach (load_command, mach_header.GetLoadCommands()) {
-				uint32_t cmd(mach_header.Swap(load_command->cmd));
-				if (cmd == LC_CODE_SIGNATURE) {
-					signature = reinterpret_cast<struct linkedit_data_command *>(load_command);
-					if (signature != NULL) {			   
-						uint32_t data = mach_header.Swap(signature->dataoff);
+		for (const MachHeader &mach_header : fat_header.GetMachHeaders()) {
+			for (const LoadCommandRaw *load_command : mach_header.GetLoadCommands()) {
+				LoadCommandRaw lc;
+				memcpy(&lc, load_command, sizeof(lc));
+				if (mach_header.Swap(lc.cmd) != kLcCodeSignature) {
+					continue;
+				}
+				uint32_t cmdsize = mach_header.Swap(lc.cmdsize);
+				if (cmdsize < sizeof(LinkeditDataCommandRaw)) {
+					throw "truncated LC_CODE_SIGNATURE";
+				}
 
-						uint8_t *top = reinterpret_cast<uint8_t *>(mach_header.GetBase());
-						uint8_t *blob = top + data;
-						struct SuperBlob *super = reinterpret_cast<struct SuperBlob *>(blob);
+				LinkeditDataCommandRaw sig;
+				memcpy(&sig, load_command, sizeof(sig));
+				uint32_t dataoff = mach_header.Swap(sig.dataoff);
+				uint32_t datasize = mach_header.Swap(sig.datasize);
+				size_t slice_size = mach_header.GetSize();
 
-						if ((super->count) > 0) {
-							for (size_t index(0); index != Swap(super->count); ++index) {
-								if (Swap(super->index[index].type) == CSSLOT_ENTITLEMENTS) {
-									uint32_t begin = Swap(super->index[index].offset);
-									struct Blob *entitlements = reinterpret_cast<struct Blob *>(blob + begin);
-									CFDataAppendBytes(output, (const uint8_t *) (entitlements + 1), Swap(entitlements->length) - sizeof(struct Blob));
-								}
-							}
+				if (dataoff < mach_header.GetHeaderSize() ||
+						static_cast<size_t>(dataoff) > slice_size ||
+						static_cast<size_t>(datasize) > slice_size - static_cast<size_t>(dataoff)) {
+					throw "code signature out of bounds";
+				}
+				if (datasize < sizeof(SuperBlobRaw)) {
+					throw "truncated SuperBlob";
+				}
+
+				const uint8_t *blob = mach_header.GetBase() + dataoff;
+				SuperBlobRaw super;
+				memcpy(&super, blob, sizeof(super));
+				if (ReadBE32(super.blob.magic) != kCsMagicEmbeddedSignature) {
+					throw "bad SuperBlob magic";
+				}
+				uint32_t sb_length = ReadBE32(super.blob.length);
+				if (sb_length < sizeof(SuperBlobRaw) || sb_length > datasize) {
+					throw "invalid SuperBlob length";
+				}
+				uint32_t sb_count = ReadBE32(super.count);
+				if (sb_count >= kMaxSuperBlobSlots ||
+						static_cast<size_t>(sb_count) > (static_cast<size_t>(sb_length) - sizeof(SuperBlobRaw)) / sizeof(BlobIndexRaw)) {
+					throw "invalid SuperBlob count";
+				}
+
+				size_t min_offset = sizeof(SuperBlobRaw) + static_cast<size_t>(sb_count) * sizeof(BlobIndexRaw);
+				const uint8_t *xml_payload = NULL;
+				size_t xml_payload_len = 0;
+
+				for (uint32_t index = 0; index < sb_count; ++index) {
+					BlobIndexRaw entry;
+					memcpy(&entry, blob + sizeof(SuperBlobRaw) + static_cast<size_t>(index) * sizeof(BlobIndexRaw), sizeof(entry));
+					uint32_t slot_type = ReadBE32(entry.type);
+					uint32_t slot_offset = ReadBE32(entry.offset);
+
+					if (static_cast<size_t>(slot_offset) < min_offset ||
+							static_cast<size_t>(slot_offset) > static_cast<size_t>(sb_length)) {
+						throw "SuperBlob index offset out of bounds";
+					}
+
+					if (slot_type == kCsSlotEntitlements) {
+						if (static_cast<size_t>(sb_length) - static_cast<size_t>(slot_offset) < sizeof(BlobRaw)) {
+							throw "truncated entitlements blob";
 						}
-
-						result = kCopyEntSuccess;
-						goto cleanup;
+						BlobRaw ent_hdr;
+						memcpy(&ent_hdr, blob + slot_offset, sizeof(ent_hdr));
+						if (ReadBE32(ent_hdr.magic) != kCsMagicEmbeddedEntitlements) {
+							throw "bad entitlements blob magic";
+						}
+						uint32_t ent_len = ReadBE32(ent_hdr.length);
+						if (ent_len < sizeof(BlobRaw) ||
+								static_cast<size_t>(ent_len) > static_cast<size_t>(sb_length) - static_cast<size_t>(slot_offset)) {
+							throw "invalid entitlements blob length";
+						}
+						if (xml_payload == NULL) {
+							xml_payload = blob + slot_offset + sizeof(BlobRaw);
+							xml_payload_len = static_cast<size_t>(ent_len) - sizeof(BlobRaw);
+						}
+					} else if (slot_type == kCsSlotDerEntitlements) {
+						if (static_cast<size_t>(sb_length) - static_cast<size_t>(slot_offset) < sizeof(BlobRaw)) {
+							throw "truncated DER entitlements blob";
+						}
+						BlobRaw der_hdr;
+						memcpy(&der_hdr, blob + slot_offset, sizeof(der_hdr));
+						if (ReadBE32(der_hdr.magic) != kCsMagicEmbeddedDerEntitlements) {
+							throw "bad DER entitlements blob magic";
+						}
+						uint32_t der_len = ReadBE32(der_hdr.length);
+						if (der_len < sizeof(BlobRaw) ||
+								static_cast<size_t>(der_len) > static_cast<size_t>(sb_length) - static_cast<size_t>(slot_offset)) {
+							throw "invalid DER entitlements blob length";
+						}
 					}
 				}
+
+				if (xml_payload != NULL && xml_payload_len > 0 && xml_payload_len <= static_cast<size_t>(INT32_MAX)) {
+					CFDataAppendBytes(output, xml_payload, static_cast<CFIndex>(xml_payload_len));
+				}
+
+				result = kCopyEntSuccess;
+				goto cleanup;
 			}
 		}
-
 	} catch (const char *exception) {
 #ifdef DEBUG
 		if (exception != NULL) {
 			CFLog(kCFLogLevelWarning, CFSTR("failed to process binary: %s"), exception);
 		}
+#else
+		(void)exception;
 #endif
 		result = kCopyEntMachO;
+	} catch (...) {
+		result = kCopyEntUnknown;
 	}
 
 cleanup:
@@ -450,8 +563,10 @@ int main(int argc, const char *argv[]) {
 	if (ret == kCopyEntSuccess) {
 		CFStringRef str = CFStringCreateFromExternalRepresentation(NULL, data,
 			kCFStringEncodingUTF8);
-		CFShow(str);
-		CFRelease(str);
+		if (str != NULL) {
+			CFShow(str);
+			CFRelease(str);
+		}
 	} else {
 #ifdef DEBUG
 		CFLog(kCFLogLevelError, CFSTR("failed to dump (%@)"), entErrorString(ret));

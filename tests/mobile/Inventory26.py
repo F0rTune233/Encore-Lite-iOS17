@@ -1,4 +1,4 @@
-"""Inventory iOS 26 SDK declarations and selectors without shipping Apple headers.
+"""Inventory iOS 26+ SDK declarations and selectors without shipping Apple headers.
 Declarations, Swift ABI symbols, and runtime behavior are different measurements.
 """
 from collections import Counter
@@ -12,8 +12,10 @@ import tempfile
 
 # iOS may follow any of the other platforms. Do not count macOS, Catalyst,
 # extension-only availability or a deprecation version as an introduction.
-swift26 = re.compile(r'@available\(\s*(?:[^(),]*,\s*)*?iOS(?:\s+|\s*,\s*introduced\s*:\s*)(26(?:\.\d+)*)(?=[,\s)])')
-objc26 = re.compile(r'\b(?:API_AVAILABLE|NS_AVAILABLE_IOS|NS_SWIFT_UI_ACTOR_API_AVAILABLE)\s*\((?:[^;{}]{0,280}?\bios\s*\(\s*)?(26(?:\.\d+)*)(?=[,\s)])')
+swift26 = re.compile(r'@available\(\s*(?:[^(),]*,\s*)*?iOS(?:\s+|\s*,\s*introduced\s*:\s*)((?:2[6-9]|[3-9]\d)(?:\.\d+)*)(?=[,\s)])')
+objc26 = re.compile(r'\b(?:API_AVAILABLE|NS_AVAILABLE_IOS|NS_SWIFT_UI_ACTOR_API_AVAILABLE)\s*\((?:[^;{}]{0,280}?\bios\s*\(\s*)?((?:2[6-9]|[3-9]\d)(?:\.\d+)*)(?=[,\s)])')
+later_hint = re.compile(r'(?<!\d)(?:17\.\d|(?:18|2[6-9]|[3-9]\d)(?!\d))')
+post26_hint = re.compile(r'(?<!\d)(?:2[6-9]|[3-9]\d)(?!\d)')
 name_re = re.compile(r'\b(?:func|var|let|struct|enum|class|protocol|typealias|extension|case|actor|subscript|init)\s*([_\w.]+)?')
 def table(out, name, header, rows):
     with (out / name).open('w', newline='', encoding='utf-8') as f:
@@ -23,7 +25,7 @@ def table(out, name, header, rows):
 
 # Keep the runtime allowlist separate. A selector name alone cannot tell
 # us its ABI, which class receives it or whether it must invoke a completion.
-later = re.compile(r'\b(?:API_AVAILABLE|UIKIT_AVAILABLE|NS_SWIFT_UI_ACTOR_API_AVAILABLE|WK_API_AVAILABLE)\s*\([^;{}]{0,240}?\bios\s*\(\s*((?:17|18|26)(?:\.\d+)*)(?=[,\s)])')
+later = re.compile(r'\b(?:API_AVAILABLE|UIKIT_AVAILABLE|NS_SWIFT_UI_ACTOR_API_AVAILABLE|WK_API_AVAILABLE)\s*\([^;{}]{0,240}?\bios\s*\(\s*((?:17|18|2[6-9]|[3-9]\d)(?:\.\d+)*)(?=[,\s)])')
 property_name = re.compile(r'@property\s*(?:\(([^)]*)\))?[^;]+?\b(\w+)\s*$')
 constant_name = re.compile(r'(?:\bextern\b|\b\w*_EXPORT\b|\b\w*_EXTERN\b)[^;{}()]*?\b(\w+)\s*$')
 
@@ -62,6 +64,7 @@ def scan(sdk, out, native=(), shim=()):
     rows = set()
     for folder in ['System/Library/Frameworks', 'System/Library/SubFrameworks', 'usr/lib/swift', 'usr/include']:
         root = sdk / folder
+        if not root.exists(): continue
         for path in root.rglob('*'):
             sw = path.suffix == '.swiftinterface'
             if not (sw or path.suffix == '.h') or not path.is_file(): continue
@@ -71,14 +74,14 @@ def scan(sdk, out, native=(), shim=()):
             mod = next((x.split('.')[0] for x in path.parts if x.endswith(('.framework','.swiftmodule'))), 'C')
             text = path.read_text(errors='replace')
             counts['swiftFiles' if sw else 'headers'] += 1
-            if not sw and any(number in text for number in ('17.', '18', '26')):
+            if not sw and later_hint.search(text):
                 for version, kind, name in header_entries(text):
                     if kind == 'extern':
                         evidence = 'native' if name in native else 'export' if name in shim else 'review'
                     else:
                         evidence = 'legacy-table-name' if name in zero else 'check-receiver'
                     candidates.add((mod,version,kind,name,path.name,evidence))
-            if '26' not in text: continue
+            if not post26_hint.search(text): continue
             breaks = [m.start() for m in re.finditer('\n',text)]
             if sw:
                 for m in swift26.finditer(text):
@@ -111,14 +114,15 @@ def scan(sdk, out, native=(), shim=()):
     return dict(counts, annotations=len(rows))
 
 def graph_target(sdk):
-    version = re.search(r'iPhoneOS(26\.\d+)', sdk.name)
+    version = re.search(r'iPhoneOS((?:2[6-9]|[3-9]\d)\.\d+)', sdk.name)
     if version:
         return 'arm64-apple-ios' + version[1]
     settings = sdk / 'SDKSettings.json'
     if settings.is_file():
-        match = re.match(r'26\.\d+', str(json.loads(settings.read_text()).get('Version', '')))
+        match = re.match(r'(?:2[6-9]|[3-9]\d)(?:\.\d+)?', str(json.loads(settings.read_text()).get('Version', '')))
         if match:
-            return 'arm64-apple-ios' + match[0]
+            ver = match[0]
+            return 'arm64-apple-ios' + (ver if '.' in ver else ver + '.0')
     return 'arm64-apple-ios26.0'
 
 
@@ -147,7 +151,8 @@ def graphs(sdk, out, native, shim):
                     for sym in json.loads(file.read_bytes()).get('symbols',[]):
                         v = next((a.get('introduced',{}) for a in sym.get('availability',[])
                                   if a.get('domain') == 'iOS' and a.get('introduced')), {})
-                        if v.get('major') != 26: continue
+                        major = v.get('major')
+                        if not isinstance(major, int) or major < 26: continue
                         ident = sym['identifier']['precise']
                         name = '.'.join(sym.get('pathComponents',[]))
                         result = 'check-objc-or-inline'
@@ -160,12 +165,12 @@ def graphs(sdk, out, native, shim):
                             if key.endswith('vp'): choices.add(key[:-1]+'g')
                             choices.update(k.replace('14CoreFoundation7CGFloat','12CoreGraphics7CGFloat') for k in list(choices))
                             result = 'system' if choices & native else 'compat' if choices & shim else 'review'
-                        rows.add((mod,v.get('minor',0),name,result,ident))
+                        rows.add((mod,f"{major}.{v.get('minor',0)}",name,result,ident))
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                 status[mod] = type(error).__name__ + ' ' + str(error)[-180:]
             finally:
                 print('Symbol graph',mod,status.get(mod),flush=True)
-    table(out,'frameworks.tsv',['module','minor','api','nameEvidence','usr'],sorted(rows))
+    table(out,'frameworks.tsv',['module','iOS','api','nameEvidence','usr'],sorted(rows))
     print('Public API inventory',len(rows),status)
     return dict(modules=status, graphTarget=graph_target(sdk), publicRows=len(rows))
 

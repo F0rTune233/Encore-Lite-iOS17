@@ -1,6 +1,7 @@
 // Native C++/CommonCrypto port of EthanArbuckle/fairplay-decrypt (GPL-3.0, see docs/licenses/fairplay-decrypt.txt).
 // Offline FairPlay App Store IPA & .app bundle decryption supporting v3 and v5 SUPF.
 #import "fairplay_offline.h"
+#include "bytes.h"
 #include "ipa.h"
 
 #include <CommonCrypto/CommonCryptor.h>
@@ -357,7 +358,8 @@ static bool write_atomic_like(NSString *dstPath, const uint8_t *data, size_t len
     if (fd < 0) return false;
     size_t at = 0;
     while (at < len) {
-        ssize_t n = write(fd, data + at, len - at);
+        size_t chunk = std::min<size_t>(len - at, 64u << 20);
+        ssize_t n = write(fd, data + at, chunk);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) { close(fd); unlink(tmpPath.fileSystemRepresentation); return false; }
         at += (size_t)n;
@@ -413,13 +415,13 @@ static bool read_link_target(int fd, uint64_t dataOff, uint64_t compSz, uint64_t
 static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *__strong *outError) {
     int fd = open(ipaPath.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
-        if (outError) *outError = @"无法打开 IPA 文件";
+        if (outError) *outError = @"cannot open IPA file";
         return false;
     }
     struct stat st{};
     if (fstat(fd, &st) != 0 || st.st_size < 22) {
         close(fd);
-        if (outError) *outError = @"无效的 IPA 文件";
+        if (outError) *outError = @"invalid IPA file";
         return false;
     }
     uint64_t fileLen = (uint64_t)st.st_size;
@@ -427,7 +429,7 @@ static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *_
     std::vector<uint8_t> tail(tailSz);
     if (pread(fd, tail.data(), tailSz, (off_t)(fileLen - tailSz)) != (ssize_t)tailSz) {
         close(fd);
-        if (outError) *outError = @"读取 IPA 尾部失败";
+        if (outError) *outError = @"failed to read IPA trailer";
         return false;
     }
     uint64_t cdOffset = 0, cdSize = 0;
@@ -451,13 +453,13 @@ static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *_
     }
     if (!foundEOCD || cdSize == 0 || cdSize > (128u << 20) || cdOffset + cdSize > fileLen) {
         close(fd);
-        if (outError) *outError = @"无法解析 IPA ZIP 目录";
+        if (outError) *outError = @"cannot parse IPA ZIP central directory";
         return false;
     }
     std::vector<uint8_t> cd((size_t)cdSize);
     if (pread(fd, cd.data(), (size_t)cdSize, (off_t)cdOffset) != (ssize_t)cdSize) {
         close(fd);
-        if (outError) *outError = @"读取 ZIP 目录失败";
+        if (outError) *outError = @"failed to read IPA ZIP central directory";
         return false;
     }
 
@@ -472,7 +474,7 @@ static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *_
     while (at < cd.size()) {
         if (at + 46 > cd.size() || rd_le32(cd.data() + at) != 0x02014b50u) {
             close(fd);
-            if (outError) *outError = @"ZIP 中央目录损坏";
+            if (outError) *outError = @"corrupted ZIP central directory";
             return false;
         }
         const uint8_t *e = cd.data() + at;
@@ -488,7 +490,7 @@ static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *_
         size_t next = at + 46 + (size_t)nameLen + extraLen + commLen;
         if (next > cd.size()) {
             close(fd);
-            if (outError) *outError = @"ZIP 中央目录损坏";
+            if (outError) *outError = @"corrupted ZIP central directory";
             return false;
         }
 
@@ -514,24 +516,24 @@ static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *_
         if (!rel.length) rel = [[NSString alloc] initWithBytes:e + 46 length:nameLen encoding:NSISOLatin1StringEncoding];   // old ZIP tools
         if (!rel.length || !zip_safe_relative(rel)) {
             close(fd);
-            if (outError) *outError = @"IPA 包含不安全的文件路径";
+            if (outError) *outError = @"IPA contains an unsafe file path";
             return false;
         }
         if (!seen.insert(rel.UTF8String).second) {
             close(fd);
-            if (outError) *outError = @"IPA 包含重复的文件名";
+            if (outError) *outError = @"IPA contains duplicate file names";
             return false;
         }
         if (uncompSz > kMaxEntry || totalOut > kMaxTotal - uncompSz) {
             close(fd);
-            if (outError) *outError = @"IPA 解压后过大";
+            if (outError) *outError = @"extracted IPA exceeds size limit";
             return false;
         }
         totalOut += uncompSz;
         struct statfs fs;
         if (!statfs(destDir.fileSystemRepresentation, &fs) && (unsigned long long)fs.f_bavail * fs.f_bsize < uncompSz + (64ULL << 20)) {
             close(fd);
-            if (outError) *outError = @"可用存储空间不足";
+            if (outError) *outError = @"not enough free space";
             return false;
         }
         NSString *dst = [destDir stringByAppendingPathComponent:rel];
@@ -548,7 +550,7 @@ static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *_
         uint8_t lhdr[30];
         if (pread(fd, lhdr, 30, (off_t)localOff) != 30 || rd_le32(lhdr) != 0x04034b50u) {
             close(fd);
-            if (outError) *outError = @"ZIP 本地文件头损坏";
+            if (outError) *outError = @"corrupted ZIP local file header";
             return false;
         }
         uint64_t dataOff = localOff + 30 + rd_le16(lhdr + 26) + rd_le16(lhdr + 28);
@@ -560,7 +562,7 @@ static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *_
             // A link with an absolute target could point anywhere; a relative one is kept as it was (and never followed here).
             if (!ok || target.size() != uncompSz || crc != expectedCrc || target.empty() || target[0] == '/') {
                 close(fd);
-                if (outError) *outError = [NSString stringWithFormat:@"符号链接无效: %@", rel];
+                if (outError) *outError = [NSString stringWithFormat:@"invalid symlink: %@", rel];
                 return false;
             }
             links.push_back({dst.fileSystemRepresentation, std::string((const char *)target.data(), target.size())});
@@ -571,7 +573,7 @@ static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *_
         int outFd = open(dst.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, perm);
         if (outFd < 0) {
             close(fd);
-            if (outError) *outError = [NSString stringWithFormat:@"无法创建解压文件: %@", rel];
+            if (outError) *outError = [NSString stringWithFormat:@"cannot create extracted file: %@", rel];
             return false;
         }
 
@@ -630,7 +632,7 @@ static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *_
         if (close(outFd)) ok = false;
         if (!ok || written != uncompSz || crc != expectedCrc) {
             close(fd);
-            if (outError) *outError = [NSString stringWithFormat:@"解压校验失败: %@", rel];
+            if (outError) *outError = [NSString stringWithFormat:@"extraction verification failed: %@", rel];
             return false;
         }
     }
@@ -638,7 +640,7 @@ static bool extract_ipa_to_dir(NSString *ipaPath, NSString *destDir, NSString *_
         unlink(link.dst.c_str());
         if (symlink(link.target.c_str(), link.dst.c_str())) {
             close(fd);
-            if (outError) *outError = [NSString stringWithFormat:@"无法创建符号链接: %s", link.dst.c_str()];
+            if (outError) *outError = [NSString stringWithFormat:@"cannot create symlink: %s", link.dst.c_str()];
             return false;
         }
     }
@@ -672,21 +674,20 @@ static void ensure_executable_bits(NSString *root) {
 }
 
 static bool binary_is_encrypted(NSString *path) {
-    NSData *data = [NSData dataWithContentsOfFile:path];
+    NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
     if (!data.length) return false;
     std::vector<MachoEncInfo> infos; std::string err;
     if (!arm64_encryption_infos((const uint8_t *)data.bytes, data.length, infos, err)) return false;
     return !infos.empty();
 }
 
-} // namespace
-
-bool encore_fairplay_decrypt_binary(
+template <class Buffer>
+static bool decrypt_binary_impl(
     const uint8_t *source, size_t sourceLen,
     const uint8_t *sinf, size_t sinfLen,
     const uint8_t *supf, size_t supfLen,
     const uint8_t credential[16],
-    std::vector<uint8_t> &outPlain,
+    Buffer &outPlain,
     int &outPages,
     std::string &outError) {
 
@@ -694,12 +695,29 @@ bool encore_fairplay_decrypt_binary(
     std::vector<MachoEncInfo> infos;
     if (!arm64_encryption_infos(source, sourceLen, infos, outError)) return false;
     if (infos.empty()) {
-        outPlain.assign(source, source + sourceLen);
+        try {
+            outPlain.resize(sourceLen);
+        } catch (const std::bad_alloc &) {
+            outError = "not enough memory or disk space for binary buffer";
+            return false;
+        }
+        if (sourceLen) std::memcpy(outPlain.data(), source, sourceLen);
         return true;
     }
 
     uint8_t work[16];
     if (!derive_work16(credential, sinf, sinfLen, work, outError)) return false;
+
+    std::vector<size_t> recordStarts;
+    recordStarts.reserve(infos.size());
+    for (const auto &info : infos) {
+        uint32_t pageCount = info.cryptsize / kPageSize;
+        size_t recordStart = 0;
+        if (!arm64_supf_record_offset(supf, supfLen, pageCount, info.subtype, recordStart, outError)) {
+            return false;
+        }
+        recordStarts.push_back(recordStart);
+    }
 
     CCCryptorRef ecb = nullptr;
     if (CCCryptorCreate(kCCEncrypt, kCCAlgorithmAES128, kCCOptionECBMode, work, 16, nullptr, &ecb) != kCCSuccess) {
@@ -707,16 +725,20 @@ bool encore_fairplay_decrypt_binary(
         return false;
     }
 
-    outPlain.assign(source, source + sourceLen);
+    try {
+        outPlain.resize(sourceLen);
+    } catch (const std::bad_alloc &) {
+        CCCryptorRelease(ecb);
+        outError = "not enough memory or disk space for decrypted binary";
+        return false;
+    }
+    if (sourceLen) std::memcpy(outPlain.data(), source, sourceLen);
     int totalPages = 0;
 
-    for (const auto &info : infos) {
+    for (size_t idx = 0; idx < infos.size(); ++idx) {
+        const auto &info = infos[idx];
         uint32_t pageCount = info.cryptsize / kPageSize;
-        size_t recordStart = 0;
-        if (!arm64_supf_record_offset(supf, supfLen, pageCount, info.subtype, recordStart, outError)) {
-            CCCryptorRelease(ecb);
-            return false;
-        }
+        size_t recordStart = recordStarts[idx];
         for (uint32_t localPage = 0; localPage < pageCount; ++localPage) {
             size_t recOff = recordStart + (size_t)localPage * 32;
             if (recOff + 32 > supfLen) {
@@ -752,6 +774,19 @@ bool encore_fairplay_decrypt_binary(
     CCCryptorRelease(ecb);
     outPages = totalPages;
     return true;
+}
+
+} // namespace
+
+bool encore_fairplay_decrypt_binary(
+    const uint8_t *source, size_t sourceLen,
+    const uint8_t *sinf, size_t sinfLen,
+    const uint8_t *supf, size_t supfLen,
+    const uint8_t credential[16],
+    std::vector<uint8_t> &outPlain,
+    int &outPages,
+    std::string &outError) {
+    return decrypt_binary_impl(source, sourceLen, sinf, sinfLen, supf, supfLen, credential, outPlain, outPages, outError);
 }
 
 static NSString *find_enclosing_sinf(NSString *bundleRoot, NSString *subBundle) {
@@ -795,7 +830,7 @@ bool encore_fairplay_decrypt_bundle(
     if (outBinaries) *outBinaries = 0;
     if (outPages) *outPages = 0;
     if (!credential || credential.length != 16) {
-        if (outError) *outError = @"无效的 16 字节 FairPlay 凭证";
+        if (outError) *outError = @"invalid 16-byte FairPlay credential";
         return false;
     }
     const uint8_t *credBytes = (const uint8_t *)credential.bytes;
@@ -868,10 +903,10 @@ bool encore_fairplay_decrypt_bundle(
             return false;
         }
 
-        std::vector<uint8_t> plain;
+        Bytes plain;
         int pages = 0;
         std::string err;
-        if (!encore_fairplay_decrypt_binary(
+        if (!decrypt_binary_impl(
                 (const uint8_t *)binData.bytes, binData.length,
                 (const uint8_t *)sinfData.bytes, sinfData.length,
                 (const uint8_t *)supfData.bytes, supfData.length,
@@ -881,7 +916,7 @@ bool encore_fairplay_decrypt_bundle(
         }
         if (pages > 0) {
             if (!write_atomic_like(binaryFull, plain.data(), plain.size(), st)) {
-                if (outError) *outError = [NSString stringWithFormat:@"无法写入解密后的 %@", stem];
+                if (outError) *outError = [NSString stringWithFormat:@"cannot write decrypted %@", stem];
                 return false;
             }
             decryptedCount++;
@@ -914,7 +949,7 @@ bool encore_fairplay_decrypt_ipa(
     unlink(tempOut.fileSystemRepresentation);
     [fm removeItemAtPath:extractDir error:nil];
     if (![fm createDirectoryAtPath:extractDir withIntermediateDirectories:YES attributes:nil error:nil]) {
-        if (outError) *outError = @"无法创建临时解压目录";
+        if (outError) *outError = @"cannot create temporary extraction directory";
         return false;
     }
     if (!extract_ipa_to_dir(inIpaPath, extractDir, outError)) {
@@ -932,7 +967,7 @@ bool encore_fairplay_decrypt_ipa(
     }
     if (!appPath) {
         [fm removeItemAtPath:extractDir error:nil];
-        if (outError) *outError = @"IPA 中未找到 Payload/*.app";
+        if (outError) *outError = @"Payload/*.app not found in IPA";
         return false;
     }
     ensure_executable_bits(payload);
@@ -949,7 +984,7 @@ bool encore_fairplay_decrypt_ipa(
         || binary_is_encrypted([appPath stringByAppendingPathComponent:program])) {
         [fm removeItemAtPath:extractDir error:nil];
         unlink(tempOut.fileSystemRepresentation);
-        if (outError) *outError = @"该 App 的主程序仍处于加密状态（凭证不匹配或缺少可用的 SUPF/SINF）";
+        if (outError) *outError = @"main executable is still encrypted (credential mismatch or missing SUPF/SINF)";
         return false;
     }
     try {

@@ -94,6 +94,25 @@ jobs:
             "$RUNNER_TEMP/TabAdaptor.swift" tests/mobile/TabFields17.swift -o "$RUNNER_TEMP/check-tab"
           "$RUNNER_TEMP/check-tab"
 
+      - name: Test OS version routing, recurrence rules and AppSync Mach-O bounds
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          xcrun clang -fobjc-arc -Wall -Werror -framework Foundation tests/mobile/OSVersion17.m -o "$RUNNER_TEMP/check-osversion"
+          "$RUNNER_TEMP/check-osversion"
+          xcrun swiftc -parse-as-library -module-name EncoreRecurrence \
+            shims/missing/frameworks/Recurrence.swift tests/mobile/Recurrence17.swift \
+            -o "$RUNNER_TEMP/check-recurrence"
+          "$RUNNER_TEMP/check-recurrence"
+          xcrun clang -fno-objc-arc -Wall -Werror -Iappsync-ios17-roothide \
+            -c appsync-ios17-roothide/cdhash.m -o "$RUNNER_TEMP/appsync-cdhash.o"
+          xcrun clang++ -std=c++17 -Wall -Werror -Iappsync-ios17-roothide \
+            -c appsync-ios17-roothide/dump.cpp -o "$RUNNER_TEMP/appsync-dump.o"
+          xcrun clang++ -std=c++17 -ObjC++ -fobjc-arc -Wall -Werror -Iappsync-ios17-roothide \
+            tests/mobile/AppSyncMachO17.mm "$RUNNER_TEMP/appsync-cdhash.o" "$RUNNER_TEMP/appsync-dump.o" \
+            -framework Foundation -framework CoreFoundation -o "$RUNNER_TEMP/check-appsync-macho"
+          "$RUNNER_TEMP/check-appsync-macho"
+
       - name: Test local storage checks and toolbar surfaces
         timeout-minutes: 10
         run: |
@@ -260,6 +279,8 @@ jobs:
           codesign --remove-signature "$lib" || true
           ldid -S "$lib"
           cp build/ios17/ref/17.0/compat/data/forced.txt standalone/forced.txt
+          grep -Fx '_sqlite3_open' standalone/forced.txt
+          grep -Fx '_sqlite3_open16' standalone/forced.txt
           grep -Fx '_sqlite3_open_v2' standalone/forced.txt
           grep -Fx '_swift_task_immediate' standalone/forced.txt
           grep -Fx '_$ss4SpanVMn' standalone/forced.txt

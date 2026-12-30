@@ -42,7 +42,7 @@ MODULES = [
     ('EncoreVDSP', ['missing/runtime/VDSPStatistics.swift'], None, []),
     ('MarketplaceKit', ['marketplace/AppDistributor.swift'], None, []),
     ('ContactProvider', ['contact-provider/Availability.swift', '../tweak/ios17/compat/Contacts17.swift'], None, []),
-    ('ImagePlayground', ['image-playground/Availability.swift'], None, []),
+    ('ImagePlayground', ['image-playground/Availability.swift', 'image-playground/Controller.swift'], None, []),
     ('EncoreControls', ['controls/ControlCenter.swift'], 'WidgetKit', []),
     ('E17Controls', ['../tweak/ios17/compat/Controls17.swift', '../tweak/ios17/compat/Window17.swift'], 'SwiftUI', []),
     ('E17Scroll', ['../tweak/ios17/compat/Scroll17.swift'], None, []),
@@ -55,6 +55,7 @@ MODULES = [
     ('EncoreIntents', ['mobile/StoreKitTransactions.swift'], None, []),
     ('EncoreTraits17', ['../tweak/ios17/compat/Traits17.swift'], 'UIKit', []),
     ('EncoreStoreAdditions', ['missing/uikit/StoreKitAdditions.swift'], None, []),
+    ('EncoreStoreContent17', ['missing/storeui/StoreContent.swift'], '_StoreKit_SwiftUI', ['-DENCORE_STOREUI17']),
     ('EncoreLockedCamera', ['../tweak/ios17/compat/LockedCamera17.swift'], 'LockedCameraCapture', []),
     ('EncoreParameterDefaults', ['intents/ParameterDefaults.swift'], None, []),
     ('EncoreParameters', ['intents/Parameters.swift'], None, []),
@@ -139,7 +140,7 @@ SALVAGED = [
     ('EncoreViews', folder('subviews', 'Concurrency', 'MobileModifiers', 'RepresentableTracking', 'ScrollTargets', 'MobileWindow', 'Window'), 'SwiftUI', ['-DENCORE_MOBILE']),
     ('CoreLocationSeam', ['location/LocationSessions.swift', 'location/Monitor.swift'], 'CoreLocation', ['-import-objc-header', str(SHIMS / 'location/LocationSessions.h')]),
     ('EncoreChartsMissing', ['missing/frameworks/Charts.swift', 'missing/frameworks/ChartsPlots.swift'], 'Charts', []),
-    ('EncoreStoreUI', folder('missing/storeui', 'StoreKitMore') + ['missing/swiftui/StoreKitSubscriptions.swift'], '_StoreKit_SwiftUI', []),
+    ('EncoreStoreUI', folder('missing/storeui', 'StoreKitMore', 'StoreContent') + ['missing/swiftui/StoreKitSubscriptions.swift'], '_StoreKit_SwiftUI', []),
     ('EncoreStoreKitMore', ['missing/storeui/StoreKitMore.swift'], 'StoreKit', []),
     # MapContent and scrollable Charts are native in 17.0. Both old adapters target 16 only.
     ('EncoreMore17', ['../tweak/ios17/compat/More17.swift'], 'SwiftUI', []),
@@ -177,9 +178,10 @@ CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/SymbolNames.m', 'mobile/ImageAss
 # Standalone UI fixes from px86-dev/Encore-Lite 0.5.5. Both languages
 # expose the list trait, so applications can register for either form.
 CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m',
+                 '../tweak/ios17/compat/TabGroup17.m', 'missing/swiftui/UIKitGaps.m',
                  '../tweak/ios17/compat/TextAttachment17.c'])
 # Linked whatever is wanted: they work by themselves.
-ALWAYS = ['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
+ALWAYS = ['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', 'missing/swiftui/UIKitGaps.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
@@ -417,7 +419,7 @@ if IOS26:
     }'''))
     # Older SQLite lacks octet_length. Route open_v2 to a per-connection
     # adapter rather than a process-global SQLite auto-extension.
-    FORCED.append('_sqlite3_open_v2')
+    FORCED.extend(['_sqlite3_open', '_sqlite3_open16', '_sqlite3_open_v2'])
     # Compile these as complete modules. Dropping an initializer during
     # salvage could leave only its class in the final package.
     MODULES.extend([
@@ -818,7 +820,7 @@ def main():
     print('not needed:', ' '.join(sorted(n for n in idle if n in objects)))
     (OUT / 'exports').write_text('\n'.join(have + [s for s in [*FORCED, *REPLACED.values(), *OWN, *STANDINS] if s not in have]) + '\n')
     (OUT / 'aliases').write_text(''.join('%s %s\n' % (a, b) for a, b in [*alias.items(), *((m, s) for s, m in thunks.items())] if b in have or b in REPLACED.values()))
-    frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit GameKit NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio MusicKit DataDetection'.split()
+    frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI _StoreKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit GameKit NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio MusicKit DataDetection'.split()
     link = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-emit-library', '-o', OUT / 'EncoreApps17.dylib', *[objects[n] for n in sorted(use)],
             '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
             '-Xlinker', '-dead_strip', '-Xlinker', '-dead_strip_dylibs', '-lc++', '-licucore', *(f for n in frameworks for f in ('-Xlinker', '-weak_framework', '-Xlinker', n))]
@@ -843,8 +845,15 @@ def main():
                 sys.exit('The TipKit controller must use the native generic iOS 17 initializer')
             if '_swift_task_isCancelledWithFlags' not in real | have17:
                 sys.exit('Missing task cancellation fallback')
-            if '_sqlite3_open_v2' not in real or '_sqlite3_create_function_v2' not in imports:
+            if not {'_sqlite3_open', '_sqlite3_open16', '_sqlite3_open_v2'} <= real or '_sqlite3_create_function_v2' not in imports:
                 sys.exit('SQLite connection fallback not linked')
+            for must in (
+                '_OBJC_CLASS_$_UITabGroup',
+                '_OBJC_CLASS_$_AVCaptureEventInteraction',
+                '_$sSo17CSSearchableIndexC10AppIntentsE05indexC8Entities_8priorityySayxG_SitYaKAC13IndexedEntityRzlF',
+            ):
+                if must not in real and must not in have17:
+                    sys.exit('Missing backported symbol: ' + must)
             ranges = {'_CADynamicRange' + mode for mode in ('Automatic', 'Standard', 'ConstrainedHigh', 'High')}
             missing = (REQUIRED_UI | ranges | {'_$s7SwiftUI4FontV6scaled2byAC12CoreGraphics7CGFloatV_tF'}) - have17 - real
             print('UI symbols supplied by the OS:', sorted(REQUIRED_UI & have17))

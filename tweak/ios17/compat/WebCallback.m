@@ -80,9 +80,17 @@ static id EncoreInitWithCallback(__attribute__((ns_consumed)) id self, SEL comma
     return session;
 }
 
-// iOS 17.4 extra request headers cannot be sent from iOS 17.0.
-static void EncoreSetHeaders(id self, SEL command, NSDictionary *headers) {}
-static id EncoreHeaders(id self, SEL command) { return nil; }
+static char EncoreAdditionalHeaderFieldsKey;
+
+// iOS 17.0's ASWebAuthenticationSession cannot inject custom HTTP headers into
+// the system authentication browser, but preserve the property value so callers
+// reading session.additionalHeaderFields get back what they set.
+static void EncoreSetHeaders(id self, SEL command, NSDictionary<NSString *, NSString *> *headers) {
+    objc_setAssociatedObject(self, &EncoreAdditionalHeaderFieldsKey, headers, OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+static NSDictionary<NSString *, NSString *> *EncoreHeaders(id self, SEL command) {
+    return objc_getAssociatedObject(self, &EncoreAdditionalHeaderFieldsKey);
+}
 
 __attribute__((constructor)) static void EncoreInstallWebCallback(void) {
     Class session = objc_getClass("ASWebAuthenticationSession");

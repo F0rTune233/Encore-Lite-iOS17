@@ -10,6 +10,9 @@
 // app group. The file lives in the same 0700 folder the daemon already used for credential.bin.
 #import <Foundation/Foundation.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -134,17 +137,63 @@ static inline BOOL ELFairPlayReadyForInstaller(void) {
     return NO;
 }
 
+static inline BOOL ELFairPlayWriteFileAtomically(NSString *path, const void *bytes, size_t length, mode_t mode, NSString **error) {
+    NSString *temporary = [NSString stringWithFormat:@"%@.new.%d.%u", path, (int)getpid(), (unsigned int)arc4random()];
+    const char *tmpPath = temporary.fileSystemRepresentation;
+    const char *dstPath = path.fileSystemRepresentation;
+    unlink(tmpPath);
+    int fd = open(tmpPath, O_CREAT | O_WRONLY | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, mode);
+    if (fd < 0) {
+        if (error) *error = @(strerror(errno));
+        return NO;
+    }
+    if (fchmod(fd, mode) != 0) {
+        int saved = errno;
+        close(fd);
+        unlink(tmpPath);
+        if (error) *error = @(strerror(saved));
+        return NO;
+    }
+    const uint8_t *ptr = (const uint8_t *)bytes;
+    size_t remaining = length;
+    while (remaining > 0) {
+        ssize_t written = write(fd, ptr, remaining);
+        if (written < 0) {
+            if (errno == EINTR) continue;
+            int saved = errno;
+            close(fd);
+            unlink(tmpPath);
+            if (error) *error = @(strerror(saved));
+            return NO;
+        }
+        if (written == 0) {
+            close(fd);
+            unlink(tmpPath);
+            if (error) *error = @"short write";
+            return NO;
+        }
+        ptr += (size_t)written;
+        remaining -= (size_t)written;
+    }
+    if (close(fd) != 0) {
+        int saved = errno;
+        unlink(tmpPath);
+        if (error) *error = @(strerror(saved));
+        return NO;
+    }
+    if (rename(tmpPath, dstPath) != 0) {
+        int saved = errno;
+        unlink(tmpPath);
+        if (error) *error = @(strerror(saved));
+        return NO;
+    }
+    return YES;
+}
+
 static inline void ELFairPlayUpdateReadyMarker(void) {
     NSString *marker = ELFairPlayReadyMarkerPath();
     if (!ELFairPlayHasCredentials()) { unlink(marker.fileSystemRepresentation); return; }
-    NSString *temporary = [marker stringByAppendingString:@".new"];
-    unlink(temporary.fileSystemRepresentation);
-    mode_t old = umask(022);
-    BOOL ok = [@"1" writeToFile:temporary atomically:NO encoding:NSUTF8StringEncoding error:nil];
-    umask(old);
-    if (!ok) return;
-    chmod(temporary.fileSystemRepresentation, 0644);
-    if (rename(temporary.fileSystemRepresentation, marker.fileSystemRepresentation)) unlink(temporary.fileSystemRepresentation);
+    (void)ELFairPlayWriteFileAtomically(marker, "1", 1, 0644, NULL);
 }
 
 // Entries that name `appleID` first, then the rest, keeping the order within each group. An empty or nil
@@ -163,23 +212,47 @@ static inline NSArray<NSDictionary *> *ELFairPlayOrderedCredentials(NSString *ap
 
 static inline BOOL ELFairPlayEnsureFolder(NSString **error) {
     NSString *folder = ELFairPlayFolderPath();
+    const char *cpath = folder.fileSystemRepresentation;
     struct stat st;
-    if (!lstat(folder.fileSystemRepresentation, &st)) {
-        if (S_ISDIR(st.st_mode)) return YES;
+    if (lstat(cpath, &st) != 0) {
+        if (errno != ENOENT) {
+            if (error) *error = @(strerror(errno));
+            return NO;
+        }
+        NSError *why = nil;
+        if (![NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES
+                                      attributes:@{NSFilePosixPermissions: @(0700)} error:&why]) {
+            if (error) *error = why.localizedDescription ?: @"cannot create the FairPlay folder";
+            return NO;
+        }
+    } else if (!S_ISDIR(st.st_mode)) {
         if (error) *error = @"FairPlay folder is not a directory";
         return NO;
     }
-    NSError *why = nil;
-    if (![NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES
-                                  attributes:@{NSFilePosixPermissions: @(0700)} error:&why]) {
-        if (error) *error = why.localizedDescription ?: @"cannot create the FairPlay folder";
+    int dirfd = open(cpath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dirfd < 0) {
+        if (error) *error = (errno == ELOOP || errno == ENOTDIR) ? @"FairPlay folder is not a directory" : @(strerror(errno));
         return NO;
     }
-    chmod(folder.fileSystemRepresentation, 0700);
+    struct stat fdstat;
+    int fstatErr = fstat(dirfd, &fdstat) != 0 ? errno : 0;
+    if (fstatErr != 0 || !S_ISDIR(fdstat.st_mode)) {
+        close(dirfd);
+        if (error) *error = fstatErr ? @(strerror(fstatErr)) : @"FairPlay folder is not a directory";
+        return NO;
+    }
+    if ((fdstat.st_mode & 07777) != 0700 && fchmod(dirfd, 0700) != 0) {
+        int saved = errno;
+        close(dirfd);
+        if (error) *error = @(strerror(saved));
+        return NO;
+    }
+    close(dirfd);
     return YES;
 }
 
-// Writes the list atomically with owner-only permissions. The returned error is a short UI string.
+// Writes the list atomically with owner-only permissions without touching the process umask.
+// The returned error is a short UI string.
 static inline BOOL ELFairPlayWriteCredentialList(NSArray *entries, NSString **error) {
     if (!ELFairPlayEnsureFolder(error)) return NO;
     NSArray<NSDictionary *> *normalized = ELFairPlayNormalizeCredentials(entries ?: @[]);
@@ -187,16 +260,7 @@ static inline BOOL ELFairPlayWriteCredentialList(NSArray *entries, NSString **er
     NSData *data = [NSPropertyListSerialization dataWithPropertyList:normalized format:NSPropertyListXMLFormat_v1_0
                                                               options:0 error:&why];
     if (!data) { if (error) *error = why.localizedDescription ?: @"cannot encode credentials"; return NO; }
-    NSString *path = ELFairPlayCredentialListPath(), *temporary = [path stringByAppendingString:@".new"];
-    mode_t old = umask(077);
-    BOOL ok = [data writeToFile:temporary options:NSDataWritingAtomic error:&why];
-    umask(old);
-    if (!ok || rename(temporary.fileSystemRepresentation, path.fileSystemRepresentation)) {
-        if (error) *error = why.localizedDescription ?: @(strerror(errno));
-        unlink(temporary.fileSystemRepresentation);
-        return NO;
-    }
-    chmod(path.fileSystemRepresentation, 0600);
+    if (!ELFairPlayWriteFileAtomically(ELFairPlayCredentialListPath(), data.bytes, data.length, 0600, error)) return NO;
     ELFairPlayUpdateReadyMarker();
     return YES;
 }

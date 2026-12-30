@@ -14,3 +14,9 @@ _$s9WidgetKit25AppIntentTimelineProviderP9relevanceAA0A9RelevanceVy0D0QzGyYaFTq 
 _$s8PhotosUI30PHPickerViewControllerDelegateP29pickerDidPerformPrimaryActionyySo0cdE0CFTq = 0
 .globl _$s8PhotosUI30PHPickerViewControllerDelegateP31pickerDidPerformSecondaryActionyySo0cdE0CFTq
 _$s8PhotosUI30PHPickerViewControllerDelegateP31pickerDidPerformSecondaryActionyySo0cdE0CFTq = 0
+
+// SwiftUI's ScrollTargetBehavior on 17.0 lacks _updateEnvironment(_:context:).
+// The default witness is exported by WebCredentials17.m; the resilient witness
+// record's requirement descriptor must be NULL so iOS 17.0's Swift runtime skips it.
+.globl _$s7SwiftUI20ScrollTargetBehaviorP18_updateEnvironment_7contextyAA0G6ValuesVz_AA01_cdeG7ContextVtFTq
+_$s7SwiftUI20ScrollTargetBehaviorP18_updateEnvironment_7contextyAA0G6ValuesVz_AA01_cdeG7ContextVtFTq = 0

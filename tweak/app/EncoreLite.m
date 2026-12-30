@@ -135,7 +135,9 @@ static NSString *settle(NSMutableDictionary<NSString *, NSDate *> *asked) {
 // after that. What is chosen in Settings later stays.
 static NSString *const kMayUse = @"kCTCellularDataUsagePolicyAlwaysAllow";
 static CFTypeRef telephony(void) {
-    CFTypeRef (*connect)(CFAllocatorRef, void *, void *) = dlsym(dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony", RTLD_LAZY), "_CTServerConnectionCreate");
+    void *handle = dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony", RTLD_LAZY);
+    if (!handle) return NULL;
+    CFTypeRef (*connect)(CFAllocatorRef, void *, void *) = dlsym(handle, "_CTServerConnectionCreate");
     return connect ? connect(NULL, NULL, NULL) : NULL;
 }
 static NSDictionary *networkPolicy(void) {
@@ -173,7 +175,7 @@ static BOOL allowNetwork(void) {
 // lets a working app receive an update (the standard build) and the manual-updates marker are still files.
 static NSString *setSwitch(NSString *file, BOOL on) {
     if (on) return unlink(file.fileSystemRepresentation) && errno != ENOENT ? @(strerror(errno)) : nil;
-    int fd = open(file.fileSystemRepresentation, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+    int fd = open(file.fileSystemRepresentation, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0644);
     if (fd < 0) return @(strerror(errno));
     close(fd); return nil;
 }
@@ -192,16 +194,19 @@ static void put16(NSMutableData *d, uint16_t v) { [d appendBytes:&v length:2]; }
 static void put32(NSMutableData *d, uint32_t v) { [d appendBytes:&v length:4]; }
 - (void)add:(NSString *)name data:(NSData *)data {
     NSData *nameData = [name dataUsingEncoding:NSUTF8StringEncoding];
+    if (!nameData.length || nameData.length > UINT16_MAX) return;
+    if (!data) data = [NSData data];
     uint32_t crc = (uint32_t)crc32(0, data.bytes, (uInt)data.length);
-    // deflate (raw) with libz
+    // deflate (raw) with libz; fall back to stored if init fails or deflate overflows
+    int method = 0; NSData *body = data;
     NSMutableData *comp = [NSMutableData dataWithLength:data.length + 64];
-    z_stream s = {0}; deflateInit2(&s, Z_BEST_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY);
-    s.next_in = (Bytef *)data.bytes; s.avail_in = (uInt)data.length;
-    s.next_out = (Bytef *)comp.mutableBytes; s.avail_out = (uInt)comp.length;
-    int method = 8; NSData *body;
-    if (deflate(&s, Z_FINISH) == Z_STREAM_END) { comp.length = s.total_out; body = comp; }
-    else { method = 0; body = data; }   // store if deflate overflowed
-    deflateEnd(&s);
+    z_stream s = {0};
+    if (comp && deflateInit2(&s, Z_BEST_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) == Z_OK) {
+        s.next_in = (Bytef *)data.bytes; s.avail_in = (uInt)data.length;
+        s.next_out = (Bytef *)comp.mutableBytes; s.avail_out = (uInt)comp.length;
+        if (deflate(&s, Z_FINISH) == Z_STREAM_END) { comp.length = s.total_out; method = 8; body = comp; }
+        deflateEnd(&s);
+    }
     uint32_t offset = (uint32_t)_out.length;
     put32(_out, 0x04034b50); put16(_out, 20); put16(_out, 0); put16(_out, method);
     put16(_out, 0); put16(_out, 0x21); put32(_out, crc);
