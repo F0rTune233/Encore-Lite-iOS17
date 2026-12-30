@@ -16,3 +16,14 @@ __attribute__((visibility("default"))) NSString *const c_WKWebsiteDataTypeScreen
 // than a call through NULL. (There is no getter for the other process on iOS 17 either.)
 uint64_t os_security_config_get(void);
 __attribute__((visibility("default"))) uint64_t os_security_config_get(void) { return 0; }
+
+// QuartzCore constants from the upstream 0.6.x System26 backport. Clients
+// pass these strings to CALayer even when the device only displays SDR.
+#define ENCORE_RANGE(name, value) \
+    extern NSString *const c_##name __asm__("_" #name); \
+    __attribute__((visibility("default"))) NSString *const c_##name = value
+ENCORE_RANGE(CADynamicRangeAutomatic, @"automatic");
+ENCORE_RANGE(CADynamicRangeStandard, @"standard");
+ENCORE_RANGE(CADynamicRangeConstrainedHigh, @"constrainedHigh");
+ENCORE_RANGE(CADynamicRangeHigh, @"high");
+#undef ENCORE_RANGE

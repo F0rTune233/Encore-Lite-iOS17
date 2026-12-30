@@ -26,6 +26,12 @@ static const StandIn kGenerated[] = {
 // trait changes synchronously when the hierarchy changes, so nothing is pending.
 static void encoreNothing(id self, SEL _cmd) {}
 
+// -performPrimaryAction (iOS 17.4): controls send their primary action only while enabled.
+static void encorePerformPrimaryAction(id self, SEL _cmd) {
+    UIControl *control = (UIControl *)self;
+    if (control.enabled) [control sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
+}
+
 static IMP implementation(const StandIn *entry) {
     const void *key = sel_registerName(entry->getter);
     switch (entry->kind) {
@@ -66,7 +72,10 @@ static IMP implementation(const StandIn *entry) {
 
 static const char *typeEncoding(int kind) {
     switch (kind) {
-        case kVoid: case kSetObject: case kSetInteger: case kSetBool: return "v@:";
+        case kVoid: return "v@:";
+        case kSetObject: return "v@:@";
+        case kSetInteger: return "v@:q";
+        case kSetBool: return "v@:B";
         case kBoolean: case kGetBool: return "B@:";
         case kObject: case kGetObject: return "@@:";
         case kInteger: case kGetInteger: return "q@:";
@@ -135,6 +144,7 @@ static void installMissingUIKitSelectors(void) {
     struct { const char *className, *selector; IMP imp; const char *types; } explicitOnes[] = {
         {"UIView", "updateTraitsIfNeeded", (IMP)encoreNothing, "v@:"},
         {"UIViewController", "updateTraitsIfNeeded", (IMP)encoreNothing, "v@:"},
+        {"UIControl", "performPrimaryAction", (IMP)encorePerformPrimaryAction, "v@:"},
         {"UIImageView", "addSymbolEffect:options:animated:completion:", (IMP)symbolEffect, "v@:@@B@?"},
         {"UIImageView", "removeSymbolEffectOfType:options:animated:completion:", (IMP)symbolEffect, "v@:@@B@?"},
         {"UIImageView", "setSymbolImage:withContentTransition:", (IMP)symbolImage, "v@:@@"},

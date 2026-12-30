@@ -387,6 +387,8 @@ if IOS26:
     # Compile these as complete modules. Dropping an initializer during
     # salvage could leave only its class in the final package.
     MODULES.extend([
+        ('EncoreLineHeight', ['../tweak/ios17/compat/LineHeight26.swift'], 'CoreText', ['-enable-experimental-feature', 'ModuleSelector']),
+        ('EncoreText26', ['../tweak/ios17/compat/Text26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
         ('EncoreSearchToolbar26', ['../tweak/ios17/compat/SearchToolbar26.swift'], 'SwiftUI', []),
         ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
         ('EncoreBarBadge26', ['../tweak/ios17/compat/BarBadge26.swift'], 'UIKit', []),
@@ -599,7 +601,7 @@ def main():
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
+        if name in ('EncoreLineHeight', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
@@ -800,7 +802,8 @@ def main():
                 sys.exit('Missing task cancellation fallback')
             if '_sqlite3_open_v2' not in real or '_sqlite3_create_function_v2' not in imports:
                 sys.exit('SQLite connection fallback not linked')
-            missing = REQUIRED_UI - have17 - real
+            ranges = {'_CADynamicRange' + mode for mode in ('Automatic', 'Standard', 'ConstrainedHigh', 'High')}
+            missing = (REQUIRED_UI | ranges | {'_$s7SwiftUI4FontV6scaled2byAC12CoreGraphics7CGFloatV_tF'}) - have17 - real
             print('UI symbols supplied by the OS:', sorted(REQUIRED_UI & have17))
             if missing:
                 sys.exit('Missing UI symbols: ' + ', '.join(sorted(missing)))
@@ -818,7 +821,8 @@ def main():
                         'scrolledgeeffect', 'tabbarminimize', 'listsectionindex', 'sliderthumb',
                         'toolbarspacer', 'spacersizing', 'searchtoolbar', 'defaulttoolbaritem',
                         'sharedbackgroundvisibility', 'axisbehavior', 'visibilitypriority',
-                        'backgroundextensioneffect', 'navigationsubtitle', 'drawon', 'drawoff')
+                        'backgroundextensioneffect', 'navigationsubtitle', 'drawon', 'drawoff',
+                        'lineheight', 'fontv6scaled', 'fontv7resolve', 'fontv8resolved')
             glass = {n for n in names if n.startswith(('_$s', '_OBJC_')) and any(f in n.lower() for f in features)}
             print('iOS 26 SDK glass and bar imports:', len(glass))
             if GLASS_EFFECT not in glass or glass - real - have17:

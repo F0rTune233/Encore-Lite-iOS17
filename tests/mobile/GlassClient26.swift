@@ -1,5 +1,6 @@
 // Compile against the real SDK, without importing any of the fallback sources.
 // Omitting 'in:' deliberately exercises the SDK's default shape and witnesses.
+import CoreText
 import SwiftUI
 import Symbols
 import UIKit
@@ -133,4 +134,9 @@ import UIKit
     return Image(systemName: "star")
         .navigationSubtitle("Subtitle")
         .transition(.symbolEffect(.drawOn.byLayer))
+}
+
+@MainActor public func textSample(_ font: Font, in context: Font.Context) -> some View {
+    let size = font.resolve(in: context).pointSize
+    return Text("A").font(font.scaled(by: 1.2)).lineHeight(.exact(points: size * 1.5))
 }

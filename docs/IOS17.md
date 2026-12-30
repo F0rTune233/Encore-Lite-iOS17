@@ -32,6 +32,16 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
+### Selected upstream 0.6.x changes
+
+This release keeps the separate 0.5.7 package version. It adapts the [upstream 0.6.5 source](https://github.com/px86-dev/Encore-Lite/tree/a2d14927b7fc2533a0df6acf0b16a5bcf4e7e9c0)
+for control primary actions, setter encodings, QuartzCore dynamic range constants, font resolution
+and scaling, line height and localized text fields. The line spacing approximation uses the
+resolved font metrics. Scaling is recalculated when the view is rebuilt. Dynamic range strings
+do not change the display hardware. The UIKit glass factories here already supply all four
+upstream button configurations with additional material rendering. The older OS library
+targets and the plain-text replacement for attributed text editing are excluded.
+
 ### Layout and materials in ios26.57
 
 SwiftUI groups adjacent glass of the same tint and kind within one container. Explicit unions
