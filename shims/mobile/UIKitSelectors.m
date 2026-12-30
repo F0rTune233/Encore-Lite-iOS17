@@ -166,6 +166,7 @@ static void installMissingUIKitSelectors(void) {
         // first would suppress its error handler depending on constructor order.
         if (!strcmp(entry->selector, "activateSceneSessionForRequest:errorHandler:")) continue;
 #if ENCORE_SYSTEM == 17 && defined(ENCORE_IOS26)
+        if (!strcmp(entry->className, "UIWindowSceneGeometry") && !strcmp(entry->selector, "coordinateSpace")) continue;
         // GlassChrome17 provides geometry and animation-aware implementations.
         // Constructor order must not determine which implementation wins.
         if ((!strcmp(entry->className, "UIScrollView") &&

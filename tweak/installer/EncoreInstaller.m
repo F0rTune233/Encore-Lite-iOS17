@@ -73,7 +73,13 @@ static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayO
 // A single-app buy names the app; Apple then uses the reported version to pick both the package and the app-thinning
 // variant. appstored caches its Device/productVersion, so App Store announces the chosen version over Darwin notify
 // just before the buy request. appstored uses it for the next download, then falls back to the iOS 18.7 baseline.
-static NSString *gDownloadVersion; static time_t gDownloadVersionWhen;
+// Darwin notifications carry no app identity. Ambiguous overlapping versions
+// may not override the baseline. Never use them to route an identified request.
+static NSMutableDictionary<NSString *, NSDate *> *downloadExpirations;
+static void pruneDownloadVersions(void) {
+    for (NSString *version in downloadExpirations.allKeys)
+        if (downloadExpirations[version].timeIntervalSinceNow <= 0) [downloadExpirations removeObjectForKey:version];
+}
 static NSString *buildForVersion(NSString *version) {
     if ([version isEqual:kNewestVersion]) return kNewestBuild;
     if ([version isEqual:kVersion]) return kBuild;
@@ -82,22 +88,26 @@ static NSString *buildForVersion(NSString *version) {
 }
 static void noteDownloadVersion(NSString *version) {
     if (!version.length) return;
-    @synchronized ([NSNull null]) { gDownloadVersion = version; gDownloadVersionWhen = time(NULL); }
+    @synchronized ([NSNull null]) {
+        if (!downloadExpirations) downloadExpirations = [NSMutableDictionary dictionary];
+        pruneDownloadVersions();
+        downloadExpirations[version] = [NSDate dateWithTimeIntervalSinceNow:90];
+    }
     recordInstallerAction([NSString stringWithFormat:@"%@ download-version %@\n", NSDate.date, version]);
 }
 static void clearDownloadVersion(void) {
-    @synchronized ([NSNull null]) { gDownloadVersion = nil; gDownloadVersionWhen = 0; }
+    @synchronized ([NSNull null]) { [downloadExpirations removeAllObjects]; }
 }
 static void clearUnavailableDownloadVersion(void) {
     if (ELFairPlayReadyForInstaller()) return;
     @synchronized ([NSNull null]) {
-        if ([gDownloadVersion isEqual:kNewestVersion]) { gDownloadVersion = nil; gDownloadVersionWhen = 0; }
+        if (downloadExpirations[kNewestVersion]) [downloadExpirations removeAllObjects];
     }
 }
 static NSString *activeDownloadVersion(void) {
     @synchronized ([NSNull null]) {
-        if (gDownloadVersion && time(NULL) - gDownloadVersionWhen < 90) return gDownloadVersion;
-        return nil;
+        pruneDownloadVersions();
+        return downloadExpirations.count == 1 ? downloadExpirations.allKeys.firstObject : nil;
     }
 }
 static void listenForDownloadVersions(void) {
@@ -427,38 +437,55 @@ static NSDictionary<NSString *, NSString *> *buyParameters(NSDictionary *body) {
 }
 // Latest App Store minimum for a buy request. The public lookup service is the same one the control app already uses for
 // Apps You Can Update; the answer is cached for this process. It runs only in the App Store and its store daemons.
+// A lookup can warm subsequent requests, but a URLRequest setter must never wait for it.
 static NSString *latestMinimumFor(NSString *track, NSString *bundle) {
-    static NSMutableDictionary<NSString *, NSString *> *cache; static dispatch_once_t once;
-    dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
-    NSString *key = track.length ? [@"id:" stringByAppendingString:track] : bundle.length ? [@"bundle:" stringByAppendingString:bundle] : nil;
-    if (!key) return nil;
-    @synchronized (cache) { id known = cache[key]; if (known) return [known length] ? known : nil; }
-    NSString *query = track.length ? [@"id=" stringByAppendingString:track] :
-        [@"bundleId=" stringByAppendingString:[bundle stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet]];
-    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/lookup?%@&country=us&entity=software", query]];
-    if (!url) return nil;
-    __block NSString *minimum = nil;
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    config.timeoutIntervalForRequest = 3; config.timeoutIntervalForResource = 3;
-    NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
-    NSURLSessionDataTask *task = [session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        NSDictionary *answer = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-        NSArray *results = [answer isKindOfClass:NSDictionary.class] && [answer[@"results"] isKindOfClass:NSArray.class] ? answer[@"results"] : nil;
-        for (NSDictionary *app in results) {
-            if (![app isKindOfClass:NSDictionary.class]) continue;
-            if (track.length && app[@"trackId"] && ![[app[@"trackId"] stringValue] isEqual:track]) continue;
-            if (!track.length && bundle.length && [app[@"bundleId"] isKindOfClass:NSString.class] && ![app[@"bundleId"] isEqual:bundle]) continue;
-            id value = app[@"minimumOsVersion"];
-            if ([value isKindOfClass:NSString.class] && [value length]) { minimum = value; break; }
-        }
-        dispatch_semaphore_signal(semaphore);
-    }];
-    [task resume];
-    dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)));
-    [session finishTasksAndInvalidate];
-    @synchronized (cache) { cache[key] = minimum ?: @""; }
-    return minimum;
+    if (!track.length && !bundle.length) return nil;
+    static NSCache<NSString *, NSArray *> *cache;
+    static NSMutableSet<NSString *> *pending;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [NSCache new]; cache.countLimit = 256;
+        pending = [NSMutableSet set];
+    });
+    NSString *region = NSLocale.currentLocale.countryCode;
+    if (region.length != 2) return nil;
+    NSString *field = track.length ? @"id" : @"bundleId", *identifier = track.length ? track : bundle;
+    NSString *key = [NSString stringWithFormat:@"%@:%@:%@", region, field, identifier];
+    @synchronized (pending) {
+        NSArray *entry = [cache objectForKey:key];
+        if (entry && [entry[1] timeIntervalSinceNow] > 0) return [entry[0] length] ? entry[0] : nil;
+        if ([pending containsObject:key] || pending.count >= 8) return nil;
+        [pending addObject:key];
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSURLComponents *url = [NSURLComponents componentsWithString:@"https://itunes.apple.com/lookup"];
+        url.queryItems = @[[NSURLQueryItem queryItemWithName:field value:identifier],
+                           [NSURLQueryItem queryItemWithName:@"country" value:region],
+                           [NSURLQueryItem queryItemWithName:@"entity" value:@"software"]];
+        if (!url.URL) { @synchronized (pending) { [pending removeObject:key]; } return; }
+        NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+        config.timeoutIntervalForResource = 4;
+        NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
+        [[session dataTaskWithURL:url.URL completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            NSString *minimum = nil;
+            NSDictionary *answer = !error && data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            NSArray *results = [answer isKindOfClass:NSDictionary.class] && [answer[@"results"] isKindOfClass:NSArray.class] ? answer[@"results"] : nil;
+            for (NSDictionary *app in results) {
+                if (![app isKindOfClass:NSDictionary.class]) continue;
+                id found = app[track.length ? @"trackId" : @"bundleId"];
+                if ([found isKindOfClass:NSNumber.class]) found = [found stringValue];
+                if (![identifier isEqual:found]) continue;
+                id value = app[@"minimumOsVersion"];
+                if ([value isKindOfClass:NSString.class] && ELVersionNumber(value)) { minimum = value; break; }
+            }
+            @synchronized (pending) {
+                [cache setObject:@[minimum ?: @"", [NSDate dateWithTimeIntervalSinceNow:minimum ? 900 : 10]] forKey:key];
+                [pending removeObject:key];
+            }
+        }] resume];
+        [session finishTasksAndInvalidate];
+    });
+    return nil;
 }
 static NSString *installedMinimumFor(NSString *track, NSString *bundle) {
     static NSDictionary<NSString *, NSString *> *map; static time_t when;
@@ -585,7 +612,6 @@ static NSString *chosenVersionForStoreRequest(NSURLRequest *request, NSString **
     NSString *minimum = minimumForBuy(routing, trackOut, bundleOut);
     if (minimumOut) *minimumOut = minimum;
     NSString *chosen = versionForMinimum(minimum);
-    if (!chosen.length) chosen = activeDownloadVersion();       // set by the purchase hook or an earlier request
     if (!chosen.length && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
     return chosen;
 }
@@ -639,7 +665,6 @@ static NSData *rewriteStoreRequestBody(NSMutableURLRequest *request, NSData *bod
     NSString *track = nil, *bundle = nil, *minimum = nil;
     minimum = minimumForBuy(routing, &track, &bundle);
     NSString *chosen = versionForMinimum(minimum);
-    if (!chosen.length) chosen = activeDownloadVersion();
     if (!chosen.length && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
     if (!chosen.length) return body;
     if (chosenOut) *chosenOut = chosen;
@@ -993,45 +1018,31 @@ static NSString *installerStatusName(void) {
         else [name appendString:@"_"];
     return [NSString stringWithFormat:@"encore-installer-status-%@.log", name];
 }
-static void appendInstallerStatus(NSString *line, NSString *path) {
-    int fd = open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);
-    if (fd < 0) return;
-    fchmod(fd, 0644);
-    const char *text = line.UTF8String; size_t left = strlen(text);
-    while (left) {
-        ssize_t n = write(fd, text, left);
-        if (n <= 0) break;
-        text += n; left -= (size_t)n;
-    }
-    close(fd);
-}
-static NSArray<NSString *> *installerStatusPaths(void) {
-    NSString *name = installerStatusName();
-    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:[@"/private/var/tmp" stringByAppendingPathComponent:name]];
-    NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
-    if (caches.length) [paths addObject:[caches stringByAppendingPathComponent:name]];
-    NSString *tmp = NSTemporaryDirectory();
-    if (tmp.length) [paths addObject:[tmp stringByAppendingPathComponent:name]];
-    for (NSString *dir in @[@"/private/var/mobile/Library/Caches", @"/private/var/mobile/Library/Logs",
-                            @"/private/var/installd/Library/Caches", @"/private/var/installd/Library/Logs",
-                            @"/private/var/root/Library/Caches", @"/private/var/root/Library/Logs",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd/Library/Caches",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.ondemandresources/Library/Caches",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.osanalytics/Library/Caches"])
-        [paths addObject:[dir stringByAppendingPathComponent:name]];
-    for (NSString *group in @[@"group.com.apple.AppStore", @"group.com.apple.appstore", @"group.com.apple.StoreKit",
-                              @"group.com.apple.storekit", @"group.com.apple.MobileStore", @"group.com.apple.AppStore.Today",
-                              @"group.com.apple.installcoordinationd", @"group.com.apple.osanalytics"]) {
-        NSURL *url = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
-        if (url.path.length) [paths addObject:[url.path stringByAppendingPathComponent:name]];
-    }
-    return paths;
-}
 static void recordInstallerAction(NSString *line) {
-    os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
-    NSMutableSet<NSString *> *seen = [NSMutableSet set];
-    for (NSString *path in installerStatusPaths()) if (![seen containsObject:path]) { [seen addObject:path]; appendInstallerStatus(line, path); }
+    os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{private}@", line);
+    static NSString *path;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *dir = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+        if (dir.length) path = [dir stringByAppendingPathComponent:installerStatusName()];
+    });
+    if (!path) return;
+    @synchronized (path) {
+        int fd = open(path.fileSystemRepresentation, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+        if (fd < 0) return;
+        struct stat st;
+        if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_uid == geteuid() && st.st_nlink == 1 && !fchmod(fd, 0600)) {
+            if (st.st_size > 262144) (void)ftruncate(fd, 0);
+            const char *text = line.UTF8String;
+            size_t left = text ? strlen(text) : 0;
+            while (left) {
+                ssize_t n = write(fd, text, left);
+                if (n <= 0) break;
+                text += n; left -= (size_t)n;
+            }
+        }
+        close(fd);
+    }
 }
 static void reportState(const char *where) {
     NSString *marker = ELFairPlayReadyMarkerPath(), *list = ELFairPlayCredentialListPath();
@@ -1044,9 +1055,7 @@ static void reportState(const char *where) {
         sUserAgentHooked, sClientInfoHooked, sAppStoredDeviceHooked, sSSDeviceHooked, sRequestHeaderHooked,
         sMutableRequestHooked, sBuyBodyHooked, sPurchaseHooked, sValidationHooked,
         NSProcessInfo.processInfo.operatingSystemVersionString];
-    os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@", line);
-    NSMutableSet<NSString *> *seen = [NSMutableSet set];
-    for (NSString *path in installerStatusPaths()) if (![seen containsObject:path]) { [seen addObject:path]; appendInstallerStatus(line, path); }
+    recordInstallerAction(line);
 }
 
 // ------------------------------------------------------------------------------------------------- TestFlight
@@ -1114,23 +1123,27 @@ static void hookTestFlight(void) {
 // requests carry. It is the App Store process only; apps and other daemons are untouched.
 static const NSOperatingSystemVersion appStoreOS = {27, 2, 1};
 static IMP realStoreOS, realStoreOSString, realStoreAtLeast, realStoreDeviceVersion;
-static BOOL appStoreReportsNewer(void) { return ELFairPlayReadyForInstaller() && [pageVersion() isEqual:kNewestVersion]; }
+static BOOL appStoreReportsNewer(const void *caller) {
+    Dl_info info;
+    return dladdr(caller, &info) && info.dli_fname && strstr(info.dli_fname, "/AppStore.app/") &&
+           ELFairPlayReadyForInstaller() && [pageVersion() isEqual:kNewestVersion];
+}
 static NSOperatingSystemVersion appStoreVersion(id self, SEL cmd) {
-    if (appStoreReportsNewer()) return appStoreOS;
+    if (appStoreReportsNewer(__builtin_return_address(0))) return appStoreOS;
     return ((NSOperatingSystemVersion (*)(id, SEL))realStoreOS)(self, cmd);
 }
 static NSString *appStoreVersionString(id self, SEL cmd) {
-    if (appStoreReportsNewer()) return [NSString stringWithFormat:@"Version %@ (Build %@)", kNewestVersion, kNewestBuild];
+    if (appStoreReportsNewer(__builtin_return_address(0))) return [NSString stringWithFormat:@"Version %@ (Build %@)", kNewestVersion, kNewestBuild];
     return ((NSString *(*)(id, SEL))realStoreOSString)(self, cmd);
 }
 static BOOL appStoreAtLeast(id self, SEL cmd, NSOperatingSystemVersion wanted) {
-    if (!appStoreReportsNewer()) return ((BOOL (*)(id, SEL, NSOperatingSystemVersion))realStoreAtLeast)(self, cmd, wanted);
+    if (!appStoreReportsNewer(__builtin_return_address(0))) return ((BOOL (*)(id, SEL, NSOperatingSystemVersion))realStoreAtLeast)(self, cmd, wanted);
     if (wanted.majorVersion != appStoreOS.majorVersion) return wanted.majorVersion < appStoreOS.majorVersion;
     if (wanted.minorVersion != appStoreOS.minorVersion) return wanted.minorVersion < appStoreOS.minorVersion;
     return wanted.patchVersion <= appStoreOS.patchVersion;
 }
 static NSString *appStoreDeviceVersion(id self, SEL cmd) {
-    if (appStoreReportsNewer()) return kNewestVersion;
+    if (appStoreReportsNewer(__builtin_return_address(0))) return kNewestVersion;
     return ((NSString *(*)(id, SEL))realStoreDeviceVersion)(self, cmd);
 }
 static void hookAppStoreVersion(void) {

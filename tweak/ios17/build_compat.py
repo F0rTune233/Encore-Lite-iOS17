@@ -137,10 +137,10 @@ SALVAGED = [
     ('EncoreSwiftUIMissing', folder('missing/swiftui', 'Controls', 'IntentControls', 'Styles', 'MapKitContent', 'StoreKitSubscriptions'), 'SwiftUI', []),
     ('EncoreViews', folder('subviews', 'Concurrency', 'MobileModifiers', 'RepresentableTracking', 'ScrollTargets', 'MobileWindow', 'Window'), 'SwiftUI', ['-DENCORE_MOBILE']),
     ('CoreLocationSeam', ['location/LocationSessions.swift', 'location/Monitor.swift'], 'CoreLocation', ['-import-objc-header', str(SHIMS / 'location/LocationSessions.h')]),
-    ('EncoreChartsMissing', ['missing/frameworks/Charts.swift', 'missing/frameworks/ChartsScroll.swift', 'missing/frameworks/ChartsPlots.swift'], 'Charts', []),
+    ('EncoreChartsMissing', ['missing/frameworks/Charts.swift', 'missing/frameworks/ChartsPlots.swift'], 'Charts', []),
     ('EncoreStoreUI', folder('missing/storeui', 'StoreKitMore') + ['missing/swiftui/StoreKitSubscriptions.swift'], '_StoreKit_SwiftUI', []),
     ('EncoreStoreKitMore', ['missing/storeui/StoreKitMore.swift'], 'StoreKit', []),
-    ('EncoreMapKitMissing', ['missing/swiftui/MapKitContent.swift'], '_MapKit_SwiftUI', []),
+    # MapContent and scrollable Charts are native in 17.0. Both old adapters target 16 only.
     ('EncoreMore17', ['../tweak/ios17/compat/More17.swift'], 'SwiftUI', []),
     ('EncoreWidgets17', ['../tweak/ios17/compat/MoreWidgets17.swift'], 'WidgetKit', []),
     ('EncoreStdlib17', ['missing/runtime/StdlibInternals.swift'], 'Swift', []),
@@ -159,7 +159,7 @@ SALVAGED = [
     ('EncoreIntentMore', folder('intents'), 'AppIntents', []),
     ('EncoreFoundationSeam', folder('modern/swift/Foundation'), 'Foundation', []),
     ('UIKitSeam', ['missing/uikit/UIKitSwift.swift'], 'UIKit', ['-import-objc-header', str(SHIMS / 'missing/uikit/UIKitSeam.h'), '-I', str(OUT)]),
-    ('EncoreUIKitStates', ['missing/uikit/EmptyStates.swift', 'missing/uikit/ImageEffects.swift'], 'UIKit', []),
+    # UIContentUnavailableConfiguration and iOS 17 symbol effects are provided by UIKit.
     ('PhotosSeam', ['missing/uikit/PhotosAdditions.swift'], 'Photos', ['-import-objc-header', str(SHIMS / 'missing/uikit/PhotosSeam.h')]),
     *(('Encore' + n, ['missing/small/%s.swift' % n], abi, []) for n, abi in (('Dispatch', 'Dispatch'), ('CoreML', 'CoreML'), ('VisionKit', 'VisionKit'),
       ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'), ('WebKitProxies', 'WebKit'), ('PassKitLater', 'PassKit'), ('FileTypes', 'UniformTypeIdentifiers'),
@@ -176,14 +176,14 @@ CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/SymbolNames.m', 'mobile/ImageAss
 # Standalone UI fixes from px86-dev/Encore-Lite 0.5.5. Both languages
 # expose the list trait, so applications can register for either form.
 CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m',
-                 '../tweak/ios17/compat/TextAttachment17.c', '../tweak/ios17/compat/GeminiDiag17.m'])
+                 '../tweak/ios17/compat/TextAttachment17.c'])
 # Linked whatever is wanted: they work by themselves.
 ALWAYS = ['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
           '../tweak/ios17/compat/Period17.c',
-          '../tweak/ios17/compat/Encore17.c', '../tweak/ios17/compat/GeminiDiag17.m']
+          '../tweak/ios17/compat/Encore17.c']
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
 FORCED = ['_swift_getAssociatedTypeWitness', '_swift_getAssociatedConformanceWitness', '_swift_getTypeByMangledNameInContext',
           '_swift_getTypeByMangledNameInContextInMetadataState', '_$sSa10FoundationE19_bridgeToObjectiveCSo7NSArrayCyF']
@@ -611,7 +611,7 @@ def main():
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
+        if name in ('EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',

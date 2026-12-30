@@ -143,7 +143,6 @@ static const uint8_t kSecSigningCertificate[] = {
     0xE8, 0x3A, 0x08, 0x07, 0xAE, 0xFE, 0xBF
 };
 #define kSecSigningCertificateLength sizeof(kSecSigningCertificate)
-#define kSecSubjectCStr "Apple iPhone OS Application Signing"
 
 static void copyIdentifierAndEntitlements(NSString *path, NSString **identifier, NSDictionary **info) {
     if (path == nil || identifier == NULL || info == NULL) return;
@@ -182,45 +181,10 @@ static void copyIdentifierAndEntitlements(NSString *path, NSString **identifier,
     }
 }
 
-static SecCertificateRef (*original_SecCertificateCreateWithData)(CFAllocatorRef, CFDataRef) = NULL;
-static SecCertificateRef custom_SecCertificateCreateWithData(CFAllocatorRef allocator, CFDataRef data) {
-    SecCertificateRef result = original_SecCertificateCreateWithData(allocator, data);
-    if (result == NULL && data != NULL) {
-        CFDataRef dataRef = CFDataCreate(NULL, kSecSigningCertificate, kSecSigningCertificateLength);
-        if (dataRef != NULL) {
-            if (CFEqual(dataRef, data)) {
-                result = (SecCertificateRef)dataRef;
-            } else {
-                CFRelease(dataRef);
-            }
-        }
-    }
-    return result;
-}
-
-static CFStringRef (*original_SecCertificateCopySubjectSummary)(SecCertificateRef) = NULL;
-static CFStringRef custom_SecCertificateCopySubjectSummary(SecCertificateRef certificate) {
-    if (certificate != NULL && CFGetTypeID(certificate) == CFDataGetTypeID()) {
-        return CFStringCreateWithCString(NULL, kSecSubjectCStr, kCFStringEncodingUTF8);
-    }
-    return original_SecCertificateCopySubjectSummary(certificate);
-}
-
+// Leave certificate parsing and identity entirely to Security.framework.
+// A failed parse must never return a CFData object as a SecCertificate.
 static uintptr_t ASU_MISValidateSignatureAndCopyInfo(NSString *path, NSDictionary **info) {
     if (info != NULL && *info == nil) {
-        static dispatch_once_t onceToken;
-        dispatch_once(&onceToken, ^{
-            const char *sec = "/System/Library/Frameworks/Security.framework/Security";
-            void *symCreate = findExportedOrPrivateSymbol(sec, "SecCertificateCreateWithData");
-            void *symSummary = findExportedOrPrivateSymbol(sec, "SecCertificateCopySubjectSummary");
-            if (symCreate && gHookFunction) {
-                gHookFunction(symCreate, (void *)custom_SecCertificateCreateWithData, (void **)&original_SecCertificateCreateWithData);
-            }
-            if (symSummary && gHookFunction) {
-                gHookFunction(symSummary, (void *)custom_SecCertificateCopySubjectSummary, (void **)&original_SecCertificateCopySubjectSummary);
-            }
-        });
-
         NSMutableDictionary *fakeInfo = [[NSMutableDictionary alloc] init];
         NSDictionary *entitlements = nil;
         NSString *identifier = nil;

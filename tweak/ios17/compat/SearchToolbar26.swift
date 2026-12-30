@@ -67,30 +67,64 @@ extension View {
 }
 
 extension ToolbarDefaultItemKind {
-    // iOS 17 only supplies the sidebar kind. Keep this ABI placeholder local.
+    // iOS 17 only exposes one constructible kind. Do not fabricate bits of
+    // a resilient SwiftUI type. Resolve that ambiguous token in its host.
     public static var search: Self { .sidebarToggle }
 }
 
 // Reuse the app's searchable controller, including its result updater and
 // cancellation handling. Find it from the toolbar's own controller hierarchy.
 private final class SearchShortcut17: UIButton {
-    private func controller() -> UISearchController? {
+    enum Action {
+        case search(UISearchController)
+        case sidebar(UISplitViewController)
+        case unavailable
+    }
+    private func resolve() -> Action {
         var responder: UIResponder? = next
+        var split: UISplitViewController?
+        var search: UISearchController?
         while let current = responder {
             if let vc = current as? UIViewController {
-                if let search = vc.navigationItem.searchController { return search }
+                split = split ?? (vc as? UISplitViewController) ?? vc.splitViewController
                 let nav = (vc as? UINavigationController) ?? vc.navigationController
-                if let search = nav?.topViewController?.navigationItem.searchController { return search }
+                search = search ?? vc.navigationItem.searchController ?? nav?.topViewController?.navigationItem.searchController
             }
             responder = current.next
         }
-        return nil
+        if let search { return .search(search) }
+        if let split, !split.isCollapsed { return .sidebar(split) }
+        return .unavailable
     }
+    var reportSidebar: ((Bool) -> Void)?
+    private var icon: String?
     func refresh() {
-        let search = controller()
-        isEnabled = search != nil
-        accessibilityLabel = search?.searchBar.searchTextField.accessibilityLabel ??
-            search?.searchBar.placeholder ?? currentImage?.accessibilityLabel
+        let symbol: String
+        let title: String?
+        switch resolve() {
+        case .search(let search):
+            symbol = "magnifyingglass"
+            title = search.searchBar.searchTextField.accessibilityLabel ?? search.searchBar.placeholder
+        case .sidebar(let split):
+            symbol = "sidebar.left"
+            title = split.displayModeButtonItem.accessibilityLabel ?? split.displayModeButtonItem.title
+        case .unavailable:
+            isEnabled = false
+            if icon != nil {
+                icon = nil
+                setImage(nil, for: .normal)
+                reportSidebar?(false)
+            }
+            return
+        }
+        if !isEnabled { isEnabled = true }
+        if icon != symbol {
+            icon = symbol
+            reportSidebar?(symbol == "sidebar.left")
+            setImage(UIImage(systemName: symbol), for: .normal)
+        }
+        let label = title ?? currentImage?.accessibilityLabel
+        if accessibilityLabel != label { accessibilityLabel = label }
     }
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -98,10 +132,20 @@ private final class SearchShortcut17: UIButton {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        if isEnabled != (controller() != nil) { refresh() }
+        refresh()
     }
     @objc func beginSearch() {
-        guard let search = controller() else { refresh(); return }
+        let search: UISearchController
+        switch resolve() {
+        case .unavailable: refresh(); return
+        case .sidebar(let split):
+            let item = split.displayModeButtonItem
+            if let action = item.action {
+                UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
+            }
+            return
+        case .search(let controller): search = controller
+        }
         search.isActive = true
         DispatchQueue.main.async { [weak search] in
             if let search, search.isActive { search.searchBar.searchTextField.becomeFirstResponder() }
@@ -110,9 +154,13 @@ private final class SearchShortcut17: UIButton {
 }
 
 private struct ToolbarSearchShortcut17: UIViewRepresentable {
+    @Binding var sidebar: Bool
     func makeUIView(context: Context) -> SearchShortcut17 {
         let button = SearchShortcut17(type: .system)
-        button.setImage(UIImage(systemName: "magnifyingglass"), for: .normal)
+        button.reportSidebar = { [binding = $sidebar] value in
+            DispatchQueue.main.async { binding.wrappedValue = value }
+        }
+
         button.addTarget(button, action: #selector(SearchShortcut17.beginSearch), for: .touchUpInside)
         return button
     }
@@ -121,15 +169,29 @@ private struct ToolbarSearchShortcut17: UIViewRepresentable {
     }
 }
 
+private struct HostedDefaultItem17: View {
+    let kind: ToolbarDefaultItemKind
+    @State private var sidebar = false
+    var body: some View {
+        // Only suppress the native item when our replacement can perform
+        // the sidebar action. Search must leave the existing sidebar alone.
+        ToolbarSearchShortcut17(sidebar: $sidebar)
+            .frame(minWidth: 44, minHeight: 44)
+            .toolbar(removing: sidebar ? kind : nil)
+    }
+}
+
 public struct DefaultToolbarItem: ToolbarContent {
+    private let kind: ToolbarDefaultItemKind
     private let placement: ToolbarItemPlacement
 
     public nonisolated init(kind: ToolbarDefaultItemKind, placement: ToolbarItemPlacement = .automatic) {
+        self.kind = kind
         self.placement = placement
     }
 
     public var body: some ToolbarContent {
-        ToolbarItem(placement: placement) { ToolbarSearchShortcut17().frame(minWidth: 44, minHeight: 44) }
+        ToolbarItem(placement: placement) { HostedDefaultItem17(kind: kind) }
     }
 }
 

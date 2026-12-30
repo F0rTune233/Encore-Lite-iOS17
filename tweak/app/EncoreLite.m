@@ -65,7 +65,7 @@ static BOOL openApp(NSString *identifier) {
     return ((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, NSSelectorFromString(@"openApplicationWithBundleID:"), identifier);
 }
 static NSString *stateFile(NSString *name) { return [stateFolder() stringByAppendingPathComponent:name]; }
-static NSArray<NSString *> *logFiles(void) { return @[jailbreakPath(@"/var/log/encore-patch.log"), jailbreakPath(@"/var/log/encore-decrypt.log"), @"/private/var/tmp/encore-installer-status.log", @"/private/var/tmp/encore-gemini-diag.log"]; }
+static NSArray<NSString *> *logFiles(void) { return @[jailbreakPath(@"/var/log/encore-patch.log"), jailbreakPath(@"/var/log/encore-decrypt.log"), @"/private/var/tmp/encore-installer-status.log"]; }
 
 static NSString *packageVersion(void) {
     static NSString *version; static dispatch_once_t once;
@@ -335,22 +335,16 @@ static NSData *failedInstalls(void) {
 // ---- logs, exported ---------------------------------------------------------
 
 static NSString *const kZip = @"EncoreLite-logs-";
-// Ask the root daemon to gather what App Store/appstored/installd and Gemini wrote into their own containers. They
-// may not be allowed to write /private/var/tmp; the daemon is root and writes the combined files there.
+// Export only Encore's installer logs.
 static void collectDiagnostics(void) {
-    NSString *const paths[2] = {@"/private/var/tmp/encore-installer-status.log", @"/private/var/tmp/encore-gemini-diag.log"};
-    struct stat before[2]; BOOL had[2];
-    for (int i = 0; i < 2; i++) had[i] = !stat(paths[i].fileSystemRepresentation, &before[i]);
+    const char *path = "/private/var/tmp/encore-installer-status.log";
+    struct stat before;
+    BOOL had = !stat(path, &before);
     if (ask(@"encore-status", @"collect-logs")) return;
     for (int round = 0; round < 80; round++) {
-        BOOL changed = NO;
-        for (int i = 0; i < 2; i++) {
-            struct stat now;
-            if (!stat(paths[i].fileSystemRepresentation, &now) &&
-                (!had[i] || now.st_ino != before[i].st_ino || now.st_mtime != before[i].st_mtime || now.st_size != before[i].st_size))
-                changed = YES;
-        }
-        if (changed) return;
+        struct stat now;
+        if (!stat(path,&now) && (!had || now.st_ino != before.st_ino ||
+            now.st_mtime != before.st_mtime || now.st_size != before.st_size)) return;
         usleep(100000);
     }
 }

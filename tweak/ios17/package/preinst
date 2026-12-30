@@ -1,0 +1,12 @@
+#!@ROOT@/bin/sh
+# The firmware dependency narrows 17.x to supported minors. Check kernel
+# family too when an installer ignores that dependency.
+PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
+case "$1" in install|upgrade) ;; *) exit 0 ;; esac
+release=$(uname -r) || release=
+case "$release" in
+    23.[0-9]*.[0-9]*) exit 0 ;;
+    "") echo "Encore Lite requires iOS 17. Could not determine kernel version." >&2 ;;
+    *) echo "Encore Lite requires iOS 17 (Darwin 23). Detected Darwin $release." >&2 ;;
+esac
+exit 1

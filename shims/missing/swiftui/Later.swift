@@ -201,8 +201,28 @@ public struct InspectorCommands: Commands {
     public var body: some Commands { EmptyCommands() }
 }
 @available(iOS 17.0, *)
+private struct TransformedScene17<Base: Scene, Value>: Scene {
+    let base: Base
+    let path: WritableKeyPath<EnvironmentValues, Value>
+    let change: (inout Value) -> Void
+    @Environment(\.self) private var values
+
+    nonisolated init(_ base: Base, _ path: WritableKeyPath<EnvironmentValues, Value>, _ change: @escaping (inout Value) -> Void) {
+        self.base = base
+        self.path = path
+        self.change = change
+    }
+    private var updated: Value {
+        var value = values[keyPath: path]
+        change(&value)
+        return value
+    }
+    var body: some Scene { base.environment(path, updated) }
+}
+
+@available(iOS 17.0, *)
 extension Scene {
-    nonisolated public func transformEnvironment<V>(_ keyPath: WritableKeyPath<EnvironmentValues, V>, transform: @escaping (inout V) -> Void) -> some Scene { self }
+    nonisolated public func transformEnvironment<V>(_ keyPath: WritableKeyPath<EnvironmentValues, V>, transform: @escaping (inout V) -> Void) -> some Scene { TransformedScene17(self, keyPath, transform) }
     nonisolated public func windowToolbarLabelStyle(_ toolbarLabelStyle: Binding<EncoreSwiftUIMissing::ToolbarLabelStyle>) -> some Scene { self }
     nonisolated public func windowToolbarLabelStyle(fixed: EncoreSwiftUIMissing::ToolbarLabelStyle) -> some Scene { self }
 }

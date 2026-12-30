@@ -22,6 +22,10 @@ int main(void) {
             assert(encorePanelHasEdge17(CGRectInset(window,12,18),window,3));
             assert(encorePanelHasEdge17(CGRectOffset(window,0,window.size.height/2),window,3));
         }
+        assert(encoreSheetNeedsBacking17(NO,YES,NO));
+        assert(!encoreSheetNeedsBacking17(YES,YES,NO));
+        assert(!encoreSheetNeedsBacking17(NO,YES,YES));
+        assert(!encoreSheetNeedsBacking17(NO,NO,NO));
         for (int dark = 0; dark < 2; ++dark) {
             EncoreSheetPalette17 normal = encoreSheetPalette17(dark,NO,NO);
             EncoreSheetPalette17 reduced = encoreSheetPalette17(dark,YES,YES);

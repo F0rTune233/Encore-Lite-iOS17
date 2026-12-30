@@ -1,24 +1,20 @@
-// Module SFSymbols: the four symbol tables SFSymbols 27 exports and SwiftUICore/Symbols read
-// (symbol_order, nofill_to_fill and their private variants). Generated from the iOS 27 SFSymbols
-// __AUTH_CONST data (static array of 8647 / 1751 names, 2931 / 405 name pairs); do not edit by hand.
+// Use the installed CoreGlyphs catalogue. OS-specific names cannot be
+// inferred by sorting a set of symbol aliases from an unrelated release.
 import Foundation
 
-private func lines(_ text: String) -> [String] {
-    text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-}
-
-private func pairs(_ text: String) -> [String: String] {
-    var result: [String: String] = [:]
-    result.reserveCapacity(4096)
-    for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
-        guard let tab = line.firstIndex(of: "\t") else { continue }
-        let key = String(line[line.startIndex..<tab])
-        if result[key] == nil { result[key] = String(line[line.index(after: tab)...]) }
+private func symbolTable<T>(_ name: String, fallback: T) -> T {
+    for path in ["/System/Library/CoreServices/CoreGlyphs.bundle",
+                 "/System/Library/PrivateFrameworks/SFSymbols.framework"] {
+        guard let resource = Bundle(path: path)?.url(forResource: name, withExtension: "plist"),
+              let data = try? Data(contentsOf: resource, options: .mappedIfSafe),
+              let value = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let table = value as? T else { continue }
+        return table
     }
-    return result
+    return fallback
 }
 
-public let symbol_order: [String] = lines(symbolOrderText)
-public let private_symbol_order: [String] = lines(privateSymbolOrderText)
-public let nofill_to_fill: [String: String] = pairs(nofillToFillText)
-public let private_nofill_to_fill: [String: String] = pairs(privateNofillToFillText)
+public let symbol_order: [String] = symbolTable("symbol_order", fallback: [])
+public let private_symbol_order: [String] = symbolTable("private_symbol_order", fallback: [])
+public let nofill_to_fill: [String: String] = symbolTable("nofill_to_fill", fallback: [:])
+public let private_nofill_to_fill: [String: String] = symbolTable("private_nofill_to_fill", fallback: [:])

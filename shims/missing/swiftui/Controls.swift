@@ -16,6 +16,7 @@ public struct ControlWidgetButton<Label: View, ActionLabel: View, Action>: Contr
     public typealias Body = ControlWidgetButton<Label, ActionLabel, Action>
     let action: Action
     let label: () -> Label
+    let actionLabel: ((Bool) -> ActionLabel)?
     public var body: ControlWidgetButton<Label, ActionLabel, Action> { return self }
     public static var _controlType: any Any.Type { Self.self }
     // Declared in the type, not a constrained extension: the mangled name differs.
@@ -23,7 +24,21 @@ public struct ControlWidgetButton<Label: View, ActionLabel: View, Action>: Contr
         where ActionLabel == ControlWidgetButtonDefaultActionLabel, Action: AppIntent {
         self.action = action
         self.label = label
+        self.actionLabel = nil
     }
+}
+
+@available(iOS 18.0, *)
+extension ControlWidgetButton {
+    @MainActor @preconcurrency public init(action: Action, @ViewBuilder label: @escaping () -> Label, @ViewBuilder actionLabel: @escaping (Bool) -> ActionLabel)
+        where Action: AppIntent { self.action = action; self.label = label; self.actionLabel = actionLabel }
+}
+@available(iOS 18.0, *)
+extension ControlWidgetButton where Label == Text {
+    @MainActor @preconcurrency public init(_ titleKey: LocalizedStringKey, action: Action, @ViewBuilder actionLabel: @escaping (Bool) -> ActionLabel)
+        where Action: AppIntent { self.init(action: action, label: { Text(titleKey) }, actionLabel: actionLabel) }
+    @_disfavoredOverload @MainActor @preconcurrency public init(_ title: some StringProtocol, action: Action, @ViewBuilder actionLabel: @escaping (Bool) -> ActionLabel)
+        where Action: AppIntent { let text = String(title); self.init(action: action, label: { Text(verbatim: text) }, actionLabel: actionLabel) }
 }
 
 @available(iOS 18.0, *)

@@ -221,6 +221,13 @@ int main(void) {
         assert([[late valueForHTTPHeaderField:@"User-Agent"] containsString:@"iOS/18.7"] && [lateSent[@"osVersion"] isEqual:@"18.7"]);
 
         [[NSFileManager defaultManager] removeItemAtPath:ELFairPlayFolderPath() error:nil];
+        clearDownloadVersion();
+        noteDownloadVersion(kLegacyVersion);
+        assert([activeDownloadVersion() isEqual:kLegacyVersion]);
+        noteDownloadVersion(kVersion);
+        assert(!activeDownloadVersion());
+        assert(!appStoreReportsNewer((const void *)&main));
+        clearDownloadVersion();
         puts("Store version passed");
     }
 }

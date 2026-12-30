@@ -152,6 +152,10 @@ static BOOL needsDecryptDay(NSString *name) {        // main thread
     return NO;
 }
 static BOOL fromDecryptDay(NSString *name) {
+    // This package has no handler for the legacy decrypt URL scheme.
+#if ENCORE_SYSTEM == 17
+    return NO;
+#endif
     const ELDecryptDayMode mode = ELDecryptDay();
     return mode == ELDecryptDayAll || (mode == ELDecryptDayNewest && needsDecryptDay(name));
 }

@@ -35,10 +35,13 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           if [ "$ARCH" = "arm64" ]; then
             LDID_ASSET="ldid_macosx_arm64"
+            LDID_SHA=99b8c3052c188184e259b9c512f8ceb7c40ca89e44c99bb96b38c4bd635ff4df
           else
             LDID_ASSET="ldid_macosx_x86_64"
+            LDID_SHA=d15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6
           fi
           curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/${LDID_ASSET}" -o "$HOME/.local/bin/ldid"
+          echo "$LDID_SHA  $HOME/.local/bin/ldid" | shasum -a 256 -c -
           chmod +x "$HOME/.local/bin/ldid"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
@@ -71,6 +74,9 @@ jobs:
       - name: Test local storage checks and toolbar surfaces
         run: |
           set -euo pipefail
+          xcrun clang -fobjc-arc -Wall -Werror -framework Foundation tweak/tests/CrashDetails.m -o "$RUNNER_TEMP/check-details"
+          "$RUNNER_TEMP/check-details"
+          python3 tests/mobile/BuildInputs17.py
           xcrun clang -Wall -Werror tests/mobile/ProtocolNames17.c -o "$RUNNER_TEMP/check-protocol-names"
           "$RUNNER_TEMP/check-protocol-names"
           xcrun clang tests/mobile/CheckCancellation17.c -o "$RUNNER_TEMP/check-cancel"
@@ -141,9 +147,15 @@ jobs:
           key: ios17-0-arm64e-tbds-v1
 
       - name: Prepare build/ios17/ref/17.0 and sdk.txt from cached TBDs
+        env:
+          IOS17_TBDS_URL: ${{ secrets.IOS17_TBDS_URL }}
+          IOS17_TBDS_SHA256: ${{ secrets.IOS17_TBDS_SHA256 }}
         run: |
           set -euo pipefail
-          test -d build/ios17_tbds
+          if [ ! -f build/ios17_tbds/libswiftDarwin.dylib.tbd ]; then
+            python3 scripts/restore_ios17_tbds.py
+          fi
+          test -s build/ios17_tbds/libswiftDarwin.dylib.tbd
           python3 - <<'PY'
           import shutil, subprocess, sys
           from pathlib import Path
@@ -167,6 +179,13 @@ jobs:
           Path('build/ios17/sdk.txt').write_text('\n'.join(sorted(sdk)))
           print('SDK:', base.name, len(sdk), 'symbols')
           PY
+
+      - name: Save rebuilt iOS 17 reference
+        if: steps.cache-tbds.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/ios17_tbds
+          key: ios17-0-arm64e-tbds-v1
 
       - name: Index platform exports for offline import checks
         run: |

@@ -93,29 +93,41 @@ void encoreEnableSymbolTransition17(void) {
     });
 }
 
+// Only observe the layer whose bounds drive a dynamic corner. The token
+// belongs to its view and is released when a fixed corner replaces it.
 static char encoreDynamicCornerKey;
-static _Atomic(uintptr_t) origViewLayoutSubviewsPtr;
-static void encoreViewLayoutSubviews17(id self, SEL _cmd) {
-    void (*orig)(id, SEL) = (void (*)(id, SEL))atomic_load_explicit(&origViewLayoutSubviewsPtr, memory_order_acquire);
-    orig(self, _cmd);
-    if (objc_getAssociatedObject(self, &encoreDynamicCornerKey)) {
-        encoreReapplyCornerConfiguration17((UIView *)self);
+@interface EncoreBounds17 : NSObject
+@property(nonatomic, weak) UIView *view;
+@property(nonatomic, strong) CALayer *observed;
+@end
+@implementation EncoreBounds17
+- (void)observeValueForKeyPath:(NSString *)key ofObject:(id)object change:(NSDictionary *)change context:(void *)ctx {
+    if (ctx != &encoreDynamicCornerKey) {
+        [super observeValueForKeyPath:key ofObject:object change:change context:ctx];
+        return;
     }
+    if (CGSizeEqualToSize([change[NSKeyValueChangeOldKey] CGRectValue].size,
+                          [change[NSKeyValueChangeNewKey] CGRectValue].size)) return;
+    UIView *view = self.view;
+    if (view) encoreReapplyCornerConfiguration17(view);
 }
-
+- (void)dealloc {
+    [_observed removeObserver:self forKeyPath:@"bounds" context:&encoreDynamicCornerKey];
+}
+@end
 void encoreTrackCornerView17(void *viewPtr, BOOL dynamic) {
     if (!viewPtr) return;
     UIView *view = (__bridge UIView *)viewPtr;
-    objc_setAssociatedObject(view, &encoreDynamicCornerKey, dynamic ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (!dynamic) return;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        Method m = class_getInstanceMethod(UIView.class, @selector(layoutSubviews));
-        if (m) {
-            atomic_store_explicit(&origViewLayoutSubviewsPtr, (uintptr_t)method_getImplementation(m), memory_order_release);
-            method_setImplementation(m, (IMP)encoreViewLayoutSubviews17);
-        }
-    });
+    EncoreBounds17 *observer = objc_getAssociatedObject(view,&encoreDynamicCornerKey);
+    if (dynamic == (observer != nil)) return;
+    if (dynamic) {
+        observer = [EncoreBounds17 new];
+        observer.view = view;
+        observer.observed = view.layer;
+        [view.layer addObserver:observer forKeyPath:@"bounds" options:NSKeyValueObservingOptionOld |
+            NSKeyValueObservingOptionNew context:&encoreDynamicCornerKey];
+    }
+    objc_setAssociatedObject(view,&encoreDynamicCornerKey,dynamic ? observer : nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static _Atomic(uintptr_t) origBarItemSetCustomViewPtr;
@@ -322,9 +334,13 @@ static UIBezierPath *encoreGlassBridges(NSArray<NSValue *> *rects, CGFloat spaci
 }
 - (void)transparencyChanged:(NSNotification *)note { [self setNeedsLayout]; }
 static void encoreMaybeDumpGlassTree17(UIView *anchor) {
-    NSString *docTrigger = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/encore-dump-glass"];
-    BOOL triggered = (access("/private/var/tmp/encore-dump-glass", F_OK) == 0) ||
-                     (access(docTrigger.fileSystemRepresentation, F_OK) == 0);
+#if defined(ENCORE_GLASS_DIAGNOSTICS)
+    static dispatch_once_t once;
+    static BOOL triggered;
+    dispatch_once(&once, ^{
+        NSString *trigger = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/encore-dump-glass"];
+        triggered = access(trigger.fileSystemRepresentation,F_OK) == 0;
+    });
     if (!triggered) return;
     static CFTimeInterval lastDump = 0;
     CFTimeInterval now = CFAbsoluteTimeGetCurrent();
@@ -374,6 +390,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     walk(win, 0);
     NSString *docOut = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/encore-glass-tree.txt"];
     [out writeToFile:docOut atomically:YES encoding:NSUTF8StringEncoding error:nil];
+#endif
 }
 
 - (void)scheduleAccessories {
@@ -617,6 +634,7 @@ static void encoreRefreshSheetBars17(UIView *content, UIView *host);
 @interface EncoreSheetRim17 : UIView
 @property (nonatomic, strong) CAGradientLayer *backing;
 @property (nonatomic, weak) UIView *content;
+@property (nonatomic) BOOL paintsBacking;
 @property (nonatomic, strong) CAGradientLayer *edge;
 @property (nonatomic, strong) CALayer *outline;
 @property (nonatomic) CGFloat sheetCornerRadius;
@@ -666,7 +684,7 @@ static void encoreRefreshSheetBars17(UIView *content, UIView *host);
     UIWindow *window = host.window;
     self.hidden = !window || !encorePanelHasEdge17([host convertRect:host.bounds toView:window],
                                                    window.bounds, window.screen.scale);
-    self.backing.hidden = self.hidden;
+    self.backing.hidden = self.hidden || !self.paintsBacking;
     if (self.hidden) return;
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
@@ -685,10 +703,12 @@ static void encoreRefreshSheetBars17(UIView *content, UIView *host);
     // Under the presented surface's children, above the previous controller.
     // A layer avoids changing UIKit's subview indices, touches and accessibility.
     CAGradientLayer *back = self.backing;
-    if (back.superlayer != host.layer) [host.layer insertSublayer:back atIndex:0];
+    if (!self.paintsBacking) [back removeFromSuperlayer];
+    else if (back.superlayer != host.layer) [host.layer insertSublayer:back atIndex:0];
     back.frame = host.bounds;
     back.cornerRadius = radius;
     back.maskedCorners = masked;
+    back.cornerCurve = kCACornerCurveContinuous;
     back.colors = @[(id)[UIColor colorWithWhite:paint.top alpha:1].CGColor,
                     (id)[UIColor colorWithWhite:paint.center alpha:1].CGColor,
                     (id)[UIColor colorWithWhite:paint.bottom alpha:1].CGColor];
@@ -767,6 +787,9 @@ void encoreDecorateSheet17(id controllerObj) {
     rim.isPopover = popover || style == UIModalPresentationPopover ||
         CGRectGetMaxY(rect) < CGRectGetMaxY(window.bounds) - 1.0 / window.screen.scale;
     rim.sheetCornerRadius = rounded ? host.layer.cornerRadius : preferred;
+    rim.paintsBacking = encoreSheetNeedsBacking17(style == UIModalPresentationCustom,
+        sheet || popover || style == UIModalPresentationPageSheet || style == UIModalPresentationFormSheet ||
+        style == UIModalPresentationPopover, [host isKindOfClass:UIVisualEffectView.class]);
     rim.content = content;
     rim.hidden = NO;
     if (rim.superview != host) {
@@ -813,6 +836,10 @@ void encoreInvalidateBar17(UIBarButtonItem *item) {
 // A glass icon inside a compound button only accounts for that icon.
 // Suppress the shared plate only when one backing covers all visible ink.
 static BOOL encoreBarHasGlass17(UIView *root, UIView *bar, CGRect ink) {
+    static Class marker;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ marker = objc_getClass("EncoreExplicitBarSurface17"); });
+    if (marker && [root isKindOfClass:marker]) return YES;
     EncoreGlassRim17 *rim = objc_getAssociatedObject(root, &encoreGlassRimKey);
     if (rim && !rim.suppressedContainerBlur && !rim.hidden) {
         CGRect backing = [root convertRect:root.bounds toView:bar];
@@ -1025,7 +1052,7 @@ static void encoreSheetControls17(UIView *bar, NSArray<UIBarButtonItem *> *items
             NSNumber *hidden = objc_getAssociatedObject(item, sel_registerName("hidesSharedBackground"));
             if (!hidden.boolValue) continue;
             UIView *host = encoreBarView17(item);
-            if (!host || [control isDescendantOfView:host] || [host isDescendantOfView:control]) { skip = YES; break; }
+            if (host && ([control isDescendantOfView:host] || [host isDescendantOfView:control])) { skip = YES; break; }
         }
         if (skip) continue;
         CGRect ink = encoreBarInk17(control,bar);
@@ -1831,13 +1858,84 @@ static void encoreStopMovement17(UIScrollView *scroll, SEL cmd) {
     [scroll setContentOffset:offset animated:NO];
 }
 
+static char encoreNumberPadKey, encoreGeometryKey, encoreSpaceKey;
+static BOOL encoreNumberPad17(id self, SEL cmd) {
+    NSNumber *value = objc_getAssociatedObject(self, &encoreNumberPadKey);
+    return !value || value.boolValue;
+}
+static void encoreSetNumberPad17(id self, SEL cmd, BOOL allowed) {
+    objc_setAssociatedObject(self, &encoreNumberPadKey, @(allowed), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// UIKit 17 asks about one range at a time. Only add the old callback on
+// delegate classes implementing the new one and lacking a native old one.
+static BOOL encoreChange17(id self, SEL cmd, UITextView *view, NSRange range, NSString *text) {
+    return ((BOOL (*)(id,SEL,id,id,id))objc_msgSend)(self,
+        sel_registerName("textView:shouldChangeTextInRanges:replacementText:"), view, @[[NSValue valueWithRange:range]], text);
+}
+static UIMenu *encoreMenu17(id self, SEL cmd, UITextView *view, NSRange range, NSArray *actions) {
+    return ((id (*)(id,SEL,id,id,id))objc_msgSend)(self,
+        sel_registerName("textView:editMenuForTextInRanges:suggestedActions:"), view, @[[NSValue valueWithRange:range]], actions);
+}
+static void encoreAddCallback17(Class cls, const char *modern, const char *legacy, IMP imp, const char *encoding) {
+    SEL old = sel_registerName(legacy);
+    if (cls && class_getInstanceMethod(cls,sel_registerName(modern)) && !class_getInstanceMethod(cls,old))
+        class_addMethod(cls,old,imp,encoding);
+}
+static id encoreSpace17(id geometry, SEL cmd) {
+    id space = objc_getAssociatedObject(geometry,&encoreSpaceKey);
+    if (space) return space;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if ([scene isKindOfClass:UIWindowScene.class] && ((UIWindowScene *)scene).effectiveGeometry == geometry)
+            return ((UIWindowScene *)scene).coordinateSpace;
+    }
+    return nil;
+}
+static void encoreGeometryChanged17(id self, SEL cmd, UIWindowScene *scene, id space,
+                                    UIInterfaceOrientation orientation, UITraitCollection *traits) {
+    id previous = objc_getAssociatedObject(scene,&encoreGeometryKey);
+    objc_setAssociatedObject(scene,&encoreGeometryKey,scene.effectiveGeometry,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!previous) return;
+    objc_setAssociatedObject(previous,&encoreSpaceKey,space,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    ((void (*)(id,SEL,id,id))objc_msgSend)(self,sel_registerName("windowScene:didUpdateEffectiveGeometry:"),scene,previous);
+}
+static void encoreInputCallbacks17(void) {
+    SEL setter = @selector(setDelegate:);
+    Method method = class_getInstanceMethod(UITextView.class,setter);
+    void (*original)(id,SEL,id) = (void (*)(id,SEL,id))method_getImplementation(method);
+    class_replaceMethod(UITextView.class,setter,imp_implementationWithBlock(^(UITextView *view, id delegate) {
+        Class cls = object_getClass(delegate);
+        encoreAddCallback17(cls,"textView:shouldChangeTextInRanges:replacementText:",
+            "textView:shouldChangeTextInRange:replacementText:",(IMP)encoreChange17,"B@:@{_NSRange=QQ}@");
+        encoreAddCallback17(cls,"textView:editMenuForTextInRanges:suggestedActions:",
+            "textView:editMenuForTextInRange:suggestedActions:",(IMP)encoreMenu17,"@@:@{_NSRange=QQ}@");
+        original(view,setter,delegate);
+    }),method_getTypeEncoding(method));
+    [NSNotificationCenter.defaultCenter addObserverForName:UISceneWillConnectNotification object:nil queue:nil
+        usingBlock:^(NSNotification *note) {
+            UIWindowScene *scene = note.object;
+            if (![scene isKindOfClass:UIWindowScene.class]) return;
+            Class cls = object_getClass(scene.delegate);
+            encoreAddCallback17(cls,"windowScene:didUpdateEffectiveGeometry:",
+                "windowScene:didUpdateCoordinateSpace:interfaceOrientation:traitCollection:",
+                (IMP)encoreGeometryChanged17,"v@:@@q@");
+            objc_setAssociatedObject(scene,&encoreGeometryKey,scene.effectiveGeometry,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }];
+}
+
 __attribute__((constructor))
 static void encoreInstallLayoutAPIs17(void) {
+    if (encoreUsesGlass17()) encoreInputCallbacks17();
     struct { Class cls; const char *name; IMP implementation; const char *types; } methods[] = {
         {UITabBarController.class, "contentLayoutGuide", (IMP)encoreContentGuide17, "@@:"},
         {UITabBarController.class, "isTabBarHidden", (IMP)encoreTabHidden17, "B@:"},
         {UITabBarController.class, "setTabBarHidden:", (IMP)encoreSetTabHiddenNow17, "v@:B"},
         {UITabBarController.class, "setTabBarHidden:animated:", (IMP)encoreSetTabHidden17, "v@:BB"},
+        {UIWindowSceneGeometry.class, "coordinateSpace", (IMP)encoreSpace17, "@@:"},
+        {UITextField.class, "allowsNumberPadPopover", (IMP)encoreNumberPad17, "B@:"},
+        {UITextField.class, "setAllowsNumberPadPopover:", (IMP)encoreSetNumberPad17, "v@:B"},
+        {UITextView.class, "allowsNumberPadPopover", (IMP)encoreNumberPad17, "B@:"},
+        {UITextView.class, "setAllowsNumberPadPopover:", (IMP)encoreSetNumberPad17, "v@:B"},
         {UITextView.class, "unobscuredContentRect", (IMP)encoreEditorViewport17, "{CGRect={CGPoint=dd}{CGSize=dd}}@:"},
         {UITextField.class, "unobscuredContentRect", (IMP)encoreEditorViewport17, "{CGRect={CGPoint=dd}{CGSize=dd}}@:"},
         {UIScrollView.class, "isScrollAnimating", (IMP)encoreScrollMoving17, "B@:"},

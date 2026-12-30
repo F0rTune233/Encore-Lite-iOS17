@@ -531,15 +531,27 @@ private struct EncoreTabMinimizeProbe: UIViewRepresentable {
     }
 }
 
+private struct EncoreSpacedLabel17: LabelStyle {
+    @Environment(\.encoreIconWidth) private var width
+    @Environment(\.encoreIconSpacing) private var spacing
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: spacing) {
+            configuration.icon.frame(width: width).accessibilityHidden(true)
+            configuration.title
+        }
+    }
+}
+
 extension View {
     nonisolated public func buttonSizing(_ sizing: ButtonSizing) -> some View {
         environment(\.encoreButtonSizing, sizing)
+            .frame(maxWidth: sizing == .flexible ? .infinity : nil)
     }
     nonisolated public func labelReservedIconWidth(_ value: CGFloat) -> some View {
-        environment(\.encoreIconWidth, value)
+        labelStyle(EncoreSpacedLabel17()).environment(\.encoreIconWidth, value.isFinite ? max(0, value) : nil)
     }
     nonisolated public func labelIconToTitleSpacing(_ value: CGFloat) -> some View {
-        environment(\.encoreIconSpacing, value)
+        labelStyle(EncoreSpacedLabel17()).environment(\.encoreIconSpacing, value.isFinite ? value : nil)
     }
     nonisolated public func listSectionIndexVisibility(_ visibility: Visibility) -> some View {
         background(EncoreListIndexProbe(hiddenIndex: visibility == .hidden).allowsHitTesting(false))
@@ -767,6 +779,37 @@ public struct ToolbarSpacer: ToolbarContent, CustomizableToolbarContent {
 // SwiftUI 17 has no public modifier for the shared background. Unwrap only
 // direct items with a known placement and one content view. Keep opaque
 // items, custom identifiers and menu configurations intact when uncertain.
+// Mark only this item's hosting subtree. A reused UIBarButtonItem must not
+// inherit a previous SwiftUI row's visibility setting.
+@objc(EncoreExplicitBarSurface17)
+private final class ExplicitBarSurface17: UIView {
+    override func willMove(toSuperview newSuperview: UIView?) {
+        invalidateBar()
+        super.willMove(toSuperview: newSuperview)
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        invalidateBar()
+    }
+    private func invalidateBar() {
+        var parent = superview
+        while let view = parent {
+            if view is UINavigationBar || view is UIToolbar { view.setNeedsLayout(); return }
+            parent = view.superview
+        }
+    }
+}
+
+private struct ExplicitBarProbe17: UIViewRepresentable {
+    func makeUIView(context: Context) -> ExplicitBarSurface17 {
+        let marker = ExplicitBarSurface17()
+        marker.isUserInteractionEnabled = false
+        marker.accessibilityElementsHidden = true
+        return marker
+    }
+    func updateUIView(_ view: ExplicitBarSurface17, context: Context) {}
+}
+
 private struct EncoreBarItem {
     let placement: ToolbarItemPlacement
     let id: String?
@@ -774,6 +817,7 @@ private struct EncoreBarItem {
 
     @MainActor private static func row<V: View>(_ content: V, visible: Bool) -> AnyView {
         let children = _VariadicView.Tree(EncoreBarItems()) { content }
+            .background(ExplicitBarProbe17().allowsHitTesting(false))
         if !visible { return AnyView(children) }
         return AnyView(children.padding(.horizontal, 10).frame(minHeight: 36)
             .background { EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil) })

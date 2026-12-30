@@ -89,3 +89,7 @@ static inline CGFloat encoreStopOffset17(CGFloat value, CGFloat length, CGFloat 
     if (paging && viewport > 0) value = round((value-start)/viewport)*viewport + start;
     return MAX(start,MIN(end,value));
 }
+
+static inline BOOL encoreSheetNeedsBacking17(BOOL custom, BOOL standard, BOOL ownMaterial) {
+    return standard && !custom && !ownMaterial;
+}

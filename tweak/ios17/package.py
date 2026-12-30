@@ -179,7 +179,7 @@ def main():
     control_ = fill('control').rstrip('\n') + '\nInstalled-Size: %d\n' % (sum(len(d) for d, _ in data.values()) // 1024)
     meta = {'control': (control_.encode(), 0o644),
             'md5sums': (''.join('%s  %s\n' % (hashlib.md5(d).hexdigest(), n) for n, (d, _) in sorted(data.items())).encode(), 0o644),
-            **{n: (fill(n).encode(), 0o755) for n in ('postinst', 'prerm', 'postrm')}}
+            **{n: (fill(n).encode(), 0o755) for n in ('preinst', 'postinst', 'prerm', 'postrm')}}
     if IOS26:
         control_ = re.sub(r'(?m)^(Version: .*)$', rf'\1-ios26.{IOS26_REVISION}', control_)
         control_ = re.sub(r'(?ms)^Description: .*?(?=^Installed-Size:)', (

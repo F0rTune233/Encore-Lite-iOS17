@@ -1781,22 +1781,21 @@ static void syncReady(void) {
     say(@"ready markers: %d paths, credentials=%d, App Store container=%@", (int)paths.count, ready, store.path ?: @"?");
 }
 // The App Store and appstored may not be allowed to write /private/var/tmp. They write their diagnostics into their own
-// caches/containers; as root, this daemon copies those files (and Gemini's own diagnostic log) into a file the control
+// caches/containers; as root, this daemon copies those files into a file the control
 // app can read and include in Export Logs.
 static void collectDiagnostics(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSMutableData *installer = [NSMutableData data], *gemini = [NSMutableData data];
+    NSMutableData *installer = [NSMutableData data];
     __block int files = 0;
     void (^take)(NSString *) = ^(NSString *dir) {
         if (!dir.length) return;
         for (NSString *name in [fm contentsOfDirectoryAtPath:dir error:nil]) {
             BOOL installerFile = [name hasPrefix:@"encore-installer-status-"] && [name hasSuffix:@".log"];
-            BOOL geminiFile = [name hasPrefix:@"encore-gemini-diag-"] && [name hasSuffix:@".log"];
-            if (!installerFile && !geminiFile) continue;
+            if (!installerFile) continue;
             NSString *file = [dir stringByAppendingPathComponent:name];
             NSData *data = [NSData dataWithContentsOfFile:file options:NSDataReadingMappedIfSafe error:nil];
             if (!data.length) continue;
-            NSMutableData *out = installerFile ? installer : gemini;
+            NSMutableData *out = installer;
             [out appendData:[[NSString stringWithFormat:@"\n===== %@ =====\n", file] dataUsingEncoding:NSUTF8StringEncoding]];
             [out appendData:data]; files++;
         }
@@ -1816,68 +1815,10 @@ static void collectDiagnostics(void) {
                 take([base stringByAppendingPathComponent:sub]);
         }
     }
-    // Gemini keeps its onboarding/TOS flags in its KeyValuePersistenceStore (an account-scoped directory). List the
-    // store files for Gemini's own and Google's app-group containers, hashing account-like path components.
-    {
-        uint64_t (^hashOf)(NSString *) = ^uint64_t(NSString *text) {
-            const unsigned char *bytes = (const unsigned char *)text.UTF8String; uint64_t hash = 1469598103934665603ULL;
-            for (NSUInteger i = 0; bytes && i < strlen((const char *)bytes); i++) { hash ^= bytes[i]; hash *= 1099511628211ULL; }
-            return hash;
-        };
-        NSMutableString *section = [NSMutableString string];
-        for (NSString *root in @[@"/private/var/mobile/Containers/Shared/AppGroup", @"/private/var/mobile/Containers/Data/Application"]) {
-            for (NSString *name in [fm contentsOfDirectoryAtPath:root error:nil]) {
-                NSString *base = [root stringByAppendingPathComponent:name];
-                NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:
-                    [base stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"]];
-                NSString *identifier = metadata[@"MCMMetadataIdentifier"];
-                if (![identifier isKindOfClass:NSString.class]) continue;
-                BOOL gemini = [identifier isEqual:@"com.google.gemini"] || [identifier hasPrefix:@"com.google.gemini."] ||
-                              [identifier hasPrefix:@"group.com.google"];
-                if (!gemini) continue;
-                [section appendFormat:@"\n===== Gemini store files: %@ =====\n", identifier];
-                NSMutableArray<NSString *> *found = [NSMutableArray array];
-                {
-                    NSString *dir = base;
-                    for (NSString *sub in [fm enumeratorAtPath:dir]) {
-                        NSString *lower = sub.lowercaseString;
-                        if (![lower containsString:@"keyvaluepersistencestore"] && ![lower containsString:@"onboarding"] &&
-                            ![lower containsString:@"tagore"]) continue;
-                        if (found.count >= 120) break;
-                        NSString *file = [dir stringByAppendingPathComponent:sub];
-                        NSNumber *size = [fm attributesOfItemAtPath:file error:nil][NSFileSize];
-                        NSMutableArray<NSString *> *parts = [NSMutableArray array];
-                        for (NSString *part in sub.pathComponents) {
-                            BOOL digits = part.length >= 8, uuid = part.length == 36, letters = NO;
-                            for (NSUInteger i = 0; i < part.length; i++) {
-                                unichar c = [part characterAtIndex:i];
-                                if (c < '0' || c > '9') digits = NO;
-                                if (c == '-' && uuid) letters = YES;
-                            }
-                            if (uuid && letters) [parts addObject:[NSString stringWithFormat:@"uuid-%016llx", (unsigned long long)hashOf(part)]];
-                            else if (digits) [parts addObject:[NSString stringWithFormat:@"id-%016llx", (unsigned long long)hashOf(part)]];
-                            else [parts addObject:part];
-                        }
-                        [found addObject:[NSString stringWithFormat:@"%@ %@ bytes", [parts componentsJoinedByString:@"/"], size ?: @"?"]];
-                    }
-                }
-                NSArray<NSString *> *top = [[fm contentsOfDirectoryAtPath:[base stringByAppendingPathComponent:@"Library/Application Support"] error:nil]
-                    sortedArrayUsingSelector:@selector(compare:)];
-                if (top.count) [section appendFormat:@"Application Support: %@\n", [[top subarrayWithRange:NSMakeRange(0, MIN(top.count, (NSUInteger)40))] componentsJoinedByString:@", "]];
-                for (NSString *line in found) [section appendFormat:@"%@\n", line];
-                if (!found.count) [section appendString:@"(no file name mentions KeyValuePersistenceStore, onboarding or tagore)\n"];
-            }
-        }
-        if (section.length) [gemini appendData:[section dataUsingEncoding:NSUTF8StringEncoding]];
-    }
     NSString *note = files ? @"" : @"\n(no diagnostic files found)\n";
     if (!installer.length) [installer appendData:[note dataUsingEncoding:NSUTF8StringEncoding]];
-    if (!gemini.length) [gemini appendData:[note dataUsingEncoding:NSUTF8StringEncoding]];
-    for (NSString *name in @[@"encore-installer-status.log", @"encore-gemini-diag.log"]) {
-        NSString *path = [@"/private/var/tmp" stringByAppendingPathComponent:name];
-        NSData *data = [name isEqual:@"encore-installer-status.log"] ? installer : gemini;
-        if ([data writeToFile:path atomically:YES]) chmod(path.fileSystemRepresentation, 0644);
-    }
+    NSString *path = @"/private/var/tmp/encore-installer-status.log";
+    if ([installer writeToFile:path atomically:YES]) chmod(path.fileSystemRepresentation, 0644);
     say(@"diagnostics: collected %d files", files);
 }
 // Returns the file it made, if it made one.

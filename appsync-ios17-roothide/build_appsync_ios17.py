@@ -99,7 +99,7 @@ def build_fat_dylib(name, sources, extra_flags):
         )
         for obj in objs:
             obj.unlink()
-        target_platform(part, device=True)
+        target_platform(part, device=True, preserve_minimum=True)
         run('strip', '-x', part)
         parts.append(part)
     run('lipo', '-create', *parts, '-output', out)
