@@ -239,43 +239,80 @@ static const void *enc_protocol_descriptor(const char *name, const void *near) {
 // Where the lists of conformances that make a pack (`HX`) begin and end, in a name. Only the library for iOS 17 has this
 // (tweak/ios17/compat/PackNames17.cpp); for iOS 16 lookup.cpp reads such names itself.
 enum { ENC_PACKS = 16 };
-__attribute__((weak, visibility("hidden")))
-unsigned encore_pack_conformances(const char *name, size_t len, unsigned max, size_t *begin, size_t *end) { return 0; }
+#if ENCORE_SYSTEM == 17
+extern unsigned encore_pack_conformances(const char *, size_t, unsigned, size_t *, size_t *, size_t *, unsigned *);
+#else
+static unsigned encore_pack_conformances(const char *name, size_t len, unsigned max, size_t *begin, size_t *end,
+                                         size_t *sending, unsigned *annotations) { return 0; }
+#endif
 
-static int enc_has_pack_conformance(const char *name, size_t len) {
-    if (!memmem(name, len, "HX", 2)) return 0;
+static int enc_has_modern_operator(const char *name, size_t len) {
+    if (!memmem(name, len, "HX", 2)
+#if ENCORE_SYSTEM == 17
+        && !memmem(name, len, "YT", 2) && !memmem(name, len, "Yu", 2)
+#endif
+        ) return 0;
     for (size_t i = 0; i + 2 <= len; i++) {
         unsigned char c = (unsigned char)name[i];
         if (c >= 0x01 && c <= 0x17) i += 4;
         else if (c >= 0x18 && c <= 0x1f) i += 8;
         else if (c == 'H' && name[i + 1] == 'X') return 1;
+#if ENCORE_SYSTEM == 17
+        else if (c == 'Y' && (name[i + 1] == 'T' || name[i + 1] == 'u')) return 1;
+#endif
     }
     return 0;
 }
 
+#if ENCORE_SYSTEM == 17
+#include "ProtocolNames17.h"
+#endif
+static const void *(*enc_orig_existential)(size_t, const void *, size_t, const uintptr_t *);
 static int enc_has_missing_type_ref(const char *name, size_t len);
 static const char *enc_translate_locked(const char *name, size_t len, size_t *out_len) {
-    size_t begin[ENC_PACKS], end[ENC_PACKS];
-    unsigned packs = enc_has_pack_conformance(name, len) ? encore_pack_conformances(name, len, ENC_PACKS, begin, end) : 0;
-    if (!packs && !enc_has_missing_type_ref(name, len) && !enc_has_objc_protocol_ref(name, len)) return NULL;
-    // Pass 1: output size. Missing types shrink to "yt"; every other reference keeps its length.
+    size_t begin[ENC_PACKS], end[ENC_PACKS], sending[ENC_PACKS];
+    unsigned annotations = 0;
+    unsigned packs = enc_has_modern_operator(name, len) ?
+        encore_pack_conformances(name, len, ENC_PACKS, begin, end, sending, &annotations) : 0;
+    if (!packs && !annotations && !enc_has_missing_type_ref(name, len) && !enc_has_objc_protocol_ref(name, len)) return NULL;
+    // A protocol spelled out in the old syntax works even when the
+    // runtime does not support synthetic Objective-C protocol descriptors.
+#if ENCORE_SYSTEM == 17
+    char text[512];
+    const int spelled = !enc_orig_existential && !packs && !enc_has_substitution(name,len);
+#endif
     size_t need = packs * 6;
     for (size_t i = 0; i < len;) {
         unsigned char c = (unsigned char)name[i];
         if (enc_ref_is_missing(name, i, len)) {
             if (i + 5 < len && name[i + 5] == 'y') return NULL;
             need += 2; i += 5;
-        } else if (c >= 0x01 && c <= 0x17) { need += 5; i += 5; }
+        } else if (c >= 0x01 && c <= 0x17) {
+            if (len - i < 5) return NULL;
+            size_t written = 0;
+#if ENCORE_SYSTEM == 17
+            if (spelled && c == 0x0c)
+                written = enc_protocol_text(enc_objc_protocol_name(name+i+1),text,sizeof text);
+#endif
+            need += written > 5 ? written : 5;
+            i += 5;
+        }
         else if (c >= 0x18 && c <= 0x1f) return NULL;  // not produced for iOS 16 targets
         else { need++; i++; }
     }
     char *out = enc_alloc_near(name, need + 1);
     if (!out) return NULL;
     // Pass 2: write, re-basing relative references to their new position.
+    unsigned annotation = 0;
     size_t o = 0;
     for (size_t i = 0; i < len;) {
         for (unsigned p = 0; p < packs; p++) if (begin[p] == i) { memcpy(out + o, "SSSHHp", 6); o += 6; }
         unsigned char c = (unsigned char)name[i];
+        if (annotation < annotations && sending[annotation] == i) {
+            annotation++;
+            i += 2;
+            continue;
+        }
         int pack = 0;
         for (unsigned p = 0; p < packs; p++) pack |= end[p] == i;
         if (pack) { out[o++] = 'H'; out[o++] = 'C'; i += 2; continue; }
@@ -285,6 +322,16 @@ static const char *enc_translate_locked(const char *name, size_t len, size_t *ou
             const char *target;
             if (c == 0x0c) {                            // Swift 6 Objective-C protocol reference
                 const char *protocol = enc_objc_protocol_name(name + i + 1);
+#if ENCORE_SYSTEM == 17
+                size_t written = spelled ? enc_protocol_text(protocol,text,sizeof text) : 0;
+                if (written) {
+                    if (written > need-o) return NULL;
+                    memcpy(out+o,text,written);
+                    o += written;
+                    i += 5;
+                    continue;
+                }
+#endif
                 target = protocol ? enc_protocol_descriptor(protocol, name) : NULL;
                 if (!target) return NULL;
                 c = 0x01;
@@ -421,7 +468,7 @@ static const char *encore_translate_mangled(const char *name, size_t len, size_t
     // only runs where the type exists.
     int missing = enc_has_missing_type_ref(name, len);
     if (missing) enc_note_missing_type(name, len);
-    if (!missing && !enc_has_objc_protocol_ref(name, len) && !enc_has_pack_conformance(name, len)) return name;
+    if (!missing && !enc_has_objc_protocol_ref(name, len) && !enc_has_modern_operator(name, len)) return name;
     Dl_info image;
     const int stays = dladdr(name, &image) != 0;
     pthread_mutex_lock(&g_mangle_mu);
@@ -631,13 +678,26 @@ static enc_type_lookup enc_hook_type_by_name(size_t request, const char *name, s
     enc_type_lookup system = g_enc_orig_type_by_name(request, tname, tlen, args, substitution, witnesses);
     // word[3] is the tag: 1 is a TypeLookupError.
     if ((system.word[3] & 0xff) == 1 && encore_resolve_type_name(request, tname, tlen, args, substitution, 1, &result)) return result;
+#if ENCORE_SYSTEM == 17
+    if ((system.word[3] & 0xff) == 1) {
+        static unsigned reports;
+        if (__atomic_fetch_add(&reports,1,__ATOMIC_RELAXED) < 12) {
+            Dl_info info;
+            if (name && dladdr(name,&info) && info.dli_fbase) {
+                unsigned long offset = (uintptr_t)name - (uintptr_t)info.dli_fbase;
+                os_log_error(OS_LOG_DEFAULT,
+                    "encore: unresolved Swift metadata at image offset 0x%{public}lx length %{public}zu translated %{public}d",
+                    offset,len,tname != name);
+            }
+        }
+    }
+#endif
     return system;
 }
 
 // The demangler hands a synthetic protocol descriptor (see enc_protocol_descriptor) to the existential type
 // constructor as a Swift protocol, which would give the value a witness table slot the compiler did not. Swap
 // it for the Objective-C protocol (ProtocolDescriptorRef with the low tag bit), which has none.
-static const void *(*enc_orig_existential)(size_t, const void *, size_t, const uintptr_t *);
 static const void *enc_existential(size_t constraint, const void *superclass, size_t count, const uintptr_t *protocols) {
     uintptr_t copy[count > 16 ? 1 : count + 1];
     if (count <= 16) {

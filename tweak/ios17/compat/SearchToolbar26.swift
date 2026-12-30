@@ -3,7 +3,7 @@ import UIKit
 
 // Older navigation bars leave placement to .searchable, while .minimize
 // maps cleanly to hidesSearchBarWhenScrolling on the enclosing view controller.
-public struct SearchToolbarBehavior: Equatable, Sendable {
+public struct SearchToolbarBehavior: Hashable, Sendable {
     fileprivate let collapsed: Bool
     public static var automatic: Self { Self(collapsed: false) }
     public static var minimize: Self { Self(collapsed: true) }

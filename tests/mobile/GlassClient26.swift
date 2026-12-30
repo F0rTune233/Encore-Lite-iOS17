@@ -140,3 +140,8 @@ import UIKit
     let size = font.resolve(in: context).pointSize
     return Text("A").font(font.scaled(by: 1.2)).lineHeight(.exact(points: size * 1.5))
 }
+
+@MainActor public func subtitleSample(_ resource: LocalizedStringResource, _ toolbar: SearchToolbarBehavior) -> some View {
+    Text(verbatim: String(toolbar.hashValue))
+        .navigationSubtitle(resource)
+}

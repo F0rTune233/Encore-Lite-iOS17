@@ -305,6 +305,8 @@ REQUIRED_UI.update(LINE_KEY + suffix for suffix in (
     '4nameSSvgZ', '4nameSSvpZMV', 'AA19AttributedStringKeyADMc', 'Ma', 'Mn', 'N'))
 REQUIRED_UI.update(SEARCH_MODIFIERS | {s + 'QOMQ' for s in SEARCH_MODIFIERS})
 REQUIRED_UI.update({
+    '_$s7SwiftUI21SearchToolbarBehaviorV4hash4intoys6HasherVz_tF',
+    '_$s7SwiftUI21SearchToolbarBehaviorV9hashValueSivg',
     '_$s7SwiftUI21SearchToolbarBehaviorV8minimizeACvgZ',
     '_$s7SwiftUI21SearchToolbarBehaviorV9automaticACvgZ',
     '_$s7SwiftUI21SearchToolbarBehaviorVMa',
@@ -609,7 +611,7 @@ def main():
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
+        if name in ('PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',

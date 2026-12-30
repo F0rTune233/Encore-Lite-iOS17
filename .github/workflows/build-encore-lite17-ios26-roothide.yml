@@ -71,6 +71,8 @@ jobs:
       - name: Test local storage checks and toolbar surfaces
         run: |
           set -euo pipefail
+          xcrun clang -Wall -Werror tests/mobile/ProtocolNames17.c -o "$RUNNER_TEMP/check-protocol-names"
+          "$RUNNER_TEMP/check-protocol-names"
           xcrun clang tests/mobile/CheckCancellation17.c -o "$RUNNER_TEMP/check-cancel"
           "$RUNNER_TEMP/check-cancel"
           src=tweak/ios17/compat

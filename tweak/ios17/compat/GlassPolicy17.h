@@ -27,6 +27,27 @@ static inline BOOL encorePanelHasEdge17(CGRect frame, CGRect window, CGFloat sca
     return !CGRectContainsRect(CGRectInset(frame, -pixel, -pixel), window);
 }
 
+// Sheet and bar painting follows visible geometry, never a selected detent.
+// Backing and rim are separate so that the page behind cannot shine through
+// between cells. The dark and light ramp endpoints are fully opaque.
+typedef struct {
+    CGFloat top, center, bottom, bright, shade, width;
+} EncoreSheetPalette17;
+static inline EncoreSheetPalette17 encoreSheetPalette17(BOOL dark, BOOL high, BOOL reduced) {
+    CGFloat base = dark ? 0.132 : 0.963;
+    return (EncoreSheetPalette17){
+        reduced ? base : (dark ? 0.198 : 0.995), base, reduced ? base : (dark ? 0.155 : 0.937),
+        high ? 0.82 : (dark ? 0.53 : 0.32), high ? 0.47 : (dark ? 0.14 : 0.10),
+        high ? 1.5 : 0.85
+    };
+}
+
+static inline BOOL encorePanelBarVisible17(CGRect bar, CGRect sheet, CGRect window) {
+    CGRect visible = CGRectIntersection(sheet, window);
+    return !CGRectIsEmpty(bar) && !CGRectIsEmpty(visible) &&
+        !CGRectIsEmpty(CGRectIntersection(bar, visible));
+}
+
 // Allow for the label's horizontal breathing room even when UIKit reports
 // only its intrinsic size. Keep the original control and its hit rect intact.
 static inline CGRect encoreBarPlateRect17(CGRect control, CGSize label, CGRect bounds) {

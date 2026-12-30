@@ -32,6 +32,22 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
+### Panel layout and Swift metadata in ios26.58
+
+For opted-in apps, sheet chrome puts an opaque adaptive gradient behind the presented
+children and a single thin contour above them. The two layers follow the rounded host
+and detach together. Layout refreshes the visible bars during detent changes. A visible
+action can supply the geometry while UIKit replaces the item view. Existing glass and
+explicitly hidden shared backgrounds take priority. The system still owns presentation,
+input and accessibility. Verify custom presentations and animated bars on a device.
+
+The 17.0 Swift type reader recognizes parsed sending parameter and result markers.
+When the synthetic protocol mechanism is unavailable it can use the legacy spelling
+of simple Objective-C protocols without substitutions. Failed internal lookups log
+the image offset and length for diagnosis. A SwiftUI associated-type abort alone
+does not identify which type failed. These changes do not establish a fix for any
+particular application's launch crash.
+
 ### Selected upstream 0.6.x changes
 
 This release keeps the separate 0.5.7 package version. It adapts the [upstream 0.6.5 source](https://github.com/px86-dev/Encore-Lite/tree/a2d14927b7fc2533a0df6acf0b16a5bcf4e7e9c0)

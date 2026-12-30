@@ -28,7 +28,7 @@ SDK = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'],
 ROOTHIDE = '--roothide' in sys.argv
 RELEASE = '--release' in sys.argv
 IOS26 = '--ios26' in sys.argv
-IOS26_REVISION = 57
+IOS26_REVISION = 58
 BASE_VERSION = re.search(r'^Version: ([0-9.]+)-ios', (HERE / 'package/control').read_text(), re.M)[1]
 IOS = ['-target', 'arm64-apple-ios17.0', '-isysroot', SDK, '-O2', '-DENCORE_SYSTEM=17', *(['-DENCORE_IOS26'] if IOS26 else [])]
 CHOSEN = tuple(a for a in sys.argv[1:] if a not in ('--roothide', '--release', '--ios26'))

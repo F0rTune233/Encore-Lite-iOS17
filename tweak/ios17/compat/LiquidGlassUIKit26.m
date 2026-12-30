@@ -287,6 +287,7 @@ static void installLazyEdgeEffect(Class cls, const char *getterName, NSInteger e
 
 extern void encoreDisplayTabAccessory(id controller, id content, BOOL animated);
 extern NSInteger encoreTabEnvironment17(id traits);
+extern void encoreRefreshCaptionTitle17(id item);
 extern void encoreUpdateNavSubtitle17(id itemObj, NSString *subtitle, NSAttributedString *attributedSubtitle);
 
 static _Atomic(uintptr_t) origNavSetTitlePtr;
@@ -296,6 +297,7 @@ static void encoreNavSetTitle17(id self, SEL _cmd, NSString *title) {
     NSString *sub = objc_getAssociatedObject(self, sel_registerName("subtitle"));
     NSAttributedString *attr = objc_getAssociatedObject(self, sel_registerName("attributedSubtitle"));
     if (sub.length || attr.length) encoreUpdateNavSubtitle17(self, sub, attr);
+    else encoreRefreshCaptionTitle17(self);
 }
 
 static void setAccessory(id controller, UITabAccessory *item, BOOL animated) {

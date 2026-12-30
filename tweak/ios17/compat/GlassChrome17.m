@@ -611,9 +611,12 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
 
 // ---- Presented Sheet & Popover luminous glass frame --------------------------------------------
 
-static char encoreSheetRimKey;
+static char encoreSheetRimKey, encoreActiveSheet17;
+static void encoreRefreshSheetBars17(UIView *content, UIView *host);
 
 @interface EncoreSheetRim17 : UIView
+@property (nonatomic, strong) CAGradientLayer *backing;
+@property (nonatomic, weak) UIView *content;
 @property (nonatomic, strong) CAGradientLayer *edge;
 @property (nonatomic, strong) CALayer *outline;
 @property (nonatomic) CGFloat sheetCornerRadius;
@@ -628,6 +631,13 @@ static char encoreSheetRimKey;
         self.backgroundColor = UIColor.clearColor;
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         self.layer.zPosition = 960;
+        _backing = [CAGradientLayer layer];
+        _backing.startPoint = CGPointMake(0.5,0);
+        _backing.endPoint = CGPointMake(0.5,1);
+        _backing.locations = @[@0, @0.36, @1];
+        _backing.zPosition = -1;
+        _backing.cornerCurve = kCACornerCurveContinuous;
+        _backing.masksToBounds = YES;
         _edge = [CAGradientLayer layer];
         _edge.startPoint = CGPointZero;
         _edge.endPoint = CGPointMake(1, 1);
@@ -635,9 +645,20 @@ static char encoreSheetRimKey;
         _outline.borderColor = UIColor.whiteColor.CGColor;
         _edge.mask = _outline;
         [self.layer addSublayer:_edge];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(transparencyChanged:)
+            name:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil];
     }
     return self;
 }
+- (void)willMoveToSuperview:(UIView *)parent {
+    if (parent != self.superview) {
+        [self.backing removeFromSuperlayer];
+        if (self.superview) objc_setAssociatedObject(self.superview, &encoreActiveSheet17, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (parent) objc_setAssociatedObject(parent, &encoreActiveSheet17, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [super willMoveToSuperview:parent];
+}
+- (void)transparencyChanged:(NSNotification *)note { [self setNeedsLayout]; }
 - (void)layoutSubviews {
     [super layoutSubviews];
     UIView *host = self.superview;
@@ -645,6 +666,7 @@ static char encoreSheetRimKey;
     UIWindow *window = host.window;
     self.hidden = !window || !encorePanelHasEdge17([host convertRect:host.bounds toView:window],
                                                    window.bounds, window.screen.scale);
+    self.backing.hidden = self.hidden;
     if (self.hidden) return;
     BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
     BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
@@ -659,26 +681,31 @@ static char encoreSheetRimKey;
     }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    CGFloat pixel = 1.0 / MAX(1.0,self.traitCollection.displayScale);
-    self.edge.frame = CGRectInset(self.bounds,pixel,pixel);
+    EncoreSheetPalette17 paint = encoreSheetPalette17(dark,high,UIAccessibilityIsReduceTransparencyEnabled());
+    // Under the presented surface's children, above the previous controller.
+    // A layer avoids changing UIKit's subview indices, touches and accessibility.
+    CAGradientLayer *back = self.backing;
+    if (back.superlayer != host.layer) [host.layer insertSublayer:back atIndex:0];
+    back.frame = host.bounds;
+    back.cornerRadius = radius;
+    back.maskedCorners = masked;
+    back.colors = @[(id)[UIColor colorWithWhite:paint.top alpha:1].CGColor,
+                    (id)[UIColor colorWithWhite:paint.center alpha:1].CGColor,
+                    (id)[UIColor colorWithWhite:paint.bottom alpha:1].CGColor];
+    self.edge.frame = self.bounds;
     self.outline.frame = self.edge.bounds;
-    self.outline.cornerRadius = MAX(0, radius-pixel);
+    self.outline.cornerRadius = radius;
     self.outline.maskedCorners = masked;
     self.outline.cornerCurve = kCACornerCurveContinuous;
-    self.outline.borderWidth = high ? 1.5 : 1.25;
-    id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.50 : 0.65].CGColor;
-    id caustic = (id)[UIColor.whiteColor colorWithAlphaComponent:dark ? 0.34 : 0.36].CGColor;
-    id shade = (id)[(dark ? UIColor.whiteColor : UIColor.blackColor) colorWithAlphaComponent:high ? 0.60 : (dark ? 0.22 : 0.14)].CGColor;
-    self.edge.colors = @[glint, caustic, shade, caustic, glint];
-    self.edge.locations = @[@0, @0.24, @0.55, @0.83, @1];
-    self.edge.shadowOpacity = 0;
-    self.layer.cornerRadius = radius;
-    self.layer.maskedCorners = masked;
-    self.layer.cornerCurve = kCACornerCurveContinuous;
-    self.layer.borderColor = [(dark ? UIColor.whiteColor : UIColor.blackColor)
-        colorWithAlphaComponent:high ? 0.42 : (dark ? 0.21 : 0.15)].CGColor;
-    self.layer.borderWidth = pixel;
+    self.outline.borderWidth = paint.width;
+    UIColor *ink = dark ? UIColor.whiteColor : UIColor.blackColor;
+    id glint = (id)[ink colorWithAlphaComponent:paint.bright].CGColor;
+    id shade = (id)[ink colorWithAlphaComponent:paint.shade].CGColor;
+    id bounce = (id)[ink colorWithAlphaComponent:0.5*(paint.bright+paint.shade)].CGColor;
+    self.edge.colors = @[glint, bounce, shade, shade, bounce, glint];
+    self.edge.locations = @[@0, @0.13, @0.37, @0.67, @0.9, @1];
     [CATransaction commit];
+    if (self.content) encoreRefreshSheetBars17(self.content,host);
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {
     [super traitCollectionDidChange:previous];
@@ -740,6 +767,7 @@ void encoreDecorateSheet17(id controllerObj) {
     rim.isPopover = popover || style == UIModalPresentationPopover ||
         CGRectGetMaxY(rect) < CGRectGetMaxY(window.bounds) - 1.0 / window.screen.scale;
     rim.sheetCornerRadius = rounded ? host.layer.cornerRadius : preferred;
+    rim.content = content;
     rim.hidden = NO;
     if (rim.superview != host) {
         [rim removeFromSuperview];
@@ -747,6 +775,9 @@ void encoreDecorateSheet17(id controllerObj) {
     }
     if (!CGRectEqualToRect(rim.frame, host.bounds)) rim.frame = host.bounds;
     [rim setNeedsLayout];
+    // Install the opaque layer before the first visible frame, including
+    // presentations whose navigation bar was laid out off-window.
+    [rim layoutIfNeeded];
     encoreMaybeDumpGlassTree17(host);
 }
 
@@ -970,6 +1001,58 @@ static void encoreBarGroups17(UIView *bar, NSArray<UIBarButtonItem *> *items, NS
     }
 }
 
+// During a detent change UIKit can keep its visible controls while
+// topItem still describes the outgoing bar. Fill only uncovered actions.
+// Never infer an item from a title string, the button count or sheet height.
+static void encoreSheetControls17(UIView *bar, NSArray<UIBarButtonItem *> *items,
+                                  NSMutableArray<NSValue *> *frames, NSMutableArray<UIView *> *anchors) {
+    NSMutableArray<UIView *> *pending = [bar.subviews mutableCopy];
+    while (pending.count) {
+        UIView *control = pending.lastObject;
+        [pending removeLastObject];
+        if (control.hidden || control.alpha <= 0 || [control isKindOfClass:UIVisualEffectView.class] ||
+            [control isKindOfClass:UISearchBar.class] || [control isKindOfClass:UIScrollView.class] ||
+            [control isKindOfClass:UITextField.class]) continue;
+        if (![control isKindOfClass:UIControl.class]) {
+            [pending addObjectsFromArray:control.subviews];
+            continue;
+        }
+        if (![control isKindOfClass:UIButton.class] && !((UIControl *)control).allControlEvents) continue;
+        CGRect box = [control convertRect:control.bounds toView:bar];
+        if (CGRectIsEmpty(box) || !CGRectIntersectsRect(box,bar.bounds)) continue;
+        BOOL skip = NO;
+        for (UIBarButtonItem *item in items) {
+            NSNumber *hidden = objc_getAssociatedObject(item, sel_registerName("hidesSharedBackground"));
+            if (!hidden.boolValue) continue;
+            UIView *host = encoreBarView17(item);
+            if (!host || [control isDescendantOfView:host] || [host isDescendantOfView:control]) { skip = YES; break; }
+        }
+        if (skip) continue;
+        CGRect ink = encoreBarInk17(control,bar);
+        if (CGRectIsEmpty(ink) || encoreBarHasGlass17(control,bar,ink)) continue;
+        CGRect plate = encoreBarContents17(box,ink,bar.bounds);
+        if (CGRectIsEmpty(plate)) continue;
+        for (NSValue *existing in frames) {
+            if (CGRectContainsPoint(existing.CGRectValue,CGPointMake(CGRectGetMidX(ink),CGRectGetMidY(ink)))) {
+                skip = YES;
+                break;
+            }
+        }
+        if (skip) continue;
+        UIView *branch = control;
+        while (branch.superview && branch.superview != bar) branch = branch.superview;
+        if (branch.superview != bar) continue;
+        [frames addObject:[NSValue valueWithCGRect:plate]];
+        [anchors addObject:branch];
+    }
+}
+
+static BOOL encoreIsSheetBar17(UIView *bar) {
+    for (UIView *ancestor = bar; ancestor && ![ancestor isKindOfClass:UIWindow.class]; ancestor = ancestor.superview)
+        if (objc_getAssociatedObject(ancestor,&encoreActiveSheet17)) return YES;
+    return NO;
+}
+
 static void encoreLayoutBar17(UIView *bar) {
     if (!encoreUsesGlass17() || !bar.window || objc_getAssociatedObject(bar, &barBusyKey)) return;
     objc_setAssociatedObject(bar, &barBusyKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -983,8 +1066,12 @@ static void encoreLayoutBar17(UIView *bar) {
         if (!trailing.count && item.rightBarButtonItem) trailing = @[item.rightBarButtonItem];
         encoreBarGroups17(bar, leading, -1, frames, anchors);
         encoreBarGroups17(bar, trailing, 1, frames, anchors);
+        if (encoreIsSheetBar17(bar)) encoreSheetControls17(bar,
+            [(leading ?: @[]) arrayByAddingObjectsFromArray:trailing ?: @[]],frames,anchors);
     } else {
-        encoreBarGroups17(bar, ((UIToolbar *)bar).items, 0, frames, anchors);
+        NSArray *items = ((UIToolbar *)bar).items;
+        encoreBarGroups17(bar, items, 0, frames, anchors);
+        if (encoreIsSheetBar17(bar)) encoreSheetControls17(bar,items,frames,anchors);
     }
     NSMutableArray<EncoreBarPlate17 *> *plates = objc_getAssociatedObject(bar, &barPlatesKey);
     if (!plates && frames.count) {
@@ -1015,6 +1102,27 @@ static void encoreLayoutBar17(UIView *bar) {
     }
     objc_setAssociatedObject(bar, &barBusyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
+// Sheet movement can change the visible header without a layout pass on
+// the bar itself. Follow the presentation callbacks, not a display timer.
+static void encoreRefreshSheetBars17(UIView *content, UIView *host) {
+    UIWindow *window = host.window;
+    if (!window || content.window != window) return;
+    CGRect sheet = [host convertRect:host.bounds toView:window];
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:content];
+    while (stack.count) {
+        UIView *v = stack.lastObject;
+        [stack removeLastObject];
+        if (v.hidden || v.alpha <= 0 || [v isKindOfClass:UIScrollView.class] ||
+            [v isKindOfClass:UIVisualEffectView.class] || [v isKindOfClass:EncoreSheetRim17.class]) continue;
+        if ([v isKindOfClass:UINavigationBar.class] || [v isKindOfClass:UIToolbar.class]) {
+            if (encorePanelBarVisible17([v convertRect:v.bounds toView:window],sheet,window.bounds))
+                encoreLayoutBar17(v);
+        } else {
+            [stack addObjectsFromArray:v.subviews];
+        }
+    }
+}
+
 __attribute__((constructor))
 static void encoreInstallPanelLayouts17(void) {
     if (!encoreUsesGlass17()) return;
@@ -1026,6 +1134,13 @@ static void encoreInstallPanelLayouts17(void) {
             base(bar, layout);
             encoreLayoutBar17(bar);
         }), method_getTypeEncoding(m));
+        SEL move = @selector(didMoveToWindow);
+        Method attached = class_getInstanceMethod(cls, move);
+        void (*didMove)(id,SEL) = (void (*)(id,SEL))method_getImplementation(attached);
+        class_replaceMethod(cls, move, imp_implementationWithBlock(^(UIView *bar) {
+            didMove(bar,move);
+            if (bar.window) [bar setNeedsLayout];
+        }), method_getTypeEncoding(attached));
     }
     Class cls = UIViewController.class;
     SEL layout = @selector(viewDidLayoutSubviews);
@@ -1510,6 +1625,7 @@ void encoreDisplayTabAccessory(UITabBarController *tabs, UIView *content, BOOL a
 @interface EncoreNavTitleStack17 : UIStackView
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *subtitleLabel;
+@property (nonatomic, weak) UIView *caption;
 @end
 
 @implementation EncoreNavTitleStack17
@@ -1549,7 +1665,11 @@ void encoreUpdateNavSubtitle17(id itemObj, NSString *subtitle, NSAttributedStrin
     BOOL hasSub = (attributedSubtitle.length > 0) || (subtitle.length > 0);
     UIView *existing = item.titleView;
     if (!hasSub) {
-        if ([existing isKindOfClass:EncoreNavTitleStack17.class]) item.titleView = nil;
+        if ([existing isKindOfClass:EncoreNavTitleStack17.class]) {
+            EncoreNavTitleStack17 *previous = (EncoreNavTitleStack17 *)existing;
+            previous.subtitleLabel.text = nil;
+            if (!previous.caption) item.titleView = nil;
+        }
         return;
     }
     if (existing && ![existing isKindOfClass:EncoreNavTitleStack17.class]) return;
@@ -1569,13 +1689,40 @@ void encoreUpdateNavSubtitle17(id itemObj, NSString *subtitle, NSAttributedStrin
     if (item.titleView != stack) item.titleView = stack;
 }
 
-void encoreSetNavSubtitle17(void *itemPtr, const char *utf8) {
-    if (!itemPtr) return;
-    id item = (__bridge id)itemPtr;
-    SEL sel = sel_registerName("setSubtitle:");
-    if (![item respondsToSelector:sel]) return;
-    NSString *value = utf8 ? [NSString stringWithUTF8String:utf8] : nil;
-    ((void (*)(id, SEL, NSString *))objc_msgSend)(item, sel, value);
+// Apply a SwiftUI caption without replacing an app-provided title view.
+// An old probe disappearing during navigation cannot remove its successor.
+void encoreNavCaption17(void *itemPtr, void *viewPtr, BOOL attach) {
+    UINavigationItem *item = (__bridge UINavigationItem *)itemPtr;
+    UIView *caption = (__bridge UIView *)viewPtr;
+    UIView *existing = item.titleView;
+    if (!caption || (existing && ![existing isKindOfClass:EncoreNavTitleStack17.class])) return;
+    EncoreNavTitleStack17 *stack = (EncoreNavTitleStack17 *)existing;
+    if (!attach) {
+        if (stack.caption != caption) return;
+        [caption removeFromSuperview];
+        stack.caption = nil;
+        stack.subtitleLabel.hidden = NO;
+        if (!stack.subtitleLabel.text.length) item.titleView = nil;
+        return;
+    }
+    if (!stack) stack = [EncoreNavTitleStack17 new];
+    stack.titleLabel.text = item.title;
+    stack.titleLabel.hidden = !item.title.length;
+    stack.subtitleLabel.hidden = YES;
+    if (stack.caption != caption) {
+        [stack.caption removeFromSuperview];
+        stack.caption = caption;
+        [stack addArrangedSubview:caption];
+    }
+    [stack invalidateIntrinsicContentSize];
+    if (item.titleView != stack) item.titleView = stack;
+}
+
+void encoreRefreshCaptionTitle17(UINavigationItem *item) {
+    if (![item.titleView isKindOfClass:EncoreNavTitleStack17.class]) return;
+    EncoreNavTitleStack17 *stack = (EncoreNavTitleStack17 *)item.titleView;
+    stack.titleLabel.text = item.title;
+    stack.titleLabel.hidden = !item.title.length;
 }
 
 // These selectors are useful independently of automatic styling. Install only

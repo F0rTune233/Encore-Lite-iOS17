@@ -22,6 +22,26 @@ int main(void) {
             assert(encorePanelHasEdge17(CGRectInset(window,12,18),window,3));
             assert(encorePanelHasEdge17(CGRectOffset(window,0,window.size.height/2),window,3));
         }
+        for (int dark = 0; dark < 2; ++dark) {
+            EncoreSheetPalette17 normal = encoreSheetPalette17(dark,NO,NO);
+            EncoreSheetPalette17 reduced = encoreSheetPalette17(dark,YES,YES);
+            assert(reduced.top == reduced.center && reduced.center == reduced.bottom);
+            assert(normal.top > normal.center && normal.bright > normal.shade);
+            assert(reduced.width > normal.width && reduced.bright > normal.bright);
+        }
+        // Drag from half to expanded and back, with two actions in the header.
+        // No selected detent should be needed, including the first frame.
+        CGRect display = CGRectMake(0,0,390,844);
+        for (int tick = 0; tick <= 200; ++tick) {
+            CGFloat y = 54 + fabs(100.0-tick)*3.68;
+            CGRect panel = CGRectMake(0,y,390,844-y);
+            assert(encorePanelHasEdge17(panel,display,3));
+            assert(encorePanelBarVisible17(CGRectMake(12,y+12,44,44),panel,display));
+            assert(encorePanelBarVisible17(CGRectMake(334,y+12,44,44),panel,display));
+            assert(!encorePanelBarVisible17(CGRectMake(20,y-45,44,44),panel,display));
+        }
+        assert(!encorePanelBarVisible17(CGRectZero,display,display));
+        puts("Verified panel palette and both header actions through 201 intermediate positions");
         CGRect bar = CGRectMake(0,0,390,44);
         CGRect label = CGRectMake(16,12,30,20);
         CGRect capsule = encoreBarPlateRect17(label, label.size, bar);
