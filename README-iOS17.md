@@ -13,12 +13,22 @@ non-sensitive content before relying on it. See [glass limitations](docs/IOS17.m
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.58](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.58) is
+[v0.5.7-ios17.0-ios26.59](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.59) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.59
+
+Custom `TabContent` types now register direct dynamic properties (`@Environment`, `@EnvironmentObject`,
+`@State`) via the iOS 17.0 reflection runtime before evaluating `body`. Standard bottom sheets keep the
+adaptive opaque backing with a softer one-pixel top-corner highlight that fades down the sides, while
+floating panels retain a gentle lower edge. See
+[implementation and limitations](docs/IOS17.md#custom-tabs-and-sheet-edges-in-ios2659).
+The [previous build](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.58)
+remains available for rollback.
 
 ## What changed in ios26.58
 

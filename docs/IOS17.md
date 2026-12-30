@@ -17,14 +17,14 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.58_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 58. GitHub Actions artifacts are separate from tagged releases.
+The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.59_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 59. GitHub Actions artifacts are separate from tagged releases.
 
-The latest tagged release is [v0.5.7-ios17.0-ios26.58](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.58).
+The latest tagged release is [v0.5.7-ios17.0-ios26.59](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.59).
 
 - The artifact contains `usr/lib/encore-lite/17.0` only and is intended for **iOS 17.0** with RootHide
   (`iphoneos-arm64e`). Other iOS versions are not supported.
-- The previous release, `ios26.57`, remains on the release page for rollback.
+- The previous release, `ios26.58`, remains on the release page for rollback.
 
 ## Extended branch and upstream 0.5.x
 
@@ -32,18 +32,20 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
-### Custom tabs and sheet edges in ios26.59 (test build)
+### Custom tabs and sheet edges in ios26.59
 
 The tab adaptor registers dynamic properties stored directly on a custom TabContent
-before evaluating its body. This lets the surrounding SwiftUI hierarchy supply its own
-objects, state and environment. A rendering test uses independent model objects in two
-roots. The runtime still requires the app to supply those objects.
+before evaluating its body, using the iOS 17.0 reflection runtime entry points so it
+builds cleanly even when Xcode omits Swift's `_forEachField` SPI. This lets the
+surrounding SwiftUI hierarchy supply its own objects, state and environment. A rendering
+test uses independent model objects in two roots. The runtime still requires the app to
+supply those objects.
 
 Standard bottom sheets keep the opaque backing introduced in .58. A one-pixel
 highlight follows the top corners and fades down the sides. Floating panels retain a
 weaker lower edge. Increased contrast uses a stronger stroke. These changes do not
-alter selection of detents or the app's controls. Check actual sheets and custom tab
-startup on iOS 17.0 before promoting the test build.
+alter selection of detents or the app's controls. Verify actual sheets and custom tab
+startup on iOS 17.0.
 
 ### Panel layout and Swift metadata in ios26.58
 
