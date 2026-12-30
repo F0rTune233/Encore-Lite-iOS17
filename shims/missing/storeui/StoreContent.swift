@@ -119,6 +119,12 @@ public struct SubscriptionStoreContentView<Content: StoreContent>: View, Sendabl
     #endif
 }
 #if ENCORE_STOREUI17
+extension View {
+    @usableFromInline nonisolated func _productDescription(_ visibility: Visibility) -> some View {
+        productDescriptionHidden(visibility == .hidden)
+    }
+}
+
 private struct StoreDescriptions17: View {
     let nodes: [StoreNode]
     let products: [Product]

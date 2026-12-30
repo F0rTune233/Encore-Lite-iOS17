@@ -136,8 +136,8 @@ private func makePeriod(_ unit: Product.SubscriptionPeriod.Unit, _ value: Int) -
 def folder(name, *without): return [str(p.relative_to(SHIMS)) for p in sorted((SHIMS / name).glob('*.swift')) if p.stem not in without]
 # What only makes iOS 16 behave like 17 is not among them (observation in windows and representables, scroll targets).
 SALVAGED = [
-    ('EncoreSwiftUIMissing', folder('missing/swiftui', 'Animators', 'AnimatorModifiers', 'Keyframes', 'Shaders', 'ShaderEffects', 'Unavailable', 'Controls', 'IntentControls', 'Styles', 'MapKitContent', 'StoreKitSubscriptions'), 'SwiftUI', []),
-    ('EncoreViews', folder('subviews', 'MobileButton', 'Symbols', 'Section', 'Older16', 'ScrollTransitions', 'MobileWidgetBackground', 'Concurrency', 'MobileModifiers', 'RepresentableTracking', 'ScrollTargets', 'MobileWindow', 'Window'), 'SwiftUI', ['-DENCORE_MOBILE']),
+    ('EncoreSwiftUIMissing', folder('missing/swiftui', 'Animators', 'AnimatorModifiers', 'Keyframes', 'Shaders', 'ShaderEffects', 'Controls', 'IntentControls', 'Styles', 'MapKitContent', 'StoreKitSubscriptions'), 'SwiftUI', []),
+    ('EncoreViews', folder('subviews', 'MobileButton', 'Symbols', 'Section', 'ScrollTransitions', 'MobileWidgetBackground', 'Concurrency', 'MobileModifiers', 'RepresentableTracking', 'ScrollTargets', 'MobileWindow', 'Window'), 'SwiftUI', ['-DENCORE_MOBILE']),
     ('CoreLocationSeam', ['location/LocationSessions.swift'], 'CoreLocation', ['-import-objc-header', str(SHIMS / 'location/LocationSessions.h')]),
     ('EncoreChartsMissing', ['missing/frameworks/Charts.swift', 'missing/frameworks/ChartsPlots.swift'], 'Charts', []),
     ('EncoreStoreUI', ['../tweak/ios17/compat/StoreControls17.swift'], '_StoreKit_SwiftUI', []),
@@ -675,6 +675,16 @@ def store_content(run, objects):      # missing/storeui/StoreContent.swift
         search_flag = ['-I', plain]
     home.mkdir(parents=True, exist_ok=True)
     text = _strip_post17_swiftinterface(source.read_text())
+    # The 26 SDK no longer declares this 17.0 View modifier. Restore just
+    # the declaration on the private overlay, not a replacement function.
+    # native17 verifies both the entry point and its opaque descriptor.
+    if not re.search(r'\bfunc\s+productDescriptionHidden\s*\(', text):
+        text += """
+import SwiftUI
+extension SwiftUI.View {
+  nonisolated public func productDescriptionHidden(_ hidden: Swift.Bool) -> some SwiftUI.View
+}
+"""
     dst = home / source.name
     if not dst.exists() or dst.read_text() != text: dst.write_text(text)
     objects['EncoreStoreContent17'] = OUT / 'EncoreStoreContent17.o'
@@ -965,7 +975,34 @@ def main():
                 sys.exit('Missing task cancellation fallback')
             if not {'_sqlite3_open', '_sqlite3_open16', '_sqlite3_open_v2'} <= real or '_sqlite3_create_function_v2' not in imports:
                 sys.exit('SQLite connection fallback not linked')
+            for required_call in (
+                '_$s7SwiftUI4ViewP010_StoreKit_aB0E24productDescriptionHiddenyQrSbF',
+                '_$s7SwiftUI4ViewPAAE21springLoadingBehavioryQrAA06SpringeF0VF',
+            ):
+                if required_call not in imports:
+                    sys.exit('Missing native 17.0 modifier call: ' + required_call)
             for must in (
+                # Later property descriptors can still be missing when the getter is native.
+                '_$s7SwiftUI17ButtonBorderShapeV6circleACvpZMV',
+                '_$s7SwiftUI17EnvironmentValuesVAAE28verticalScrollBounceBehaviorAA0fgH0Vvg',
+                '_$s7SwiftUI17EnvironmentValuesVAAE28verticalScrollBounceBehaviorAA0fgH0Vvs',
+                '_$s7SwiftUI17EnvironmentValuesVAAE30horizontalScrollBounceBehaviorAA0fgH0Vvg',
+                '_$s7SwiftUI17EnvironmentValuesVAAE30horizontalScrollBounceBehaviorAA0fgH0Vvs',
+                '_$s7SwiftUI22ContentUnavailableViewVA2A06SearchdC0V5LabelVRszAE11DescriptionVRs_AE7ActionsVRs0_rlE6searchACyAgiKGvpZMV',
+                '_$s7SwiftUI4ViewP010_StoreKit_aB0E19_productDescriptionyQrAA10VisibilityOF',
+                '_$s7SwiftUI4ViewP010_StoreKit_aB0E19_productDescriptionyQrAA10VisibilityOFQOMQ',
+                '_$s7SwiftUI10TabContentPAAE14sectionActions7contentQrqd__yXE_tAA4ViewRd__lF',
+                '_$s7SwiftUI18PresentationSizingPAAE6sticky10horizontal8verticalQrSb_SbtF',
+                '_$s7SwiftUI36MatchedTransitionSourceConfigurationPAAE10backgroundyQrAA5ColorVF',
+                '_$s7SwiftUI36MatchedTransitionSourceConfigurationPAAE10backgroundyQrqd__AA10ShapeStyleRd__lF',
+                '_$s7SwiftUI36MatchedTransitionSourceConfigurationPAAE6shadow5color6radius1x1yQrAA5ColorV_12CoreGraphics7CGFloatVA2MtF',
+                '_$s7SwiftUI36MatchedTransitionSourceConfigurationPAAE9clipShapeyQrAA16RoundedRectangleVF',
+                '_$s7SwiftUI36MatchedTransitionSourceConfigurationPAAE9clipShapeyQrqd__AA0H0Rd__lF',
+                '_$s7SwiftUI4ViewPAAE14contentToolbar3for0D0QrAA07ContentE9PlacementV_qd__yXEtAA0eG0Rd__lF',
+                '_$s7SwiftUI4ViewPAAE14contentToolbar3for0D0QrAA07ContentE9PlacementV_qd__yXEtAaBRd__lF',
+                '_$s7SwiftUI5ImageV9WidgetKitE27widgetAccentedRenderingModeyQrAD0dghI0VSgF',
+                '_$s7SwiftUI6ShaderV7compile2asyAC9UsageTypeV_tYaKF',
+                '_$s7SwiftUI20TabViewCustomizationV6encode2toys7Encoder_p_tKF',
                 '_OBJC_CLASS_$_UITabGroup', '_OBJC_CLASS_$_UITabBarControllerSidebar',
                 '_OBJC_CLASS_$_AVCaptureEventInteraction',
                 '_$sSo17CSSearchableIndexC10AppIntentsE05indexC8Entities_8priorityySayxG_SitYaKAC13IndexedEntityRzlF',

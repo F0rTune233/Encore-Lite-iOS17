@@ -7,12 +7,14 @@ import EncoreTraitStub
 // MARK: - UIAction
 
 extension UIAction {
-    // iOS 16 actions have no selectedImage.
+    // Older UIKit accepts just one image at initialization. Pick the
+    // selected artwork only for the on state, preserving the normal fallback.
     public convenience init(title: String = "", subtitle: String? = nil, image: UIImage? = nil,
                             selectedImage: UIImage? = nil, identifier: UIActionIdentifier? = nil,
                             discoverabilityTitle: String? = nil, attributes: UIMenuElementAttributes = [],
                             state: UIMenuElementState = .off, handler: @escaping UIActionHandler) {
-        self.init(title: title, image: image, identifier: identifier, handler: handler)
+        let icon = state == .on ? (selectedImage ?? image) : image
+        self.init(title: title, image: icon, identifier: identifier, handler: handler)
         self.subtitle = subtitle
         self.discoverabilityTitle = discoverabilityTitle
         self.attributes = attributes

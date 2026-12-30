@@ -273,12 +273,17 @@ public struct WindowToolbarFullScreenVisibility: Sendable {
 extension View {
     public func gesture<G: Gesture>(_ gesture: G, name: String, isEnabled: Bool = true) -> some View { self.gesture(gesture, including: isEnabled ? .all : .subviews) }
     public func highPriorityGesture<G: Gesture>(_ gesture: G, name: String, isEnabled: Bool = true) -> some View { self.highPriorityGesture(gesture, including: isEnabled ? .all : .subviews) }
-    public func sectionActions<C: View>(@ViewBuilder content: () -> C) -> some View { self }
+    public func sectionActions<C: View>(@ViewBuilder content: () -> C) -> some View {
+        let actions = content()
+        return contextMenu { actions }
+    }
     public func tabViewSidebarHeader<C: View>(@ViewBuilder content: () -> C) -> some View { self }
     public func tabViewSidebarFooter<C: View>(@ViewBuilder content: () -> C) -> some View { self }
     public func tabViewSidebarBottomBar<C: View>(@ViewBuilder content: () -> C) -> some View { self }
     public func tableColumnHeaders(_ visibility: Visibility) -> some View { self }
-    public func textSelectionAffinity(_ affinity: EncoreSwiftUIMissing::TextSelectionAffinity) -> some View { self }
+    public func textSelectionAffinity(_ affinity: EncoreSwiftUIMissing::TextSelectionAffinity) -> some View {
+        environment(\.textSelectionAffinity, affinity)
+    }
     @MainActor public func writingToolsAffordanceVisibility(_ visibility: Visibility) -> some View { self }
     public func windowToolbarFullScreenVisibility(_ visibility: EncoreSwiftUIMissing::WindowToolbarFullScreenVisibility) -> some View { self }
 }

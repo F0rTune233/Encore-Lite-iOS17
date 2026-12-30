@@ -21,10 +21,6 @@ public struct AutomaticSubscriptionStoreControlPlacement: SubscriptionStoreContr
     public static var buttonsInBottomBar: Self { Self(rawValue: .buttonsInBottomBar) }
 }
 extension View {
-    @usableFromInline nonisolated func _productDescription(_ visibility: Visibility) -> some View {
-        productDescriptionHidden(visibility == .hidden)
-    }
-
     // Forward the fill to the native picker. Its iOS 17 item outline is fixed.
     // Clipping the enclosing subscription view would also clip the controls.
     nonisolated public func subscriptionStorePickerItemBackground(_ style: some ShapeStyle, in shape: some Shape) -> some View {

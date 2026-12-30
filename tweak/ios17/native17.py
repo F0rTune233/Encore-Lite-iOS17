@@ -23,6 +23,10 @@ NATIVE = {
 } | {'_$s17_StoreKit_SwiftUI012SubscriptionA4ViewVMn',
      '_$s7SwiftUI4ViewP010_StoreKit_aB0E24productDescriptionHiddenyQrSbF',
      '_$s7SwiftUI4ViewP010_StoreKit_aB0E012subscriptionD20PickerItemBackgroundyQrqd__AA10ShapeStyleRd__lF',
+     '_$s7SwiftUI4ViewPAAE21springLoadingBehavioryQrAA06SpringeF0VF',
+     '_$s7SwiftUI4ViewP010_StoreKit_aB0E24productDescriptionHiddenyQrSbFQOMQ',
+     '_$s7SwiftUI17ButtonBorderShapeV6circleACvgZ',
+     '_$s7SwiftUI22ContentUnavailableViewVA2A06SearchdC0V5LabelVRszAE11DescriptionVRs_AE7ActionsVRs0_rlE6search4textACyAgiKGSS_tFZ',
      '_$s10Foundation16AttributedStringV4RunsV17NSAttributesSliceVMn',
      '_$s7SwiftUI11TransactionVy5ValueQzxmcAA0C3KeyRzluig',
      '_$s7SwiftUI11TransactionVy5ValueQzxmcAA0C3KeyRzluis'}
@@ -51,6 +55,17 @@ def project(path, text):
     elif path == 'location/LocationSessions.swift':
         # Native async sequences own CLLocationUpdate construction.
         text = text[:text.index('public struct CLLocationUpdate')].rstrip() + '\n'
+    elif path == 'subviews/Older16.swift':
+        # Preserve four environment accessors and the circle property
+        # descriptor. The circle getter itself is native on 17.0.
+        without('// SwiftUI of iOS 16.1', 'private struct BounceKey:')
+        without('// MARK: - Sheets', 'extension ButtonBorderShape')
+        text = text[:text.index('extension Text {')]
+    elif path == 'missing/swiftui/Unavailable.swift':
+        # iOS 17 has both search getters, but not the later property
+        # descriptor. Use the native search(text:) implementation.
+        text = 'import SwiftUI\n' + text[text.index('extension EncoreSwiftUIMissing::ContentUnavailableView where Label == EncoreSwiftUIMissing::SearchUnavailableContent.Label,'):]
+        text = text[:text.index('    @MainActor public static func search(text:')] + '}\n'
     elif path == 'subviews/Subview.swift':
         without('public protocol VisualEffect {', '// iOS 16 animates SwiftUI values')
         without('public struct ListSectionSpacing {', 'public struct ContentUnavailableView')

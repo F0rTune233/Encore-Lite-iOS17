@@ -52,12 +52,13 @@ extension TableRowContent {
 
 // MARK: - Arrangements kept in the app's preferences
 
-// AppStorage of iOS 16 takes raw values only. Each type here has a twin with the same contents that is one: the storage is made for
-// the twin and handed out as the type's own, so that the type itself does not become a raw value, which would change how it is coded.
-private struct EncoreStoredTabs: RawRepresentable {
-    init() {}
-    init?(rawValue: String) {}
-    var rawValue: String { "" }
+// Use the public raw-value storage initializers through generic helpers so
+// they cannot recursively call our concrete TabViewCustomization overloads.
+private func storedTabs17<T: RawRepresentable>(_ value: T, key: String, store: UserDefaults?) -> AppStorage<T> where T.RawValue == String {
+    AppStorage(wrappedValue: value, key, store: store)
+}
+private func sceneTabs17<T: RawRepresentable>(_ value: T, key: String) -> SceneStorage<T> where T.RawValue == String {
+    SceneStorage(wrappedValue: value, key)
 }
 private struct EncoreStoredColumns: RawRepresentable {
     var hidden: [String: Bool]
@@ -78,7 +79,7 @@ private func same<A, B>(_ value: A, as type: B.Type) -> B {
 @available(iOS 17.0, *)
 extension AppStorage {
     @_disfavoredOverload public init(wrappedValue: Value = EncoreSwiftUIMissing::TabViewCustomization(), _ key: String, store: UserDefaults? = nil) where Value == EncoreSwiftUIMissing::TabViewCustomization {
-        self = same(AppStorage<EncoreStoredTabs>(wrappedValue: EncoreStoredTabs(), key, store: store), as: Self.self)
+        self = storedTabs17(wrappedValue, key: key, store: store)
     }
     @_disfavoredOverload public init<RowValue: Identifiable>(wrappedValue: Value = EncoreSwiftUIMissing::TableColumnCustomization<RowValue>(), _ key: String, store: UserDefaults? = nil) where Value == EncoreSwiftUIMissing::TableColumnCustomization<RowValue> {
         self = same(AppStorage<EncoreStoredColumns>(wrappedValue: EncoreStoredColumns(hidden: wrappedValue.hidden), key, store: store), as: Self.self)
@@ -90,7 +91,7 @@ extension AppStorage {
 @available(iOS 17.0, *)
 extension SceneStorage {
     @_disfavoredOverload public init(wrappedValue: Value = EncoreSwiftUIMissing::TabViewCustomization(), _ key: String, store: UserDefaults? = nil) where Value == EncoreSwiftUIMissing::TabViewCustomization {
-        self = same(SceneStorage<EncoreStoredTabs>(wrappedValue: EncoreStoredTabs(), key), as: Self.self)
+        self = sceneTabs17(wrappedValue, key: key)
     }
     @_disfavoredOverload public init<RowValue: Identifiable>(wrappedValue: Value = EncoreSwiftUIMissing::TableColumnCustomization<RowValue>(), _ key: String) where Value == EncoreSwiftUIMissing::TableColumnCustomization<RowValue> {
         self = same(SceneStorage<EncoreStoredColumns>(wrappedValue: EncoreStoredColumns(hidden: wrappedValue.hidden), key), as: Self.self)

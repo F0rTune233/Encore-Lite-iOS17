@@ -97,6 +97,15 @@ jobs:
           xcrun clang -fobjc-arc -fblocks -DENCORE_SYSTEM=17 -iquote shims/missing/uikit -iquote "$RUNNER_TEMP" \
             -framework Foundation tests/mobile/TabModel17.m tweak/ios17/compat/TabGroup17.m -o "$RUNNER_TEMP/check-tab-model"
           "$RUNNER_TEMP/check-tab-model"
+          {
+            echo 'import SwiftUI'
+            sed -n '/^public struct TabViewCustomization:/,/^\/\/ MARK: - Tab customization environment/p' shims/missing/swiftui/Rest.swift
+            sed -n '/^private func storedTabs17/,/^}/p' shims/missing/swiftui/Later.swift
+            sed -n '/^private func measuredDimension17/,/^}/p' shims/missing/swiftui/Transactions.swift
+            cat tests/mobile/TabSettings17.swift
+          } > "$RUNNER_TEMP/TabSettings.swift"
+          xcrun swiftc -parse-as-library "$RUNNER_TEMP/TabSettings.swift" -o "$RUNNER_TEMP/check-settings"
+          "$RUNNER_TEMP/check-settings"
 
       - name: Test OS version routing, recurrence rules and AppSync Mach-O bounds
         timeout-minutes: 5

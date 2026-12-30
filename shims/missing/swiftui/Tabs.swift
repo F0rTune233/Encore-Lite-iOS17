@@ -404,7 +404,9 @@ extension EncoreSwiftUIMissing::TabContent {
         with { view in Group { if !hidden { view } } }
     }
     nonisolated public func disabled(_ disabled: Bool) -> some EncoreSwiftUIMissing::TabContent<TabValue> { with { $0.disabled(disabled) } }
-    nonisolated public func customizationID(_ id: String) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
+    nonisolated public func customizationID(_ id: String) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { $0.modifier(EncoreTabVisibility17(id: id)) }
+    }
     nonisolated public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
         with { view in Group { if isEnabled { view.accessibilityIdentifier(identifier) } else { view } } }
     }
