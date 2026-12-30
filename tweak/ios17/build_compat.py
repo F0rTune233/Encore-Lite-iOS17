@@ -296,6 +296,13 @@ SEARCH_MODIFIERS = {
     '_$s7SwiftUI26CustomizableToolbarContentPAAE12axisBehavioryQrAA0d8ItemAxisG0VF',
     '_$s7SwiftUI26CustomizableToolbarContentPAAE18visibilityPriorityyQrAA0d14ItemVisibilityG0VF',
 }
+# Defining LineHeight twice silently drops the existing attributed-run
+# key during salvage, even when View.lineHeight itself links successfully.
+LINE_KEY = '_$s10Foundation15AttributeScopesO8CoreTextE0dE10AttributesV010LineHeightB0O'
+REQUIRED_UI.update(LINE_KEY + suffix for suffix in (
+    '13runBoundariesAA16AttributedStringV0b3RunJ0OSgvgZ',
+    '13runBoundariesAA16AttributedStringV0b3RunJ0OSgvpZMV',
+    '4nameSSvgZ', '4nameSSvpZMV', 'AA19AttributedStringKeyADMc', 'Ma', 'Mn', 'N'))
 REQUIRED_UI.update(SEARCH_MODIFIERS | {s + 'QOMQ' for s in SEARCH_MODIFIERS})
 REQUIRED_UI.update({
     '_$s7SwiftUI21SearchToolbarBehaviorV8minimizeACvgZ',
@@ -387,7 +394,6 @@ if IOS26:
     # Compile these as complete modules. Dropping an initializer during
     # salvage could leave only its class in the final package.
     MODULES.extend([
-        ('EncoreLineHeight', ['../tweak/ios17/compat/LineHeight26.swift'], 'CoreText', ['-enable-experimental-feature', 'ModuleSelector']),
         ('EncoreText26', ['../tweak/ios17/compat/Text26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
         ('EncoreSearchToolbar26', ['../tweak/ios17/compat/SearchToolbar26.swift'], 'SwiftUI', []),
         ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
@@ -425,6 +431,8 @@ if IOS26:
     SALVAGED.append(('EncoreUIKit26', ['../tweak/ios17/compat/UIKit26.swift', 'modern/swift/UIKit/Gaps_Layout.swift'], 'UIKit', []))
     for mod in IOS26_STANDALONE_MODULES:
         files = folder('modern/swift/' + mod)
+        if mod == 'CoreText':
+            files.append('../tweak/ios17/compat/LineHeight26.swift')
         if files:
             SALVAGED.append((mod, files, mod, []))
     for mod, abi in IOS26_ABI_SEAMS.items():
@@ -601,7 +609,7 @@ def main():
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreLineHeight', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
+        if name in ('EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
