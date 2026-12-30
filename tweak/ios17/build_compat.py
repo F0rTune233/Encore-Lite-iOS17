@@ -678,7 +678,9 @@ def main():
         command = SWIFT + more + ['-module-name', name, '-Xfrontend', '-module-abi-name', '-Xfrontend', abi, '-emit-object']
         texts = {Path(s).stem: own_names(source(s).read_text()) for s in sources}
         # Cross-import overlays are disabled. Explicitly import the native 17.0 types.
-        if abi in ('SwiftData', 'TipKit', '_StoreKit_SwiftUI'): texts = {n: t if 'import %s\n' % abi in t else 'import %s\n%s' % (abi, t) for n, t in texts.items()}
+        # Importing _StoreKit_SwiftUI here shadows the in-tree StoreContent
+        # builder and adds unresolved Product.TaskState references on 17.0.
+        if abi in ('SwiftData', 'TipKit'): texts = {n: t if 'import %s\n' % abi in t else 'import %s\n%s' % (abi, t) for n, t in texts.items()}
         key = hashlib.sha256(json.dumps([texts, [str(c) for c in command], (HERE / 'salvage.py').read_text(), VERSION, len(have17), FORCED, sorted(defined)]).encode()).hexdigest()
         if not (out.exists() and (work / 'key').exists() and (work / 'key').read_text() == key):
             def compile_(texts):
