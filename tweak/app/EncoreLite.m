@@ -1127,8 +1127,13 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
     [table deselectRowAtIndexPath:at animated:YES];
     if (at.row >= (NSInteger)_apps.count) return;
     NSDictionary *app = _apps[at.row];
+    NSString *warning = [NSString stringWithFormat:EL(@"newer.warning"), [self have:app], app[@"version"], app[@"minimum"]];
+#if defined(ENCORE_IOS26)
+    if ([app[@"minimum"] integerValue] >= 27)
+        warning = [NSString stringWithFormat:@"%@\n\n%@", EL(@"newer.minimum27"), warning];
+#endif
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"newer.ask"), app[@"name"]]
-        message:[NSString stringWithFormat:EL(@"newer.warning"), [self have:app], app[@"version"], app[@"minimum"]] preferredStyle:UIAlertControllerStyleAlert];
+        message:warning preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"newer.open") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         // The install hook keeps working apps as they are, unless the update was started here.
         NSString *file = allowedFile(app[@"id"]);

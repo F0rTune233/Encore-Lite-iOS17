@@ -395,7 +395,7 @@ struct EncoreTabWith<Base: EncoreSwiftUIMissing::TabContent, Result: View>: Enco
 }
 @available(iOS 17.0, *)
 extension EncoreSwiftUIMissing::TabContent {
-    nonisolated private func with<R: View>(_ change: @escaping (_IdentifiedView) -> R) -> EncoreTabWith<Self, R> { EncoreTabWith(base: self, change: change) }
+    nonisolated func with<R: View>(_ change: @escaping (_IdentifiedView) -> R) -> EncoreTabWith<Self, R> { EncoreTabWith(base: self, change: change) }
     nonisolated public func badge(_ count: Int) -> some EncoreSwiftUIMissing::TabContent<TabValue> { with { $0.badge(count) } }
     nonisolated public func badge(_ label: Text?) -> some EncoreSwiftUIMissing::TabContent<TabValue> { with { $0.badge(label) } }
     nonisolated public func badge(_ key: LocalizedStringKey) -> some EncoreSwiftUIMissing::TabContent<TabValue> { with { $0.badge(key) } }
@@ -408,10 +408,18 @@ extension EncoreSwiftUIMissing::TabContent {
     nonisolated public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
         with { view in Group { if isEnabled { view.accessibilityIdentifier(identifier) } else { view } } }
     }
-    nonisolated public func accessibilityLabel(_ label: Text, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func accessibilityLabel(_ label: LocalizedStringKey, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func accessibilityHint(_ hint: Text, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func accessibilityValue(_ value: Text, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
+    nonisolated public func accessibilityLabel(_ label: Text, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityLabel(label) } else { view } } }
+    }
+    nonisolated public func accessibilityLabel(_ label: LocalizedStringKey, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityLabel(Text(label)) } else { view } } }
+    }
+    nonisolated public func accessibilityHint(_ hint: Text, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityHint(hint) } else { view } } }
+    }
+    nonisolated public func accessibilityValue(_ value: Text, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityValue(value) } else { view } } }
+    }
 }
 @available(iOS 17.0, *)
 extension TabView {

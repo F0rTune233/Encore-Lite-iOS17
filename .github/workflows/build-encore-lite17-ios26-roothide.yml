@@ -93,6 +93,10 @@ jobs:
           xcrun swiftc -parse-as-library -module-name EncoreSwiftUIMissing -O \
             "$RUNNER_TEMP/TabAdaptor.swift" tests/mobile/TabFields17.swift -o "$RUNNER_TEMP/check-tab"
           "$RUNNER_TEMP/check-tab"
+          sed -n '/^#define RUNTIME/,/^\/\/ MARK: - UIShape/p; /^RUNTIME(UITab)$/,/^\/\/ MARK: - UIFontTextStyle/p' shims/missing/uikit/UIKitClasses.m > "$RUNNER_TEMP/TabAPI17.inc"
+          xcrun clang -fobjc-arc -fblocks -DENCORE_SYSTEM=17 -iquote shims/missing/uikit -iquote "$RUNNER_TEMP" \
+            -framework Foundation tests/mobile/TabModel17.m tweak/ios17/compat/TabGroup17.m -o "$RUNNER_TEMP/check-tab-model"
+          "$RUNNER_TEMP/check-tab-model"
 
       - name: Test OS version routing, recurrence rules and AppSync Mach-O bounds
         timeout-minutes: 5

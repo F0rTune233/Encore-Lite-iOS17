@@ -747,24 +747,54 @@ extension View {
 
 @available(iOS 17.0, *)
 extension EncoreSwiftUIMissing::TabContent {
-    nonisolated public func accessibilityHint<S: StringProtocol>(_ hint: S, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func accessibilityHint(_ hintKey: LocalizedStringKey, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func accessibilityValue(_ valueKey: LocalizedStringKey, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func accessibilityValue<S: StringProtocol>(_ value: S, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func accessibilityInputLabels(_ inputLabels: [Text], isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func accessibilityInputLabels(_ inputLabelKeys: [LocalizedStringKey], isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func accessibilityInputLabels<S: StringProtocol>(_ inputLabels: [S], isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
+    nonisolated public func accessibilityHint<S: StringProtocol>(_ hint: S, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityHint(Text(verbatim: String(hint))) } else { view } } }
+    }
+    nonisolated public func accessibilityHint(_ hintKey: LocalizedStringKey, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityHint(Text(hintKey)) } else { view } } }
+    }
+    nonisolated public func accessibilityLabel<S: StringProtocol>(_ label: S, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityLabel(Text(verbatim: String(label))) } else { view } } }
+    }
+    nonisolated public func accessibilityValue(_ valueKey: LocalizedStringKey, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityValue(Text(valueKey)) } else { view } } }
+    }
+    nonisolated public func accessibilityValue<S: StringProtocol>(_ value: S, isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityValue(Text(verbatim: String(value))) } else { view } } }
+    }
+    nonisolated public func accessibilityInputLabels(_ inputLabels: [Text], isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityInputLabels(inputLabels) } else { view } } }
+    }
+    nonisolated public func accessibilityInputLabels(_ inputLabelKeys: [LocalizedStringKey], isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityInputLabels(inputLabelKeys.map { Text($0) }) } else { view } } }
+    }
+    nonisolated public func accessibilityInputLabels<S: StringProtocol>(_ inputLabels: [S], isEnabled: Bool = true) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { view in Group { if isEnabled { view.accessibilityInputLabels(inputLabels.map { Text(verbatim: String($0)) }) } else { view } } }
+    }
+    nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        let items = menuItems()
+        return with { $0.contextMenu { items } }
+    }
     nonisolated public func customizationBehavior(_ behavior: EncoreSwiftUIMissing::TabCustomizationBehavior, for placements: EncoreSwiftUIMissing::AdaptableTabBarPlacement...) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
     nonisolated public func defaultVisibility(_ visibility: Visibility, for placements: EncoreSwiftUIMissing::AdaptableTabBarPlacement...) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping ([T]) -> Void) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func popover<Content: View>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> Content) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func popover<Item: Identifiable, Content: View>(item: Binding<Item?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
+    nonisolated public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { $0.draggable(payload()) }
+    }
+    nonisolated public func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping ([T]) -> Void) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { $0.dropDestination(for: payloadType) { items, _ in action(items); return true } }
+    }
+    nonisolated public func popover<Content: View>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> Content) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { $0.popover(isPresented: isPresented, attachmentAnchor: attachmentAnchor, arrowEdge: arrowEdge ?? .top, content: content) }
+    }
+    nonisolated public func popover<Item: Identifiable, Content: View>(item: Binding<Item?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        with { $0.popover(item: item, attachmentAnchor: attachmentAnchor, arrowEdge: arrowEdge ?? .top, content: content) }
+    }
     nonisolated public func sectionActions<Content: View>(@ViewBuilder content: () -> Content) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
     nonisolated public func springLoadingBehavior(_ behavior: EncoreSwiftUIMissing::SpringLoadingBehavior) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
-    nonisolated public func swipeActions<T: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> T) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
+    nonisolated public func swipeActions<T: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> T) -> some EncoreSwiftUIMissing::TabContent<TabValue> {
+        let actions = content()
+        return with { $0.swipeActions(edge: edge, allowsFullSwipe: allowsFullSwipe) { actions } }
+    }
     nonisolated public func tabPlacement(_ placement: EncoreSwiftUIMissing::TabPlacement) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
 }
 

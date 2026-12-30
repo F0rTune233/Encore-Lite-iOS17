@@ -43,7 +43,9 @@ extension _ConditionalContent: StoreContent where TrueContent: StoreContent, Fal
 public struct TupleStoreContent<each Content: StoreContent>: StoreContent, Sendable {
     nonisolated(unsafe) let content: (repeat each Content)
     public var body: Never { return fatalError() }
-    public var _identifiedContent: IdentifiedStoreContent<TupleView<(repeat (each Content)._IdentifiedView)>> { fatalError() }
+    public var _identifiedContent: IdentifiedStoreContent<TupleView<(repeat (each Content)._IdentifiedView)>> {
+        IdentifiedStoreContent(view: TupleView((repeat (each content)._identifiedContent.view)))
+    }
     public typealias _IdentifiedView = TupleView<(repeat (each Content)._IdentifiedView)>
     public var _encoreNodes: [StoreNode] {
         var nodes: [StoreNode] = []

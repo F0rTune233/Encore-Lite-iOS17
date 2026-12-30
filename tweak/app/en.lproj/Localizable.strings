@@ -136,6 +136,7 @@
 "newer.ask" = "Update %@?";
 "newer.open" = "Open App Store";
 "newer.needs" = "%@ → %@, needs iOS %@";
+"newer.minimum27" = "This version requires iOS 27 or later. It may fail at launch because some required system APIs are missing. Consider keeping your current version.";
 "newer.warning" = "You have version %@.\nThe new version is %@ and needs iOS %@.\n\n1. Tap Update in the App Store.\n2. Wait a moment: Encore Lite decrypts the new version with the matching saved credential and patches it automatically. If it still shows as unpatched, come back here and tap Patch. It may not open before that.\n\nNot every app works after patching. The version you have now is noted under Previous Versions.";
 "versions" = "Previous Versions";
 "versions.id" = "%@ (version ID %@)";
