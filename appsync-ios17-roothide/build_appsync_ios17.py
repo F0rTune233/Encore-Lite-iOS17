@@ -24,7 +24,7 @@ from apple_platform import target_platform  # noqa: E402
 
 TIME = 1797984000
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
-VERSION = '118.0-ios17-roothide1'
+VERSION = '118.0-ios17-roothide2'
 
 CONTROL = f"""Package: ai.akemi.appsyncunified
 Name: AppSync Unified (iOS 17 RootHide)

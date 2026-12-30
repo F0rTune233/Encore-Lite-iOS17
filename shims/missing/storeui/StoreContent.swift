@@ -22,6 +22,29 @@ public struct StoreNode {
     var _encoreNodes: [StoreNode] { get }
 }
 public struct IdentifiedStoreContent<IdentifiedView: View> { let view: IdentifiedView }
+#if ENCORE_STOREUI17
+extension EncoreStoreContent17::StoreContent {
+    public var _identifiedContent: EncoreStoreContent17::IdentifiedStoreContent<some View> { EncoreStoreContent17::IdentifiedStoreContent(view: EmptyView()) }
+    public var _encoreNodes: [StoreNode] { Body.self == Never.self ? [] : body._encoreNodes }
+}
+extension Never: EncoreStoreContent17::StoreContent {
+    public typealias Body = Never
+    public var body: Never { fatalError() }
+}
+extension Optional: EncoreStoreContent17::StoreContent where Wrapped: EncoreStoreContent17::StoreContent {
+    public var body: Never { return fatalError() }
+    public var _identifiedContent: EncoreStoreContent17::IdentifiedStoreContent<some View> { EncoreStoreContent17::IdentifiedStoreContent(view: EmptyView()) }
+    public var _encoreNodes: [StoreNode] { self?._encoreNodes ?? [] }
+}
+extension _ConditionalContent: EncoreStoreContent17::StoreContent where TrueContent: EncoreStoreContent17::StoreContent, FalseContent: EncoreStoreContent17::StoreContent {
+    public var body: Never { return fatalError() }
+    public var _identifiedContent: EncoreStoreContent17::IdentifiedStoreContent<some View> { EncoreStoreContent17::IdentifiedStoreContent(view: EmptyView()) }
+    public var _encoreNodes: [StoreNode] {
+        for child in Mirror(reflecting: self).children.flatMap({ [$0.value] + Mirror(reflecting: $0.value).children.map(\.value) }) { if let content = child as? any EncoreStoreContent17::StoreContent { return content._encoreNodes } }
+        return []
+    }
+}
+#else
 extension StoreContent {
     public var _identifiedContent: IdentifiedStoreContent<some View> { IdentifiedStoreContent(view: EmptyView()) }
     public var _encoreNodes: [StoreNode] { Body.self == Never.self ? [] : body._encoreNodes }
@@ -40,6 +63,7 @@ extension _ConditionalContent: StoreContent where TrueContent: StoreContent, Fal
         return []
     }
 }
+#endif
 public struct TupleStoreContent<each Content: StoreContent>: StoreContent, Sendable {
     nonisolated(unsafe) let content: (repeat each Content)
     public var body: Never { return fatalError() }
@@ -83,17 +107,17 @@ public struct SubscriptionStoreContentView<Content: StoreContent>: View, Sendabl
 }
 #if ENCORE_STOREUI17
 extension SubscriptionStoreView {
-    nonisolated public init<C: StoreContent>(groupID: String, visibleRelationships: Product.SubscriptionRelationship = .all, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> {
+    nonisolated public init<C: EncoreStoreContent17::StoreContent>(groupID: String, visibleRelationships: Product.SubscriptionRelationship = .all, @EncoreStoreContent17::StoreContentBuilder content: () -> C) where Content == EncoreStoreContent17::SubscriptionStoreContentView<C> {
         let built = content()
-        self.init(groupID: groupID, visibleRelationships: visibleRelationships, marketingContent: { SubscriptionStoreContentView(content: built) })
+        self.init(groupID: groupID, visibleRelationships: visibleRelationships, marketingContent: { EncoreStoreContent17::SubscriptionStoreContentView(content: built) })
     }
-    nonisolated public init<C: StoreContent>(subscriptions: some Collection<Product>, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> {
+    nonisolated public init<C: EncoreStoreContent17::StoreContent>(subscriptions: some Collection<Product>, @EncoreStoreContent17::StoreContentBuilder content: () -> C) where Content == EncoreStoreContent17::SubscriptionStoreContentView<C> {
         let built = content()
-        self.init(subscriptions: subscriptions, marketingContent: { SubscriptionStoreContentView(content: built) })
+        self.init(subscriptions: subscriptions, marketingContent: { EncoreStoreContent17::SubscriptionStoreContentView(content: built) })
     }
-    nonisolated public init<C: StoreContent>(productIDs: some Collection<Product.ID>, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> {
+    nonisolated public init<C: EncoreStoreContent17::StoreContent>(productIDs: some Collection<Product.ID>, @EncoreStoreContent17::StoreContentBuilder content: () -> C) where Content == EncoreStoreContent17::SubscriptionStoreContentView<C> {
         let built = content()
-        self.init(productIDs: productIDs, marketingContent: { SubscriptionStoreContentView(content: built) })
+        self.init(productIDs: productIDs, marketingContent: { EncoreStoreContent17::SubscriptionStoreContentView(content: built) })
     }
 }
 #else
@@ -221,17 +245,35 @@ public struct SubscriptionOptionGroupStyleOutput {}
 public struct AutomaticSubscriptionOptionGroupStyle: SubscriptionOptionGroupStyle { public init() {}; public func _transformStyle(_ style: inout SubscriptionOptionGroupStyleOutput) {} }
 public struct TabsSubscriptionOptionGroupStyle: SubscriptionOptionGroupStyle { public init() {}; public func _transformStyle(_ style: inout SubscriptionOptionGroupStyleOutput) {} }
 public struct LinksSubscriptionOptionGroupStyle: SubscriptionOptionGroupStyle { public init() {}; public func _transformStyle(_ style: inout SubscriptionOptionGroupStyleOutput) {} }
+#if ENCORE_STOREUI17
+extension EncoreStoreContent17::SubscriptionOptionGroupStyle where Self == AutomaticSubscriptionOptionGroupStyle { public static var automatic: Self { Self() } }
+extension EncoreStoreContent17::SubscriptionOptionGroupStyle where Self == TabsSubscriptionOptionGroupStyle { public static var tabs: Self { Self() } }
+extension EncoreStoreContent17::SubscriptionOptionGroupStyle where Self == LinksSubscriptionOptionGroupStyle { public static var links: Self { Self() } }
+#else
 extension SubscriptionOptionGroupStyle where Self == AutomaticSubscriptionOptionGroupStyle { public static var automatic: Self { Self() } }
 extension SubscriptionOptionGroupStyle where Self == TabsSubscriptionOptionGroupStyle { public static var tabs: Self { Self() } }
 extension SubscriptionOptionGroupStyle where Self == LinksSubscriptionOptionGroupStyle { public static var links: Self { Self() } }
+#endif
+#if ENCORE_STOREUI17
+extension View { nonisolated public func subscriptionStoreOptionGroupStyle(_ style: some EncoreStoreContent17::SubscriptionOptionGroupStyle) -> some View { self } }
+extension EncoreStoreContent17::StoreContent {
+    nonisolated private func same() -> some EncoreStoreContent17::StoreContent { self }
+    public func subscriptionStoreOptionGroupStyle(_ style: some EncoreStoreContent17::SubscriptionOptionGroupStyle) -> some EncoreStoreContent17::StoreContent { same() }
+    nonisolated public func storeButton(_ visibility: Visibility, for buttonKinds: StoreButtonKind...) -> some EncoreStoreContent17::StoreContent { same() }
+    nonisolated public func subscriptionStoreControlBackground(_ backgroundStyle: some ShapeStyle) -> some EncoreStoreContent17::StoreContent { same() }
+    nonisolated public func subscriptionStoreControlBackground(_ backgroundStyle: SubscriptionStoreControlBackground) -> some EncoreStoreContent17::StoreContent { same() }
+    nonisolated public func subscriptionStorePickerItemBackground(_ backgroundStyle: some ShapeStyle) -> some EncoreStoreContent17::StoreContent { same() }
+    nonisolated public func subscriptionStorePickerItemBackground(_ backgroundStyle: some ShapeStyle, in shape: some Shape) -> some EncoreStoreContent17::StoreContent { same() }
+    nonisolated public func subscriptionStoreButtonLabel(_ label: SubscriptionStoreButtonLabel) -> some EncoreStoreContent17::StoreContent { same() }
+    public func productDescription(_ visibility: Visibility) -> some EncoreStoreContent17::StoreContent { same() }
+}
+#else
 extension View { nonisolated public func subscriptionStoreOptionGroupStyle(_ style: some SubscriptionOptionGroupStyle) -> some View { self } }
 extension StoreContent {
     nonisolated private func same() -> some StoreContent { self }
     public func subscriptionStoreOptionGroupStyle(_ style: some SubscriptionOptionGroupStyle) -> some StoreContent { same() }
     nonisolated public func storeButton(_ visibility: Visibility, for buttonKinds: StoreButtonKind...) -> some StoreContent { same() }
-    #if !ENCORE_STOREUI17
     nonisolated public func subscriptionStoreControlStyle<S: SubscriptionStoreControlStyle>(_ style: S, placement: S.Placement = .automatic) -> some StoreContent { same() }
-    #endif
     nonisolated public func subscriptionStoreControlBackground(_ backgroundStyle: some ShapeStyle) -> some StoreContent { same() }
     nonisolated public func subscriptionStoreControlBackground(_ backgroundStyle: SubscriptionStoreControlBackground) -> some StoreContent { same() }
     nonisolated public func subscriptionStorePickerItemBackground(_ backgroundStyle: some ShapeStyle) -> some StoreContent { same() }
@@ -239,3 +281,4 @@ extension StoreContent {
     nonisolated public func subscriptionStoreButtonLabel(_ label: SubscriptionStoreButtonLabel) -> some StoreContent { same() }
     public func productDescription(_ visibility: Visibility) -> some StoreContent { same() }
 }
+#endif
