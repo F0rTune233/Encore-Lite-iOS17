@@ -55,7 +55,6 @@ MODULES = [
     ('EncoreIntents', ['mobile/StoreKitTransactions.swift'], None, []),
     ('EncoreTraits17', ['../tweak/ios17/compat/Traits17.swift'], 'UIKit', []),
     ('EncoreStoreAdditions', ['missing/uikit/StoreKitAdditions.swift'], None, []),
-    ('EncoreStoreContent17', ['missing/storeui/StoreContent.swift'], '_StoreKit_SwiftUI', ['-DENCORE_STOREUI17', '-enable-experimental-feature', 'ModuleSelector']),
     ('EncoreLockedCamera', ['../tweak/ios17/compat/LockedCamera17.swift'], 'LockedCameraCapture', []),
     ('EncoreParameterDefaults', ['intents/ParameterDefaults.swift'], None, []),
     ('EncoreParameters', ['intents/Parameters.swift'], None, []),
@@ -567,6 +566,46 @@ def pack_names(run, objects):       # compat/PackNames17.cpp with a private copy
     return run('PackNames17', ['ld', '-r', '-arch', 'arm64', '-exported_symbol', '_encore_pack_conformances', *parts, '-o', out])
 
 
+def store_content(run, objects):      # missing/storeui/StoreContent.swift
+    # The iOS 26 SDK's _StoreKit_SwiftUI already conforms Never/Optional/_ConditionalContent to
+    # StoreContent with an iOS 18 _IdentifiedView opaque type, blocking our own StoreContent
+    # conformances. Strip only those StoreContent extensions from a private copy of its interface,
+    # keeping native iOS 17.0 SubscriptionStoreView and marketing/button types intact.
+    plain = REF.parent / 'storekit-plain'
+    candidates = [
+        (True, Path(SDK) / 'System/Library/Frameworks/_StoreKit_SwiftUI.framework/Modules/_StoreKit_SwiftUI.swiftmodule'),
+        (False, Path(SDK) / 'usr/lib/swift/_StoreKit_SwiftUI.swiftmodule'),
+    ]
+    found = None
+    for is_fw, moddir in candidates:
+        for name in ('arm64-apple-ios.swiftinterface', 'arm64e-apple-ios.swiftinterface'):
+            p = moddir / name
+            if p.exists():
+                found = (is_fw, p)
+                break
+        if found: break
+    if not found: return 'EncoreStoreContent17', 1, 'error: no _StoreKit_SwiftUI interface for iOS in the SDK'
+    is_fw, source = found
+    if is_fw:
+        home = plain / '_StoreKit_SwiftUI.framework/Modules/_StoreKit_SwiftUI.swiftmodule'
+        search_flag = ['-F', plain]
+    else:
+        home = plain / '_StoreKit_SwiftUI.swiftmodule'
+        search_flag = ['-I', plain]
+    home.mkdir(parents=True, exist_ok=True)
+    block = re.compile(r'(?m)(?:^@[^\n]+\n)*^extension (?:(?:Swift|SwiftUI)(?:\.|::))?(?:Never|Optional|_ConditionalContent)\b[^\n]*\{(?:\n(?!\}).*)*\n\}$')
+    text = block.sub(lambda m: '' if ('StoreContent' in m.group(0) or '_IdentifiedView' in m.group(0)) else m.group(0), source.read_text())
+    dst = home / source.name
+    if not dst.exists() or dst.read_text() != text: dst.write_text(text)
+    objects['EncoreStoreContent17'] = OUT / 'EncoreStoreContent17.o'
+    return run('EncoreStoreContent17', [*SWIFT, *search_flag, '-module-cache-path', plain / 'cache',
+                                        '-DENCORE_STOREUI17', '-enable-experimental-feature', 'ModuleSelector',
+                                        '-module-name', 'EncoreStoreContent17',
+                                        '-Xfrontend', '-module-abi-name', '-Xfrontend', '_StoreKit_SwiftUI',
+                                        '-emit-object', SHIMS / 'missing/storeui/StoreContent.swift',
+                                        '-o', objects['EncoreStoreContent17']])
+
+
 def enumerated(run, objects):         # compat/Enumerated26.swift
     # The SDK's Swift module has these conformances itself, which leaves no room for another: they are
     # taken out of a copy of its interface. Swift 6.4 writes Swift::EnumeratedSequence there, older ones
@@ -639,6 +678,7 @@ def main():
             *(f for v in ('5.9', '6.0', '6.1', '6.2') for f in ('-Xfrontend', '-define-availability', '-Xfrontend', 'SwiftStdlib %s:iOS 17.0' % v)),
             '-emit-object', ROOT / 'scripts/modern/swiftrt/proto/StdlibInternals.swift', *ranges, SHIMS / 'missing/runtime/RangeSetOperations.swift', '-o', objects['RangeSet']]))
         jobs.append(pool.submit(pack_names, run, objects))
+        jobs.append(pool.submit(store_content, run, objects))
         if IOS26:
             jobs.append(pool.submit(ios26_runtime, run, objects))
             jobs.append(pool.submit(enumerated, run, objects))
