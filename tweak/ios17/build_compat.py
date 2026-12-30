@@ -568,6 +568,7 @@ def pack_names(run, objects):       # compat/PackNames17.cpp with a private copy
 
 def _strip_post17_swiftinterface(text):
     post17 = re.compile(r'\biOS(?:\s+|\s*,\s*introduced:\s*)(?:1[89]|[2-9]\d)\b')
+    decl_kw = re.compile(r'\b(?:public|internal|open|private|fileprivate|extension|struct|class|enum|protocol|typealias|associatedtype|func|var|let|init|subscript|static|override|convenience|required|actor)\b')
     lines = text.splitlines(keepends=True)
     out, i, n = [], 0, len(lines)
     while i < n:
@@ -578,14 +579,13 @@ def _strip_post17_swiftinterface(text):
             has_post17 = False
             while j < n:
                 s = lines[j].lstrip()
-                if s.startswith('@') and (len(lines[j]) - len(s)) == indent:
+                if s.startswith('@') and (len(lines[j]) - len(s)) == indent and not decl_kw.search(s):
                     if s.startswith('@available(') and post17.search(s):
                         has_post17 = True
                     j += 1
                 else:
                     break
             if has_post17 and j < n:
-                # Skip the full declaration following the attribute header.
                 brace = paren = 0
                 k = j
                 while k < n:
