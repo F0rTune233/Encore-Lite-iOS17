@@ -4,7 +4,24 @@ import SwiftUI
 #if canImport(UIKit)
 import UIKit
 #endif
-@_spi(Reflection) import Swift
+// The SDK's public Swift interface omits the _forEachField SPI. Use the
+// reflection entry points that back it, all present in the 17.0 runtime.
+// Field info follows swift/shims/Reflection.h (_FieldReflectionMetadata).
+private struct EncoreTabFieldInfo17 {
+    var name: UnsafePointer<CChar>?
+    var releaseName: (@convention(c) (UnsafePointer<CChar>?) -> Void)?
+    var strong = false
+    var mutable = false
+}
+@_silgen_name("swift_getMetadataKind")
+private func encoreTabKind17(_ type: Any.Type) -> UInt
+@_silgen_name("swift_reflectionMirror_recursiveCount")
+private func encoreTabCount17(_ type: Any.Type) -> Int
+@_silgen_name("swift_reflectionMirror_recursiveChildOffset")
+private func encoreTabOffset17(_ type: Any.Type, _ index: Int) -> Int
+@_silgen_name("swift_reflectionMirror_recursiveChildMetadata")
+private func encoreTabType17(_ type: Any.Type, _ index: Int,
+                             _ info: UnsafeMutablePointer<EncoreTabFieldInfo17>) -> Any.Type
 
 @available(iOS 17.0, *)
 @MainActor @preconcurrency public protocol TabContent<TabValue> {
@@ -31,12 +48,18 @@ private struct EncoreTabFields17<Value>: DynamicProperty {
         }
         // Reflect the value type only. Do not traverse referenced objects or
         // child views, whose properties belong to a different graph node.
-        _ = _forEachField(of: Value.self) { _, position, field, _ in
-            if let property = field as? any DynamicProperty.Type {
-                property._makeProperty(in: &buffer, container: container,
-                                       fieldOffset: base + position, inputs: &inputs)
-            }
-            return true
+        guard encoreTabKind17(Value.self) == 0x200 else { return } // struct
+        let count = encoreTabCount17(Value.self)
+        guard count > 0 else { return }
+        for index in 0..<count {
+            var info = EncoreTabFieldInfo17()
+            let field = encoreTabType17(Value.self, index, &info)
+            defer { info.releaseName?(info.name) }
+            guard info.strong, let property = field as? any DynamicProperty.Type else { continue }
+            let position = encoreTabOffset17(Value.self, index)
+            guard position >= 0, position <= MemoryLayout<Value>.size else { continue }
+            property._makeProperty(in: &buffer, container: container,
+                                   fieldOffset: base + position, inputs: &inputs)
         }
     }
 }
