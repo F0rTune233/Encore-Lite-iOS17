@@ -11,6 +11,11 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 
+#if ENCORE_SYSTEM == 17
+#import <QuartzCore/QuartzCore.h>
+#include "UIKitInteraction17.inc"
+#endif
+
 enum {
     kVoid, kObject, kInteger, kDouble, kPoint, kSize, kRect, kInsets,
     kSetObject, kSetInteger, kGetObject, kGetInteger, kBoolean, kSetBool, kGetBool,
@@ -142,6 +147,15 @@ static void installMissingUIKitSelectors(void) {
             class_addMethod(traits, @selector(valueForCGFloatTrait:), (IMP)encoreNoTraitFloat, "d@:@");
     }
     struct { const char *className, *selector; IMP imp; const char *types; } explicitOnes[] = {
+#if ENCORE_SYSTEM == 17
+        {"UIImpactFeedbackGenerator", "impactOccurredAtLocation:", (IMP)impact17, "v@:{CGPoint=dd}"},
+        {"UIImpactFeedbackGenerator", "impactOccurredWithIntensity:atLocation:", (IMP)impactIntensity17, "v@:d{CGPoint=dd}"},
+        {"UISelectionFeedbackGenerator", "selectionChangedAtLocation:", (IMP)selection17, "v@:{CGPoint=dd}"},
+        {"UINotificationFeedbackGenerator", "notificationOccurred:atLocation:", (IMP)notification17, "v@:q{CGPoint=dd}"},
+        {"UIWindowScene", "displayLinkWithTarget:selector:", (IMP)sceneLink17, "@@:@:"},
+        {"UIListContentConfiguration", "alpha", (IMP)listAlpha17, "d@:"},
+        {"UIListContentConfiguration", "setAlpha:", (IMP)setListAlpha17, "v@:d"},
+#endif
         {"UIView", "updateTraitsIfNeeded", (IMP)encoreNothing, "v@:"},
         {"UIViewController", "updateTraitsIfNeeded", (IMP)encoreNothing, "v@:"},
         {"UIControl", "performPrimaryAction", (IMP)encorePerformPrimaryAction, "v@:"},

@@ -97,6 +97,8 @@ jobs:
           xcrun clang -fobjc-arc -fblocks -DENCORE_SYSTEM=17 -iquote shims/missing/uikit -iquote "$RUNNER_TEMP" \
             -framework Foundation tests/mobile/TabModel17.m tweak/ios17/compat/TabGroup17.m -o "$RUNNER_TEMP/check-tab-model"
           "$RUNNER_TEMP/check-tab-model"
+          xcrun clang -fobjc-arc -fblocks -framework Foundation -framework CoreGraphics tests/mobile/Interaction17.m -o "$RUNNER_TEMP/check-interactions"
+          "$RUNNER_TEMP/check-interactions"
           {
             echo 'import SwiftUI'
             sed -n '/^public struct TabViewCustomization:/,/^\/\/ MARK: - Tab customization environment/p' shims/missing/swiftui/Rest.swift
