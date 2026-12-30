@@ -13,12 +13,20 @@ non-sensitive content before relying on it. See [glass limitations](docs/IOS17.m
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.57](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.57) is
+[v0.5.7-ios17.0-ios26.58](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.58) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.58
+
+Standard sheets gain a backing during presentation and toolbar buttons refresh while the sheet moves.
+This update also improves text edits, navigation subtitles and login cancellation. It removes temporary
+app-specific diagnostics. See [implementation and limitations](docs/IOS17.md#panel-layout-and-swift-metadata-in-ios2658).
+The [previous build](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.57)
+remains available for rollback.
 
 ## What changed in ios26.57
 
