@@ -783,6 +783,8 @@ public struct ToolbarSpacer: ToolbarContent, CustomizableToolbarContent {
 // inherit a previous SwiftUI row's visibility setting.
 @objc(EncoreExplicitBarSurface17)
 private final class ExplicitBarSurface17: UIView {
+    var lastScheme: ColorScheme?
+    var lastSize: DynamicTypeSize?
     override func willMove(toSuperview newSuperview: UIView?) {
         invalidateBar()
         super.willMove(toSuperview: newSuperview)
@@ -791,7 +793,7 @@ private final class ExplicitBarSurface17: UIView {
         super.didMoveToWindow()
         invalidateBar()
     }
-    private func invalidateBar() {
+    fileprivate func invalidateBar() {
         var parent = superview
         while let view = parent {
             if view is UINavigationBar || view is UIToolbar { view.setNeedsLayout(); return }
@@ -807,7 +809,16 @@ private struct ExplicitBarProbe17: UIViewRepresentable {
         marker.accessibilityElementsHidden = true
         return marker
     }
-    func updateUIView(_ view: ExplicitBarSurface17, context: Context) {}
+    func updateUIView(_ view: ExplicitBarSurface17, context: Context) {
+        // A toolbar item may be reused without moving to another window.
+        let scheme = context.environment.colorScheme
+        let size = context.environment.dynamicTypeSize
+        if view.lastScheme != scheme || view.lastSize != size {
+            view.lastScheme = scheme
+            view.lastSize = size
+            view.invalidateBar()
+        }
+    }
 }
 
 private struct EncoreBarItem {

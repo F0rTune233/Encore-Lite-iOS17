@@ -167,15 +167,18 @@ extension ScrollTargetBehavior {
 @available(iOS 17.0, *)
 private final class EncorePositionView: UIView {
     var position: ScrollPosition?
+    private var waiting: NSKeyValueObservation?
     private var applied: ScrollPosition?
 
     func apply(_ next: ScrollPosition, animated: Bool) {
+        if position != next { waiting = nil }
         position = next
         DispatchQueue.main.async { [weak self] in self?.scroll(animated: animated) }
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        waiting = nil
         if window != nil { DispatchQueue.main.async { [weak self] in self?.scroll(animated: false) } }
     }
 
@@ -206,9 +209,17 @@ private final class EncorePositionView: UIView {
     private func scroll(animated: Bool) {
         guard window != nil, let position, position != applied, !position.byUser, let scroll = findScrollView() else { return }
         if scroll.contentSize == .zero && position.identifier == nil {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.scroll(animated: animated) }
+            // Empty lists can remain empty indefinitely. Observe only while
+            // a request is outstanding instead of polling the main queue.
+            if waiting == nil {
+                waiting = scroll.observe(\.contentSize, options: [.new]) { [weak self] _, change in
+                    guard let size = change.newValue, size != .zero else { return }
+                    DispatchQueue.main.async { self?.scroll(animated: animated) }
+                }
+            }
             return
         }
+        waiting = nil
         let first = applied == nil
         applied = position
         let inset = scroll.adjustedContentInset
@@ -246,7 +257,7 @@ private struct EncorePositionProbe: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: EncorePositionView, context: Context) {
-        view.apply(position, animated: context.transaction.animation != nil)
+        view.apply(position, animated: context.transaction.animation != nil && !context.transaction.disablesAnimations && !UIAccessibility.isReduceMotionEnabled)
     }
 }
 
@@ -336,11 +347,26 @@ public struct ScrollContentOffsetAdjustmentBehavior {
 }
 @available(iOS 17.0, *)
 extension Transaction {
+    #if ENCORE_IOS26
+    private enum PreserveVelocity17: SwiftUI.TransactionKey { static let defaultValue = false }
+    private enum OffsetAdjustment17: SwiftUI.TransactionKey {
+        static let defaultValue = EncoreSwiftUIMissing::ScrollContentOffsetAdjustmentBehavior.automatic
+    }
+    public var scrollPositionUpdatePreservesVelocity: Bool {
+        get { self[PreserveVelocity17.self] }
+        set { self[PreserveVelocity17.self] = newValue }
+    }
+    public var scrollContentOffsetAdjustmentBehavior: EncoreSwiftUIMissing::ScrollContentOffsetAdjustmentBehavior {
+        get { self[OffsetAdjustment17.self] }
+        set { self[OffsetAdjustment17.self] = newValue }
+    }
+    #else
     public var scrollTargetAnchor: UnitPoint? { get { nil } set {} }
     public var scrollPositionUpdatePreservesVelocity: Bool { get { false } set {} }
     public var scrollContentOffsetAdjustmentBehavior: EncoreSwiftUIMissing::ScrollContentOffsetAdjustmentBehavior {
         get { .automatic } set {}
     }
+    #endif
 }
 
 // ScrollGeometry's public memberwise initializer. The type lives in shims/subviews/ScrollGeometry.swift and is

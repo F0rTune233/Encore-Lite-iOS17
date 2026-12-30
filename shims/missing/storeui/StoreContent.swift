@@ -23,18 +23,36 @@ public struct StoreNode {
 }
 public struct IdentifiedStoreContent<IdentifiedView: View> { let view: IdentifiedView }
 extension StoreContent {
+    #if ENCORE_STOREUI17
+    public var _identifiedContent: IdentifiedStoreContent<some View> {
+        IdentifiedStoreContent(view: StoreDescriptions17(nodes: _encoreNodes, products: []))
+    }
+    #else
     public var _identifiedContent: IdentifiedStoreContent<some View> { IdentifiedStoreContent(view: EmptyView()) }
+    #endif
     public var _encoreNodes: [StoreNode] { Body.self == Never.self ? [] : body._encoreNodes }
 }
 extension Never: StoreContent { public typealias Body = Never }
 extension Optional: StoreContent where Wrapped: StoreContent {
     public var body: Never { return fatalError() }
+    #if ENCORE_STOREUI17
+    public var _identifiedContent: IdentifiedStoreContent<some View> {
+        IdentifiedStoreContent(view: StoreDescriptions17(nodes: _encoreNodes, products: []))
+    }
+    #else
     public var _identifiedContent: IdentifiedStoreContent<some View> { IdentifiedStoreContent(view: EmptyView()) }
+    #endif
     public var _encoreNodes: [StoreNode] { self?._encoreNodes ?? [] }
 }
 extension _ConditionalContent: StoreContent where TrueContent: StoreContent, FalseContent: StoreContent {
     public var body: Never { return fatalError() }
+    #if ENCORE_STOREUI17
+    public var _identifiedContent: IdentifiedStoreContent<some View> {
+        IdentifiedStoreContent(view: StoreDescriptions17(nodes: _encoreNodes, products: []))
+    }
+    #else
     public var _identifiedContent: IdentifiedStoreContent<some View> { IdentifiedStoreContent(view: EmptyView()) }
+    #endif
     public var _encoreNodes: [StoreNode] {
         for child in Mirror(reflecting: self).children.flatMap({ [$0.value] + Mirror(reflecting: $0.value).children.map(\.value) }) { if let content = child as? any StoreContent { return content._encoreNodes } }
         return []
@@ -76,14 +94,66 @@ private enum Choice<First, Second> {
 public struct SubscriptionStoreContentView<Content: StoreContent>: View, Sendable {
     nonisolated(unsafe) let content: Content
     #if ENCORE_STOREUI17
+    nonisolated(unsafe) var products: [Product] = []
+    nonisolated(unsafe) var productIDs: [Product.ID] = []
+    @State var loaded: [Product] = []
+
+    // Only supply descriptive content. The enclosing iOS 17
+    // SubscriptionStoreView owns its product controls and price display.
     public var body: some View {
-        content._encoreNodes.flatMap { $0.groups([]) }.compactMap(\.marketing).first ?? AnyView(EmptyView())
+        let available = products.isEmpty ? loaded.filter { productIDs.contains($0.id) } : products
+        return StoreDescriptions17(nodes: content._encoreNodes, products: available)
+            .task(id: productIDs) {
+                guard !productIDs.isEmpty else { return }
+                do {
+                    let fetched = try await Product.products(for: productIDs)
+                    try Task.checkCancellation()
+                    loaded = productIDs.compactMap { key in fetched.first { $0.id == key } }
+                } catch {
+                    if !Task.isCancelled { loaded = [] }
+                }
+            }
     }
     #else
     public var body: some View { AutomaticSubscriptionStoreMarketingContent() }
     #endif
 }
 #if ENCORE_STOREUI17
+private struct StoreDescriptions17: View {
+    let nodes: [StoreNode]
+    let products: [Product]
+
+    private func sections(_ sections: [StoreNode.Section], products: [Product]) -> some View {
+        ForEach(sections.indices, id: \.self) { index in
+            let section = sections[index]
+            if products.isEmpty || products.contains(where: section.isIncluded) {
+                section.header
+                section.footer
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(nodes.indices, id: \.self) { index in
+                let node = nodes[index]
+                let groups = node.groups(products)
+                sections(node.sections, products: products)
+                ForEach(groups.indices, id: \.self) { i in
+                    let group = groups[i]
+                    let matches = products.filter(group.isIncluded)
+                    if products.isEmpty || !matches.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            group.label.font(.headline)
+                            group.marketing
+                            sections(group.sections, products: matches)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 extension SubscriptionStoreView {
     nonisolated public init<C: StoreContent>(groupID: String, visibleRelationships: Product.SubscriptionRelationship = .all, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> {
         let built = content()
@@ -91,11 +161,13 @@ extension SubscriptionStoreView {
     }
     nonisolated public init<C: StoreContent>(subscriptions: some Collection<Product>, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> {
         let built = content()
-        self.init(subscriptions: subscriptions, marketingContent: { SubscriptionStoreContentView(content: built) })
+        let plans = Array(subscriptions)
+        self.init(subscriptions: plans, marketingContent: { SubscriptionStoreContentView(content: built, products: plans) })
     }
     nonisolated public init<C: StoreContent>(productIDs: some Collection<Product.ID>, @StoreContentBuilder content: () -> C) where Content == SubscriptionStoreContentView<C> {
         let built = content()
-        self.init(productIDs: productIDs, marketingContent: { SubscriptionStoreContentView(content: built) })
+        let ids = Array(productIDs)
+        self.init(productIDs: ids, marketingContent: { SubscriptionStoreContentView(content: built, productIDs: ids) })
     }
 }
 #else
@@ -116,7 +188,13 @@ extension SubscriptionStoreView {
 public struct SubscriptionOptionSection<Header: View, Content: StoreContent, Footer: View>: StoreContent, Sendable {
     nonisolated(unsafe) let section: StoreNode.Section
     public var body: Never { return fatalError() }
+    #if ENCORE_STOREUI17
+    public var _identifiedContent: IdentifiedStoreContent<some View> {
+        IdentifiedStoreContent(view: StoreDescriptions17(nodes: _encoreNodes, products: []))
+    }
+    #else
     public var _identifiedContent: IdentifiedStoreContent<some View> { IdentifiedStoreContent(view: EmptyView()) }
+    #endif
     public var _encoreNodes: [StoreNode] { [StoreNode(sections: [section])] }
 }
 extension SubscriptionOptionSection where Content == Never {
@@ -145,7 +223,13 @@ public struct SubscriptionOptionGroup<Content: StoreContent, Label: View, Market
         self.init(isIncluded: nil, content: content(), label: label(), marketing: marketingContent())
     }
     public var body: Never { return fatalError() }
+    #if ENCORE_STOREUI17
+    public var _identifiedContent: IdentifiedStoreContent<some View> {
+        IdentifiedStoreContent(view: StoreDescriptions17(nodes: _encoreNodes, products: []))
+    }
+    #else
     public var _identifiedContent: IdentifiedStoreContent<some View> { IdentifiedStoreContent(view: EmptyView()) }
+    #endif
     public var _encoreNodes: [StoreNode] {
         let sections = content?._encoreNodes.flatMap(\.sections) ?? []
         let test = isIncluded ?? { product in sections.contains { $0.isIncluded(product) } }
@@ -190,7 +274,13 @@ public struct SubscriptionOptionGroupSet<GroupID: Hashable, Label: View, Marketi
         self.init(groupedBy: transform, label: label, optionalMarketing: nil)
     }
     public var body: Never { return fatalError() }
+    #if ENCORE_STOREUI17
+    public var _identifiedContent: IdentifiedStoreContent<some View> {
+        IdentifiedStoreContent(view: StoreDescriptions17(nodes: _encoreNodes, products: []))
+    }
+    #else
     public var _identifiedContent: IdentifiedStoreContent<some View> { IdentifiedStoreContent(view: EmptyView()) }
+    #endif
     public var _encoreNodes: [StoreNode] {
         let (transform, label, marketing) = (transform, label, marketing)
         return [StoreNode(makeGroups: { products in

@@ -111,6 +111,8 @@ extension SwiftUI.Section: SectionSource where Parent: View, Content: View, Foot
         guard let header = mirror.descendant("header") as? Parent,
               let content = mirror.descendant("content") as? Content,
               let footer = mirror.descendant("footer") as? Footer else { return nil }
+        let expanded = mirror.descendant("isExpanded") as? Binding<Bool>
+        if expanded?.wrappedValue == false { return (header, EmptyView(), footer) }
         return (header, content, footer)
     }
 }

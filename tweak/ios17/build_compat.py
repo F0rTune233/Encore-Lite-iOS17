@@ -16,6 +16,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent.parent / 'scripts')]
 import compat_symbols
 from without_dups import without_dups
 from salvage import salvage, type_names
+from native17 import project, verify_native
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 IOS26 = '--ios26' in sys.argv
@@ -115,7 +116,6 @@ EDITS = {
         (r'UIView\.LayoutRegion\b', 'UIView.EncoreUIKit26::LayoutRegion'),
         (r'controlsKey\(\)', 'UnsafeRawPointer(UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1))'),
     ],
-    'missing/uikit/UIKitSwift.swift': [(r'(?s)// MARK: - UIPresentationController\.traitOverrides.*?(?=\n// MARK:)', '')],
     'missing/swiftui/Mesh.swift': [(r'EncoreSwiftUIMissing::Resolved', 'Resolved')],
     'missing/swiftui/SmallValues.swift': [(r'EncoreSwiftUIMissing::Resolved', 'Resolved')],
     # Nor has it CustomHoverEffect: nothing here hovers.
@@ -136,11 +136,11 @@ private func makePeriod(_ unit: Product.SubscriptionPeriod.Unit, _ value: Int) -
 def folder(name, *without): return [str(p.relative_to(SHIMS)) for p in sorted((SHIMS / name).glob('*.swift')) if p.stem not in without]
 # What only makes iOS 16 behave like 17 is not among them (observation in windows and representables, scroll targets).
 SALVAGED = [
-    ('EncoreSwiftUIMissing', folder('missing/swiftui', 'Controls', 'IntentControls', 'Styles', 'MapKitContent', 'StoreKitSubscriptions'), 'SwiftUI', []),
-    ('EncoreViews', folder('subviews', 'Concurrency', 'MobileModifiers', 'RepresentableTracking', 'ScrollTargets', 'MobileWindow', 'Window'), 'SwiftUI', ['-DENCORE_MOBILE']),
-    ('CoreLocationSeam', ['location/LocationSessions.swift', 'location/Monitor.swift'], 'CoreLocation', ['-import-objc-header', str(SHIMS / 'location/LocationSessions.h')]),
+    ('EncoreSwiftUIMissing', folder('missing/swiftui', 'Animators', 'AnimatorModifiers', 'Keyframes', 'Shaders', 'ShaderEffects', 'Unavailable', 'Controls', 'IntentControls', 'Styles', 'MapKitContent', 'StoreKitSubscriptions'), 'SwiftUI', []),
+    ('EncoreViews', folder('subviews', 'MobileButton', 'Symbols', 'Section', 'Older16', 'ScrollTransitions', 'MobileWidgetBackground', 'Concurrency', 'MobileModifiers', 'RepresentableTracking', 'ScrollTargets', 'MobileWindow', 'Window'), 'SwiftUI', ['-DENCORE_MOBILE']),
+    ('CoreLocationSeam', ['location/LocationSessions.swift'], 'CoreLocation', ['-import-objc-header', str(SHIMS / 'location/LocationSessions.h')]),
     ('EncoreChartsMissing', ['missing/frameworks/Charts.swift', 'missing/frameworks/ChartsPlots.swift'], 'Charts', []),
-    ('EncoreStoreUI', folder('missing/storeui', 'StoreKitMore', 'StoreContent') + ['missing/swiftui/StoreKitSubscriptions.swift'], '_StoreKit_SwiftUI', []),
+    ('EncoreStoreUI', ['../tweak/ios17/compat/StoreControls17.swift'], '_StoreKit_SwiftUI', []),
     ('EncoreStoreKitMore', ['missing/storeui/StoreKitMore.swift'], 'StoreKit', []),
     # MapContent and scrollable Charts are native in 17.0. Both old adapters target 16 only.
     ('EncoreMore17', ['../tweak/ios17/compat/More17.swift'], 'SwiftUI', []),
@@ -159,7 +159,7 @@ SALVAGED = [
     ('EncoreWebSignIn', ['../tweak/ios17/compat/WebSignIn17.swift'], '_AuthenticationServices_SwiftUI', []),
     ('EncoreConcurrencyMore', ['missing/runtime/ConcurrencyMore.swift', 'missing/runtime/JobPriority.swift'], 'Swift', ['-Xfrontend', '-enable-builtin-module']),
     ('EncoreIntentMore', folder('intents'), 'AppIntents', []),
-    ('EncoreFoundationSeam', folder('modern/swift/Foundation'), 'Foundation', []),
+    ('EncoreFoundationSeam', folder('modern/swift/Foundation', 'AttributedStringRuns'), 'Foundation', []),
     ('UIKitSeam', ['missing/uikit/UIKitSwift.swift'], 'UIKit', ['-import-objc-header', str(SHIMS / 'missing/uikit/UIKitSeam.h'), '-I', str(OUT)]),
     # UIContentUnavailableConfiguration and iOS 17 symbol effects are provided by UIKit.
     ('PhotosSeam', ['missing/uikit/PhotosAdditions.swift'], 'Photos', ['-import-objc-header', str(SHIMS / 'missing/uikit/PhotosSeam.h')]),
@@ -797,16 +797,16 @@ def main():
 
     defined = {s for p in objects.values() for s in defined_names(p)}
     system = have17 - set(FORCED)
+    verify_native(have17)
     system_types = type_names(system)
 
     def rescue(name, sources, abi, more, defined):
         out, work = OUT / (name + '.o'), OUT / name
         work.mkdir(exist_ok=True)
         command = SWIFT + more + ['-module-name', name, '-Xfrontend', '-module-abi-name', '-Xfrontend', abi, '-emit-object']
-        texts = {Path(s).stem: own_names(source(s).read_text()) for s in sources}
+        texts = {Path(s).stem: own_names(project(s, source(s).read_text())) for s in sources}
         # Cross-import overlays are disabled. Explicitly import the native 17.0 types.
-        # Importing _StoreKit_SwiftUI here shadows the in-tree StoreContent
-        # builder and adds unresolved Product.TaskState references on 17.0.
+        # The native StoreKit controls and our post-17 StoreContent builder are compiled separately.
         if abi in ('SwiftData', 'TipKit'): texts = {n: t if 'import %s\n' % abi in t else 'import %s\n%s' % (abi, t) for n, t in texts.items()}
         key = hashlib.sha256(json.dumps([texts, [str(c) for c in command], (HERE / 'salvage.py').read_text(), VERSION, len(have17), FORCED, sorted(defined)]).encode()).hexdigest()
         if not (out.exists() and (work / 'key').exists() and (work / 'key').read_text() == key):
@@ -824,13 +824,12 @@ def main():
             try: _, log = salvage(texts, name, abi, system | defined, system_types | type_names(defined), compile_)
             except SystemExit as e: print('NOT SALVAGED', name, str(e)[-1500:]); return name, None, set(), 0, 0
             (work / 'log').write_text('\n'.join(log) + '\n'); (work / 'key').write_text(key)
-        if name in ('EncoreUIKit26', 'EncoreGlass26', 'EncoreTips', 'EncoreStoreUI', 'EncoreWebSignIn', 'EncoreWidgets17'):
-            print(name, 'overlay omissions:', (work / 'log').read_text()[:2500])
+        problems = [line for line in (work / 'log').read_text().splitlines()
+                    if line and not line.endswith(' | in the system')]
+        if problems:
+            print(name, len(problems), 'compiler omissions:', '\n'.join(problems)[:4000])
         new = set(defined_names(out))
         return name, out, new, len((new & sdk) - have17 - defined), len((work / 'log').read_text().strip().splitlines())
-
-    run('EncoreTraitStub', SWIFT + ['-module-name', 'EncoreTraitStub', '-Xfrontend', '-module-abi-name', '-Xfrontend', 'UIKit', '-import-objc-header',
-                                    SHIMS / 'missing/uikit/UIKitSeam.h', '-emit-module', '-emit-module-path', OUT / 'EncoreTraitStub.swiftmodule', SHIMS / 'missing/uikit/stub/TraitStub.swift'])
 
     def chain(groups):              # of one module of the system, one after another; the others at the same time
         seen, results = set(defined), []

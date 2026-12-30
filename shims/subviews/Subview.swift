@@ -403,7 +403,10 @@ extension View {
     @ViewBuilder
     @_silgen_name("$s7SwiftUI4ViewPAAE11hoverEffect_9isEnabledQrqd___SbtAA011CustomHoverE0Rd__lF")
     public func encoreHover<H: CustomHoverEffect>(_ effect: H, isEnabled: Bool) -> some View {
-        if isEnabled { hoverEffect(HoverEffect.automatic) } else { self }
+        if isEnabled {
+            let native: HoverEffect = effect is LiftHoverEffect ? .lift : effect is HighlightHoverEffect ? .highlight : .automatic
+            hoverEffect(native)
+        } else { self }
     }
 }
 
@@ -784,8 +787,30 @@ extension NavigationTransition where Self == ZoomNavigationTransition {
 public protocol MatchedTransitionSourceConfiguration {}
 public struct EmptyMatchedTransitionSourceConfiguration: MatchedTransitionSourceConfiguration {}
 
-private struct EncoreRoundedTransitionSource: MatchedTransitionSourceConfiguration {
-    let shape: RoundedRectangle
+// Keep the application view in the hierarchy. Erase the shape and style,
+// never the view itself, so adjusting the appearance keeps its state.
+struct EncoreSourceStyle: MatchedTransitionSourceConfiguration, ViewModifier {
+    var fill: AnyShapeStyle?
+    var mask: AnyShape?
+    var shade: Color = .clear
+    var radius: CGFloat = 0
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let painted = content.background { if let fill { Rectangle().fill(fill) } }
+        return Group {
+            if let mask { painted.clipShape(mask) } else { painted }
+        }.shadow(color: shade, radius: radius, x: x, y: y)
+    }
+}
+
+extension MatchedTransitionSourceConfiguration {
+    func encoreChanging(_ update: (inout EncoreSourceStyle) -> Void) -> EncoreSourceStyle {
+        var style = self as? EncoreSourceStyle ?? EncoreSourceStyle()
+        update(&style)
+        return style
+    }
 }
 
 private struct EncoreZoomTarget17: ViewModifier {
@@ -810,7 +835,7 @@ private struct EncoreZoomTarget17: ViewModifier {
 
 extension MatchedTransitionSourceConfiguration {
     @_silgen_name("$s7SwiftUI36MatchedTransitionSourceConfigurationPAAE9clipShapeyQrAA16RoundedRectangleVF")
-    public func encoreRoundClip(_ shape: RoundedRectangle) -> some MatchedTransitionSourceConfiguration { EncoreRoundedTransitionSource(shape: shape) }
+    public func encoreRoundClip(_ shape: RoundedRectangle) -> some MatchedTransitionSourceConfiguration { encoreChanging { $0.mask = AnyShape(shape) } }
 }
 
 extension View {
@@ -835,8 +860,8 @@ extension View {
     ) -> some View {
         let source = configuration(EmptyMatchedTransitionSourceConfiguration())
         return Group {
-            if let rounded = source as? EncoreRoundedTransitionSource {
-                clipShape(rounded.shape)
+            if let style = source as? EncoreSourceStyle {
+                modifier(style)
             } else {
                 self
             }
