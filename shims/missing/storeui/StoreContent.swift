@@ -29,7 +29,8 @@ extension EncoreStoreContent17::StoreContent {
 }
 extension Never: EncoreStoreContent17::StoreContent {
     public typealias Body = Never
-    public var body: Never { fatalError() }
+    public var body: Never { return fatalError() }
+    public var _identifiedContent: EncoreStoreContent17::IdentifiedStoreContent<some View> { EncoreStoreContent17::IdentifiedStoreContent(view: EmptyView()) }
 }
 extension Optional: EncoreStoreContent17::StoreContent where Wrapped: EncoreStoreContent17::StoreContent {
     public var body: Never { return fatalError() }
