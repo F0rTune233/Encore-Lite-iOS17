@@ -34,12 +34,45 @@ replaces the separate package. Keep only one installed.
 
 ### Panel layout and Swift metadata in ios26.58
 
-For opted-in apps, sheet chrome puts an opaque adaptive gradient behind the presented
+For opted-in apps, standard sheet chrome puts an opaque adaptive gradient behind the presented
 children and a single thin contour above them. The two layers follow the rounded host
 and detach together. Layout refreshes the visible bars during detent changes. A visible
 action can supply the geometry while UIKit replaces the item view. Existing glass and
 explicitly hidden shared backgrounds take priority. The system still owns presentation,
-input and accessibility. Verify custom presentations and animated bars on a device.
+input and accessibility. Custom presentations and visual-effect hosts keep their own
+background. Verify animated bars and user-drawn panels on a device.
+
+Toolbar visibility is scoped to the hosted SwiftUI row. A partial icon surface still
+allows a plate behind the rest of the content. The 17.0 SDK has one constructible
+default toolbar kind. If a search controller and an expanded split view are both present,
+the fallback prefers the active search affordance. The newer number-pad preference can
+be read and changed, but the keyboard still uses its native 17.0 presentation. Text view
+delegates with only the newer callbacks receive a single range for each edit or edit menu.
+Existing legacy callbacks take priority. A scene delegate can receive a previous geometry
+snapshot when the scene connects before the first geometry change.
+
+The tag adapter calls SwiftUI from a separate module to keep the frozen type distinct
+from the SDK initializer. Editable text bindings report an estimated insertion point on
+accepted string changes. Cursor-only moves, selection driven from app code and multiple
+ranges still need native support. Navigation zoom uses matched geometry for SwiftUI
+insertion where the origin is still present. UIKit continues to own interactive navigation.
+Custom glyph drawing, arbitrary toolbar groups, and a system Control Center gallery
+remain outside this implementation.
+
+The release excludes app-specific diagnostics. Version lookups run asynchronously in
+the device locale, so a cold cache can fall back to the installed minimum or the package
+default. Conflicting version hints no longer identify an app. The build verifies the
+downloaded ldid binary. If the Actions cache expires, a local iOS 17.0 shared cache can
+rebuild the reference with `scripts/build_ios17_tbds.py`. Hosted runners can instead
+use a maintainer-provided HTTPS tar archive of that script's output through
+`IOS17_TBDS_URL` and `IOS17_TBDS_SHA256`. Missing reference data stops the build.
+
+The inventory scans public header and Swift availability annotations and extracts
+symbol graphs for thirteen frameworks. The later Objective-C candidate table includes
+properties, setters, methods and constants after 17.0 through 26.x. Its names do not
+prove receiver or ABI compatibility. It never installs guessed zero-return handlers.
+The omission log separates declarations already provided from compiler diagnostics,
+which can cascade from a single type. Neither count measures visual fidelity.
 
 The 17.0 Swift type reader recognizes parsed sending parameter and result markers.
 When the synthetic protocol mechanism is unavailable it can use the legacy spelling

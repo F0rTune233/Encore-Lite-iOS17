@@ -77,6 +77,8 @@ jobs:
           xcrun clang -fobjc-arc -Wall -Werror -framework Foundation tweak/tests/CrashDetails.m -o "$RUNNER_TEMP/check-details"
           "$RUNNER_TEMP/check-details"
           python3 tests/mobile/BuildInputs17.py
+          xcrun swiftc -parse-as-library shims/missing/swiftui/InsertionEnd.swift tests/mobile/CheckInsertionEnd17.swift -o "$RUNNER_TEMP/check-edit"
+          "$RUNNER_TEMP/check-edit"
           xcrun clang -Wall -Werror tests/mobile/ProtocolNames17.c -o "$RUNNER_TEMP/check-protocol-names"
           "$RUNNER_TEMP/check-protocol-names"
           xcrun clang tests/mobile/CheckCancellation17.c -o "$RUNNER_TEMP/check-cancel"

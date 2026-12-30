@@ -9,6 +9,18 @@ import tempfile
 
 sys.path.insert(0, 'scripts')
 from restore_ios17_tbds import extract
+from Inventory26 import header_entries
+
+declarations = """
+@property(nonatomic) BOOL sample API_AVAILABLE(ios(26.0));
+@property(readonly,getter=isOK) BOOL ready API_AVAILABLE(ios(17.0));
+- (void)update:(id)item forView:(id)view API_AVAILABLE(ios(17.1));
+UIKIT_EXTERN NSString *const SampleKey API_AVAILABLE(ios(18.0));
+"""
+assert list(header_entries(declarations)) == [
+    ('26.0','getter','sample'), ('26.0','setter','setSample:'),
+    ('17.1','method','update:forView:'), ('18.0','extern','_SampleKey')]
+
 
 with tempfile.TemporaryDirectory() as work:
     folder = Path(work)
@@ -37,4 +49,4 @@ for release in ('', '22.6.0', '23.x', '23.0.0', '23.2.0', '24.1.0', '25.0.0'):
                              env={'RELEASE': release, 'STATUS': str(status)}, capture_output=True)
         assert (run.returncode == 0) == (status == 0 and release in ('23.0.0', '23.2.0'))
 assert 'GeminiDiag17.m' not in Path('tweak/ios17/build_compat.py').read_text()
-print('Verified iOS 17 reference checksum, unpacking, package scripts and firmware checks')
+print('Verified header candidates, reference checksum, unpacking, package scripts and firmware checks')

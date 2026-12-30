@@ -11,6 +11,13 @@ import SwiftUI
 // These stand-ins keep the names, generic shape, layout and initializers the
 // apps use and apply the equivalent iOS 16 modifier when asked to render.
 
+#if ENCORE_TAG17
+@_silgen_name("encoreWriteTag17")
+@MainActor private func writeTag17<Content: View, Value: Hashable>(
+    _ content: Content, _ value: Value, _ includeOptional: Bool
+) -> AnyView
+#endif
+
 /// `_TagTraitWritingModifier` is frozen in the SDK, so its layout is fixed.
 /// Calling `content.tag(tag)` from `-module-abi-name SwiftUI` collides with the
 /// SDK's inlined `SwiftUICore._TagTraitWritingModifier.init`; keep the metadata
@@ -22,7 +29,13 @@ import SwiftUI
         self.tag = tag
         self.includeOptional = includeOptional
     }
-    public func body(content: Content) -> some View { content }
+    @MainActor public func body(content: Content) -> some View {
+#if ENCORE_TAG17
+        writeTag17(content, tag, includeOptional)
+#else
+        content
+#endif
+    }
 }
 
 private final class EncoreTaskHolder {

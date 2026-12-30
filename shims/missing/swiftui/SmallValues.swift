@@ -44,10 +44,31 @@ public struct TextSelection: Equatable, Hashable {
     public var isInsertion: Bool { if case .selection(let range) = indices { range.isEmpty } else { false } }
 }
 
+// TextField/TextEditor have fixed SwiftUI types. Report the insertion
+// point following a text edit without looking up unrelated first responders.
+// Cursor-only movement still requires native selection support.
+@available(iOS 18.0, *)
+func encoreEditedText17(_ text: Binding<String>, _ selection: Binding<EncoreSwiftUIMissing::TextSelection?>) -> Binding<String> {
+    Binding(get: { text.wrappedValue }, set: { proposed, transaction in
+        let previous = text.wrappedValue
+        let before = selection.wrappedValue
+        text.transaction(transaction).wrappedValue = proposed
+        let accepted = text.wrappedValue
+        guard previous != accepted, accepted == proposed, selection.wrappedValue == before else { return }
+        // Prefer a known replacement range to disambiguate repeated letters.
+        var known: Range<String.Index>?
+        if let before, case .selection(let range) = before.indices { known = range }
+        let end = encoreInsertionEnd17(previous, accepted, known)
+        selection.transaction(transaction).wrappedValue = .init(insertionPoint: end)
+    })
+}
+
 @available(iOS 18.0, *)
 extension TextField {
     public init(text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text?, axis: Axis?, @ViewBuilder label: () -> Label) {
-        if let axis { self.init(text: text, prompt: prompt, axis: axis, label: label) } else { self.init(text: text, prompt: prompt, label: label) }
+        let edited = encoreEditedText17(text, selection)
+        if let axis { self.init(text: edited, prompt: prompt, axis: axis, label: label) }
+        else { self.init(text: edited, prompt: prompt, label: label) }
     }
 }
 @available(iOS 18.0, *)

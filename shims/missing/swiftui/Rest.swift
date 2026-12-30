@@ -166,8 +166,7 @@ extension EncoreSwiftUIMissing::TextSelection { public var affinity: EncoreSwift
 
 @available(iOS 18.0, *)
 extension TextEditor {
-    // The selection is neither reported nor applied, as for the text field.
-    public init(text: Binding<String>, selection: Binding<EncoreSwiftUIMissing::TextSelection?>) { self.init(text: text) }
+    public init(text: Binding<String>, selection: Binding<EncoreSwiftUIMissing::TextSelection?>) { self.init(text: encoreEditedText17(text, selection)) }
 }
 
 @available(iOS 17.0, *)

@@ -47,7 +47,8 @@ MODULES = [
     ('E17Controls', ['../tweak/ios17/compat/Controls17.swift', '../tweak/ios17/compat/Window17.swift'], 'SwiftUI', []),
     ('E17Scroll', ['../tweak/ios17/compat/Scroll17.swift'], None, []),
     ('E17DiscreteFormat', ['../tweak/ios17/compat/DiscreteFormat17.swift'], 'Foundation', []),
-    ('EncoreMobileModifiers', ['subviews/MobileModifiers.swift'], 'SwiftUI', ['-DENCORE_MOBILE']),
+    ('EncoreNativeTag17', ['../tweak/ios17/compat/NativeTag17.swift'], None, []),
+    ('EncoreMobileModifiers', ['subviews/MobileModifiers.swift'], 'SwiftUI', ['-DENCORE_MOBILE', '-DENCORE_TAG17']),
     ('EncoreWidgetKitMissing', ['missing/swiftui/Controls.swift', '../tweak/ios17/compat/Widgets17.swift'], 'WidgetKit', []),
     ('EncoreWidgetsMore', ['widgets/Widgets.swift'], 'WidgetKit', []),
     ('EncorePasskeys', ['missing/frameworks/Passkeys.swift'], 'AuthenticationServices', []),
@@ -241,7 +242,25 @@ UTF8SPAN_INTERNAL = (
 TIP_POPOVER = ('_$s7SwiftUI4ViewP6TipKitE07popoverD0_11isPresented16attachmentAnchor9arrowEdge6action'
                'QrAD0D0_pSg_AA7BindingVySbGSgAA017PopoverAttachmentJ0OAA0L0OSgyAD4TipsO6ActionVctF')
 SUBTITLE = '_$s7SwiftUI4ViewPAAE18navigationSubtitleyQrAA4TextVF'
-REQUIRED_UI = {SUBTITLE, SUBTITLE + 'QOMQ', TIP_POPOVER, TIP_POPOVER + 'QOMQ', '_$s7SwiftUI23_GeometryActionModifierVMn',
+REQUIRED_UI = {
+    # Keep login, selection, tag, navigation and typed action labels through salvage.
+    '_$s31_AuthenticationServices_SwiftUI03WebA7SessionV12authenticate5using8callback016preferredBrowserF022additionalHeaderFields10Foundation3URLVAK_So05ASWebaF8CallbackCAC0kF0VSgSDyS2SGtYaKF',
+    '_$s31_AuthenticationServices_SwiftUI03WebA7SessionV12authenticate5using8callback016preferredBrowserF022additionalHeaderFields10Foundation3URLVAK_So05ASWebaF8CallbackCAC0kF0VSgSDyS2SGtYaKFTu',
+    '_$s7SwiftUI10TextEditorV4text9selectionAcA7BindingVySSG_AGyAA0C9SelectionVSgGtcfC',
+    '_$s7SwiftUI20NavigationTransitionPA2A04ZoomcD0VRszrlE4zoom8sourceID2inAEqd___AA9NamespaceV0H0VtSHRd__lFZ',
+    '_$s7SwiftUI24_TagTraitWritingModifierVMa',
+    '_$s7SwiftUI24_TagTraitWritingModifierVMn',
+    '_$s7SwiftUI4ViewPAAE20navigationTransitionyQrqd__AA010NavigationE0Rd__lF',
+    '_$s7SwiftUI4ViewPAAE20navigationTransitionyQrqd__AA010NavigationE0Rd__lFQOMQ',
+    '_$s7SwiftUI9TextFieldV4text9selection6prompt4axis5labelACyxGAA7BindingVySSG_AKyAA0C9SelectionVSgGAA0C0VSgAA4AxisOSgxyXEtcfC',
+    '_$s7SwiftUI9TextFieldVA2A0C0VRszrlE_4text9selection6prompt4axisACyAEGAA18LocalizedStringKeyV_AA7BindingVySSGANyAA0C9SelectionVSgGAESgAA4AxisOSgtcfC',
+    '_$s7SwiftUI9TextFieldVA2A0C0VRszrlE_4text9selection6prompt4axisACyAEGqd___AA7BindingVySSGALyAA0C9SelectionVSgGAESgAA4AxisOSgtcSyRd__lufC',
+    '_$s9WidgetKit07ControlA6ButtonV6action5label0E5LabelACyxq_q0_Gq0__xycq_Sbctc10AppIntents0H6IntentR0_rlufC',
+    '_$s9WidgetKit07ControlA6ButtonV6action5labelACyxAA0caD18DefaultActionLabelVq0_Gq0__xyctcAGRs_10AppIntents0J6IntentR0_rlufC',
+    '_$s9WidgetKit07ControlA6ButtonV6action5labelACyxAA0caD18DefaultActionLabelVq0_Gq0__xyctcAGRs_10AppIntents10OpenIntentR0_rlufC',
+    '_$s9WidgetKit07ControlA6ButtonVAA7SwiftUI4TextVRszrlE_6action0H5LabelACyAFq_q0_GAD18LocalizedStringKeyV_q0_q_Sbctc10AppIntents0M6IntentR0_rlufC',
+    '_$s9WidgetKit07ControlA6ButtonVAA7SwiftUI4TextVRszrlE_6action0H5LabelACyAFq_q0_Gqd___q0_q_Sbctc10AppIntents0J6IntentR0_SyRd__lufC',
+SUBTITLE, SUBTITLE + 'QOMQ', TIP_POPOVER, TIP_POPOVER + 'QOMQ', '_$s7SwiftUI23_GeometryActionModifierVMn',
                    '_$s7SwiftUI23_GeometryActionModifierVyxGAA04ViewE0AAMc',
                    '_$s7SwiftUI14_TaskModifier2VMn', '_$s7SwiftUI19_TaskValueModifier2VMn',
                    '_$s7SwiftUI24_TagTraitWritingModifierVMn'}
@@ -590,7 +609,13 @@ def main():
     with ThreadPoolExecutor(6) as pool:
         for name, sources, abi, more in MODULES:
             objects[name] = OUT / (name.replace('@', '_') + '.o')
-            jobs.append(pool.submit(run, name, SWIFT + more + ['-module-name', name.split('@')[0]] + (['-Xfrontend', '-module-abi-name', '-Xfrontend', abi] if abi else [])
+            flags = SWIFT
+            if name == 'EncoreNativeTag17':
+                # The SDK inlines both .tag branches. Preserve its runtime availability check.
+                flags = SWIFT.copy()
+                idx = flags.index('-disable-availability-checking')
+                del flags[idx - 1:idx + 1]
+            jobs.append(pool.submit(run, name, flags + more + ['-module-name', name.split('@')[0]] + (['-Xfrontend', '-module-abi-name', '-Xfrontend', abi] if abi else [])
                                     + ['-emit-object', *[source(s) for s in sources], '-o', objects[name]]))
         for s in CSOURCES:
             objects[s] = OUT / (Path(s).stem + Path(s).suffix.replace('.', '_') + '.o')
@@ -611,7 +636,7 @@ def main():
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
+        if name in ('EncoreNativeTag17', 'EncoreMobileModifiers', 'EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
@@ -652,8 +677,8 @@ def main():
         work.mkdir(exist_ok=True)
         command = SWIFT + more + ['-module-name', name, '-Xfrontend', '-module-abi-name', '-Xfrontend', abi, '-emit-object']
         texts = {Path(s).stem: own_names(source(s).read_text()) for s in sources}
-        # The library for iOS 16 has all of these two itself: the files are parts of them and import nothing.
-        if abi in ('SwiftData', 'TipKit'): texts = {n: t if 'import %s\n' % abi in t else 'import %s\n%s' % (abi, t) for n, t in texts.items()}
+        # Cross-import overlays are disabled. Explicitly import the native 17.0 types.
+        if abi in ('SwiftData', 'TipKit', '_StoreKit_SwiftUI'): texts = {n: t if 'import %s\n' % abi in t else 'import %s\n%s' % (abi, t) for n, t in texts.items()}
         key = hashlib.sha256(json.dumps([texts, [str(c) for c in command], (HERE / 'salvage.py').read_text(), VERSION, len(have17), FORCED, sorted(defined)]).encode()).hexdigest()
         if not (out.exists() and (work / 'key').exists() and (work / 'key').read_text() == key):
             def compile_(texts):
@@ -670,7 +695,7 @@ def main():
             try: _, log = salvage(texts, name, abi, system | defined, system_types | type_names(defined), compile_)
             except SystemExit as e: print('NOT SALVAGED', name, str(e)[-1500:]); return name, None, set(), 0, 0
             (work / 'log').write_text('\n'.join(log) + '\n'); (work / 'key').write_text(key)
-        if name in ('EncoreUIKit26', 'EncoreGlass26', 'EncoreTips'):
+        if name in ('EncoreUIKit26', 'EncoreGlass26', 'EncoreTips', 'EncoreStoreUI', 'EncoreWebSignIn', 'EncoreWidgets17'):
             print(name, 'overlay omissions:', (work / 'log').read_text()[:2500])
         new = set(defined_names(out))
         return name, out, new, len((new & sdk) - have17 - defined), len((work / 'log').read_text().strip().splitlines())

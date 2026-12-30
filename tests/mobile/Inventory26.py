@@ -19,8 +19,44 @@ def table(out, name, header, rows):
         w.writerow(header)
         w.writerows(rows)
 
-def scan(sdk, out):
+# Keep the runtime allowlist separate. A selector name alone cannot tell
+# us its ABI, which class receives it or whether it must invoke a completion.
+later = re.compile(r'\b(?:API_AVAILABLE|UIKIT_AVAILABLE|NS_SWIFT_UI_ACTOR_API_AVAILABLE|WK_API_AVAILABLE)\s*\([^;{}]{0,240}?\bios\s*\(\s*((?:17|18|26)(?:\.\d+)*)(?=[,\s)])')
+property_name = re.compile(r'@property\s*(?:\(([^)]*)\))?[^;]+?\b(\w+)\s*$')
+constant_name = re.compile(r'(?:\bextern\b|\b\w*_EXPORT\b|\b\w*_EXTERN\b)[^;{}()]*?\b(\w+)\s*$')
+
+
+def header_entries(text):
+    for match in later.finditer(text):
+        version = match[1]
+        if version.startswith("17") and not any(int(part) for part in version.split('.')[1:]):
+            continue
+        pos = match.start()
+        start = max(text.rfind(';', max(0,pos-1200), pos), text.rfind('}', max(0,pos-1200), pos), pos-1200)
+        body = text[start+1:pos]
+        prop = property_name.search(body)
+        if prop:
+            options, name = prop[1] or '', prop[2]
+            getter = re.search(r'getter\s*=\s*(\w+)', options)
+            yield version, 'getter', getter[1] if getter else name
+            if 'readonly' not in options:
+                setter = re.search(r'setter\s*=\s*([\w:]+)', options)
+                yield version, 'setter', setter[1] if setter else 'set'+name[0].upper()+name[1:]+':'
+            continue
+        declaration = re.search(r'(?:^|\n)\s*[-+]\s*\([^)]*\)\s*(\w+)(.*)$', body, re.S)
+        if declaration:
+            labels = re.findall(r'\b(\w+)\s*:', declaration[1] + declaration[2])
+            yield version, 'method', ''.join(s+':' for s in labels) if labels else declaration[1]
+            continue
+        constant = constant_name.search(body)
+        if constant:
+            yield version, 'extern', '_'+constant[1]
+
+
+def scan(sdk, out, native=(), shim=()):
     counts = Counter()
+    candidates = set()
+    zero = set(re.findall(r'"([^"]+)"', Path('shims/mobile/NewerSelectors.inc').read_text()))
     rows = set()
     for folder in ['System/Library/Frameworks', 'System/Library/SubFrameworks', 'usr/lib/swift', 'usr/include']:
         root = sdk / folder
@@ -33,6 +69,13 @@ def scan(sdk, out):
             mod = next((x.split('.')[0] for x in path.parts if x.endswith(('.framework','.swiftmodule'))), 'C')
             text = path.read_text(errors='replace')
             counts['swiftFiles' if sw else 'headers'] += 1
+            if not sw and any(number in text for number in ('17.', '18', '26')):
+                for version, kind, name in header_entries(text):
+                    if kind == 'extern':
+                        evidence = 'native' if name in native else 'export' if name in shim else 'review'
+                    else:
+                        evidence = 'legacy-table-name' if name in zero else 'check-receiver'
+                    candidates.add((mod,version,kind,name,path.name,evidence))
             if '26' not in text: continue
             breaks = [m.start() for m in re.finditer('\n',text)]
             if sw:
@@ -60,6 +103,8 @@ def scan(sdk, out):
                         token,kind = (decl[1] if decl else '-'),'other'
                     rows.add((mod,kind,m[1],token,path.name,line))
     table(out, 'annotations.tsv', ['module','kind','iOS','candidate','file','line'], sorted(rows))
+    table(out, 'later-objc.tsv', ['module','iOS','kind','name','header','nameEvidence'], sorted(candidates))
+    counts['laterObjcCandidates'] = len(candidates)
     print('SDK availability markers',len(rows),dict(counts))
     return dict(counts, annotations=len(rows))
 
@@ -70,7 +115,7 @@ def graphs(sdk, out, native, shim):
     status = {}
     with tempfile.TemporaryDirectory() as d:
         help_text = subprocess.run(['xcrun','swift-symbolgraph-extract','-help'], capture_output=True, text=True)
-        for mod in 'TipKit PhotosUI Symbols SwiftUICore SwiftUI UIKit SwiftData Charts WidgetKit'.split():
+        for mod in 'TipKit PhotosUI Symbols SwiftUICore SwiftUI UIKit SwiftData Charts WidgetKit MapKit StoreKit AppIntents AuthenticationServices'.split():
             directory = Path(d)/mod
             directory.mkdir()
             command = ['xcrun','swift-symbolgraph-extract','-module-name',mod,'-sdk',str(sdk),
@@ -121,6 +166,10 @@ if __name__=='__main__':
                  for line in log.read_text(errors='replace').splitlines() if line.strip()]
     table(out,'omissions.tsv',['module','droppedDeclaration'],sorted(omissions))
     totals['overlayLogLines'] = len(omissions)
-    totals.update(scan(sdk, out))
+    totals['alreadyProvided'] = sum(line.endswith(' | in the system') for _, line in omissions)
+    counts = Counter((module, line.split(':')[0], line.rpartition(' | ')[2]) for module,line in omissions)
+    table(out, 'omission-reasons.tsv', ['module','file','reason','count'],
+          [(module,name,reason,n) for (module,name,reason),n in counts.most_common()])
+    totals.update(scan(sdk, out, native, shim))
     totals.update(graphs(sdk, out, native, shim))
     (out/'summary.json').write_text(json.dumps(totals,ensure_ascii=False,indent=2))
