@@ -20,3 +20,12 @@ _$s8PhotosUI30PHPickerViewControllerDelegateP31pickerDidPerformSecondaryActionyy
 // record's requirement descriptor must be NULL so iOS 17.0's Swift runtime skips it.
 .globl _$s7SwiftUI20ScrollTargetBehaviorP18_updateEnvironment_7contextyAA0G6ValuesVz_AA01_cdeG7ContextVtFTq
 _$s7SwiftUI20ScrollTargetBehaviorP18_updateEnvironment_7contextyAA0G6ValuesVz_AA01_cdeG7ContextVtFTq = 0
+
+// iOS 17.0 has the native TextRenderer.draw witness and the matching
+// Text.Layout/GraphicsContext. Only these later witness slots are absent.
+// Swift skips resilient entries with a NULL requirement descriptor. The
+// callable default thunks live in TextLayout.swift, never at these addresses.
+.globl _$s7SwiftUI12TextRendererP12sizeThatFits8proposal4textSo6CGSizeVAA16ProposedViewSizeV_AA0C5ProxyVtFTq
+_$s7SwiftUI12TextRendererP12sizeThatFits8proposal4textSo6CGSizeVAA16ProposedViewSizeV_AA0C5ProxyVtFTq = 0
+.globl _$s7SwiftUI12TextRendererP14displayPaddingAA10EdgeInsetsVvgTq
+_$s7SwiftUI12TextRendererP14displayPaddingAA10EdgeInsetsVvgTq = 0

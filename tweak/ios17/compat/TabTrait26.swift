@@ -4,6 +4,8 @@
 import UIKit
 
 public struct UITraitTabAccessoryEnvironment: UITraitDefinition {
+    public static var name: String { "TabAccessoryEnvironment" }
+    public static var identifier: String { "UITraitTabAccessoryEnvironment" }
     public static var defaultValue: UITabAccessory.Environment { .none }
 }
 

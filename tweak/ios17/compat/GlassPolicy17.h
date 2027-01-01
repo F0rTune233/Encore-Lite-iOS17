@@ -8,14 +8,36 @@
 static inline BOOL encoreWantsGlass17(NSDictionary *info) {
     id legacy = info[@"UIDesignRequiresCompatibility"];
     if ([legacy respondsToSelector:@selector(boolValue)] && [legacy boolValue]) return NO;
+    // A damaged saved floor must not silently fall back to a patched
+    // MinimumOSVersion or a later SDK version.
+    if (info[@"EncoreMinimumOSVersion"] && ![info[@"EncoreMinimumOSVersion"] isKindOfClass:NSString.class]) return NO;
     NSString *minimum = encoreRequiredVersion(info);
     if (!minimum.length) return NO;
     NSArray<NSString *> *parts = [minimum componentsSeparatedByString:@"."];
-    NSCharacterSet *invalid = NSCharacterSet.decimalDigitCharacterSet.invertedSet;
+    if (parts.count > 3) return NO;
+    NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet;
     for (NSString *part in parts) {
-        if (!part.length || [part rangeOfCharacterFromSet:invalid].location != NSNotFound) return NO;
+        if (!part.length || [part rangeOfCharacterFromSet:invalid].location != NSNotFound ||
+            part.integerValue > UINT16_MAX) return NO;
     }
     return parts.firstObject.integerValue >= 26;
+}
+
+// A genuine full-screen effect may occupy just the safe-area rectangle.
+// Sheet edges, on the other hand, need the actual window as their reference.
+static inline BOOL encoreGlassCovers17(CGRect frame, CGRect region, CGFloat scale) {
+    if (CGRectIsEmpty(frame) || CGRectIsInfinite(frame) || CGRectIsEmpty(region) ||
+        CGRectIsInfinite(region) || !isfinite(scale)) return NO;
+    CGFloat pixel = 1.0 / MAX(1, scale);
+    return CGRectContainsRect(CGRectInset(frame, -pixel, -pixel), region);
+}
+
+// A page-sized effect can be installed offscreen and then translated or
+// scaled without another layout pass. Keep the backing throughout that
+// transition. This only applies to an explicit effect, never to a sheet.
+static inline BOOL encoreGlassPage17(CGRect frame, CGSize local, CGRect region, CGFloat scale) {
+    if (encoreGlassCovers17(frame, region, scale)) return YES;
+    return encoreGlassCovers17((CGRect){region.origin, local}, region, scale);
 }
 
 // Compare in window coordinates. A compact detent, a floating form and a
@@ -23,8 +45,7 @@ static inline BOOL encoreWantsGlass17(NSDictionary *info) {
 static inline BOOL encorePanelHasEdge17(CGRect frame, CGRect window, CGFloat scale) {
     if (CGRectIsEmpty(window) || CGRectIsEmpty(frame) || CGRectIsInfinite(frame) ||
         !CGRectIntersectsRect(frame, window)) return NO;
-    CGFloat pixel = 1.0 / MAX(1, scale);
-    return !CGRectContainsRect(CGRectInset(frame, -pixel, -pixel), window);
+    return !encoreGlassCovers17(frame, window, scale);
 }
 
 // Sheet and bar painting follows visible geometry, never a selected detent.
@@ -106,4 +127,16 @@ static inline CGFloat encoreStopOffset17(CGFloat value, CGFloat length, CGFloat 
 
 static inline BOOL encoreSheetNeedsBacking17(BOOL custom, BOOL standard, BOOL ownMaterial) {
     return standard && !custom && !ownMaterial;
+}
+
+// Map the source image across an edge in local view coordinates. If a
+// manually-positioned view is narrower than its gutter, extend the mirror
+// to the outer edge. A single live replica suffices even for a tiny source.
+typedef struct { CGFloat scale, offset; } EncoreReflection17;
+static inline EncoreReflection17 encoreReflection17(CGFloat edge, CGFloat size, CGFloat gutter) {
+    if (!isfinite(size) || !isfinite(gutter) || !isfinite(edge) || size <= 0 || gutter <= 0)
+        return (EncoreReflection17){1, 0};
+    CGFloat ratio = MAX(1, gutter / size);
+    if (!isfinite(ratio) || !isfinite(edge * (1 + ratio))) return (EncoreReflection17){1, 0};
+    return (EncoreReflection17){-ratio, edge * (1 + ratio)};
 }

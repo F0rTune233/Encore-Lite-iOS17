@@ -17,6 +17,7 @@ extension EnvironmentValues {
     }
 }
 
+#if !ENCORE_IOS26
 // Reported by views that lay out text themselves; iOS 16's Text never sets it, so readers see no layouts.
 @available(iOS 17.0, *)
 extension Text {
@@ -48,5 +49,6 @@ extension GraphicsContext {
     public func draw(_ line: Text.EncoreSwiftUIMissing::Layout.Line, options: Text.EncoreSwiftUIMissing::Layout.DrawingOptions = .init()) {}
     public func draw(_ run: Text.EncoreSwiftUIMissing::Layout.Run, options: Text.EncoreSwiftUIMissing::Layout.DrawingOptions = .init()) {}
 }
+#endif
 
 

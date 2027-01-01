@@ -145,3 +145,14 @@ import UIKit
     Text(verbatim: String(toolbar.hashValue))
         .navigationSubtitle(resource)
 }
+
+@MainActor public func mirroredBackground(_ view: UIView, enabled: Bool) -> UIBackgroundExtensionView {
+    let extensionView = UIBackgroundExtensionView(frame: view.frame)
+    extensionView.automaticallyPlacesContentView = enabled
+    extensionView.contentView = view
+    return extensionView
+}
+
+@MainActor public func extendedBackground(enabled: Bool) -> some View {
+    Color.blue.backgroundExtensionEffect(isEnabled: enabled)
+}

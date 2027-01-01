@@ -11,6 +11,8 @@ extension MLShapedArray {                   // iOS 18's own version of what the 
 public func encoreCustomLinkIsEligible() async -> Bool { false }
 @_silgen_name("$s8StoreKit7ProductV16SubscriptionInfoV07RenewalE0V23eligibleWinBackOfferIDsSaySSGvg")
 public func encoreWinBackOffers() -> [String] { [] }
+#if !ENCORE_IOS26
 // AppIntents: IndexedEntity.hideInSpotlight
 @_silgen_name("$s10AppIntents13IndexedEntityPAAE15hideInSpotlightSbvg")
 public func encoreHideInSpotlight() -> Bool { false }
+#endif

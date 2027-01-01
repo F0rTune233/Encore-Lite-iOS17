@@ -20,19 +20,21 @@ static CADisplayLink *sceneLink17(UIWindowScene *scene, SEL cmd, id target, SEL 
 
 // Configuration objects are copied and updated before being applied. Only
 // observe those paths after a client explicitly sets the new property.
+#include "UIKitList17.inc"
 static char listAlphaKey17, savedAlphaKey17;
 static CGFloat listAlpha17(id configuration, SEL cmd) {
-    NSNumber *value = objc_getAssociatedObject(configuration, &listAlphaKey17);
+    NSNumber *value = objc_getAssociatedObject(configuration, &listAlphaKey17) ?: listTextOpacity17(configuration);
     return value ? value.doubleValue : 1;
 }
 static void copyListAlpha17(id source, id result) {
-    NSNumber *value = objc_getAssociatedObject(source, &listAlphaKey17);
+    copyListStyle17(source, result);
+    NSNumber *value = objc_getAssociatedObject(source, &listAlphaKey17) ?: listTextOpacity17(source);
     if (value && result && source != result)
         objc_setAssociatedObject(result, &listAlphaKey17, value, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 static void applyListAlpha17(UIView *view, id configuration) {
     if (!view) return;
-    NSNumber *value = objc_getAssociatedObject(configuration, &listAlphaKey17);
+    NSNumber *value = objc_getAssociatedObject(configuration, &listAlphaKey17) ?: listTextOpacity17(configuration);
     NSArray<NSNumber *> *previous = objc_getAssociatedObject(view, &savedAlphaKey17);
     if (!value && !previous) return;
     CGFloat original = view.alpha;
@@ -41,7 +43,7 @@ static void applyListAlpha17(UIView *view, id configuration) {
     CGFloat adjusted = value ? original * value.doubleValue : original;
     objc_setAssociatedObject(view, &savedAlphaKey17, value ? @[@(original), @(adjusted)] : nil,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    view.alpha = adjusted;
+    if (view.alpha != adjusted) view.alpha = adjusted;
 }
 
 static void installListAlpha17(void) {
@@ -89,15 +91,38 @@ static void installListAlpha17(void) {
         IMP replacement = imp_implementationWithBlock(^(UIView *view, id config) {
             original(view, set, config);
             applyListAlpha17(view, config);
+#ifndef ENCORE_LIST_TEST
+            [view setNeedsLayout];
+#endif
         });
         class_replaceMethod(content, set, replacement, method_getTypeEncoding(method));
     }
+#ifndef ENCORE_LIST_TEST
+    // Direct UIListContentView(configuration:) also reaches this path.
+    // Do not reapply opacity on every layout: an app may be animating alpha.
+    SEL layout = @selector(layoutSubviews);
+    method = class_getInstanceMethod(content, layout);
+    if (method) {
+        void (*original)(id, SEL) = (void *)method_getImplementation(method);
+        IMP replacement = imp_implementationWithBlock(^(UIListContentView *row) {
+            original(row, layout);
+            UIListContentConfiguration *configuration = row.configuration;
+            if (!objc_getAssociatedObject(row, &savedAlphaKey17))
+                applyListAlpha17(row, configuration);
+            updateListRim17(row, configuration);
+        });
+        class_replaceMethod(content, layout, replacement, method_getTypeEncoding(method));
+    }
+#endif
 }
 
-static void setListAlpha17(id configuration, SEL cmd, CGFloat alpha) {
-    if (!isfinite(alpha)) return;
+static void prepareList17(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ installListAlpha17(); });
+}
+static void setListAlpha17(id configuration, SEL cmd, CGFloat alpha) {
+    if (!isfinite(alpha)) return;
+    prepareList17();
     objc_setAssociatedObject(configuration, &listAlphaKey17, @(MIN(1, MAX(0, alpha))),
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }

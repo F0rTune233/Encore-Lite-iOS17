@@ -39,10 +39,51 @@ typedef Feedback17 UIImpactFeedbackGenerator, UISelectionFeedbackGenerator, UINo
 @end
 @implementation UIListContentView
 @end
+#define ENCORE_LIST_TEST 1
+@class UITraitCollection;
+@interface UIColor : NSObject
++ (instancetype)tintColor;
+@property (nonatomic, copy) UIColor *(^provider)(UITraitCollection *);
+@end
+@implementation UIColor
++ (instancetype)tintColor { static UIColor *tint; return tint ?: (tint = [self new]); }
++ (instancetype)colorWithDynamicProvider:(UIColor *(^)(UITraitCollection *))provider {
+    UIColor *color = [self new];
+    color.provider = provider;
+    return color;
+}
+- (UIColor *)resolvedColorWithTraitCollection:(UITraitCollection *)traits { return _provider ? _provider(traits) : self; }
+@end
+@interface UIListContentImageProperties : NSObject
+@property (nonatomic, strong) UIColor *tintColor;
+@end
+@implementation UIListContentImageProperties
+@end
+@interface TextProperties17 : NSObject
+@property (nonatomic, strong) UIColor *color;
+@end
+@implementation TextProperties17
+@end
 @interface UIListContentConfiguration : NSObject <NSCopying>
+@property (nonatomic, strong) TextProperties17 *textProperties, *secondaryTextProperties;
+@property (nonatomic, strong) UIListContentImageProperties *imageProperties;
 @end
 @implementation UIListContentConfiguration
-- (id)copyWithZone:(NSZone *)zone { return [UIListContentConfiguration new]; }
+- (instancetype)init {
+    if ((self = [super init])) {
+        _textProperties = [TextProperties17 new];
+        _secondaryTextProperties = [TextProperties17 new];
+        _imageProperties = [UIListContentImageProperties new];
+    }
+    return self;
+}
+- (id)copyWithZone:(NSZone *)zone {
+    UIListContentConfiguration *copy = [UIListContentConfiguration new];
+    copy.textProperties.color = _textProperties.color;
+    copy.secondaryTextProperties.color = _secondaryTextProperties.color;
+    copy.imageProperties.tintColor = _imageProperties.tintColor;
+    return copy;
+}
 - (id)updatedConfigurationForState:(id)state { return [self copy]; }
 - (UIListContentView *)makeContentView {
     UIListContentView *view = [UIListContentView new];
@@ -84,7 +125,36 @@ int main(void) {
         row.alpha = 0.6;
         row.configuration = [UIListContentConfiguration new];
         assert(row.alpha == 0.6);
-        NSLog(@"Display links, haptics, list configuration copies and reuse passed");
+        UIColor *label = [UIColor new], *stroke = [UIColor new];
+        UIListContentConfiguration *other = [UIListContentConfiguration new];
+        UIColor *marked = EncoreListOpacity17(label, 0.25);
+        assert(EncoreReadList17(label) == nil);
+        assert([marked resolvedColorWithTraitCollection:nil] == label);
+        other.textProperties.color = marked;
+        UIListContentConfiguration *clone = [other copy];
+        assert(listAlpha17(clone, NULL) == 0.25);
+        other.textProperties.color = EncoreListOpacity17(marked, 1.0);
+        assert(other.textProperties.color == label && listAlpha17(other, NULL) == 1);
+        assert(listAlpha17(clone, NULL) == 0.25);
+        UIListContentImageProperties *props = other.imageProperties;
+        setListStrokeWidth17(props, NULL, 2.5);
+        setListStrokeWidth17(props, NULL, NAN);
+        assert(listStrokeWidth17(props, NULL) == 2.5);
+        assert(resolveListStroke17(props, NULL, label) == label);
+        setListStrokeColor17(props, NULL, stroke);
+        setListStrokeTransform17(props, NULL, ^UIColor *(UIColor *color) { return color == stroke ? label : stroke; });
+        clone = [[other copy] updatedConfigurationForState:nil];
+        assert(listStrokeColor17(clone.imageProperties, NULL) == stroke);
+        assert(resolveListStroke17(clone.imageProperties, NULL, label) == label);
+        setListStrokeWidth17(props, NULL, -1);
+        assert(listStrokeWidth17(props, NULL) == 0 && listStrokeWidth17(clone.imageProperties, NULL) == 2.5);
+        other = [UIListContentConfiguration new];
+        other.imageProperties.tintColor = EncoreListStroke17(nil, 1, stroke, nil);
+        assert(listStrokeWidth17(other.imageProperties, NULL) == 1);
+        assert(resolveListStroke17(other.imageProperties, NULL, label) == stroke);
+        assert([other.imageProperties.tintColor resolvedColorWithTraitCollection:nil] == UIColor.tintColor);
+        assert(EncoreListStroke17(other.imageProperties.tintColor, 0, nil, nil) == nil);
+        NSLog(@"Display links, haptics, list color resolution, configuration copies and reuse passed");
     }
     return 0;
 }

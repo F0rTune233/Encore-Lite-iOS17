@@ -31,11 +31,7 @@ static const StandIn kGenerated[] = {
 // trait changes synchronously when the hierarchy changes, so nothing is pending.
 static void encoreNothing(id self, SEL _cmd) {}
 
-// -performPrimaryAction (iOS 17.4): controls send their primary action only while enabled.
-static void encorePerformPrimaryAction(id self, SEL _cmd) {
-    UIControl *control = (UIControl *)self;
-    if (control.enabled) [control sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
-}
+#include "../common/PrimaryAction.h"
 
 static IMP implementation(const StandIn *entry) {
     const void *key = sel_registerName(entry->getter);
@@ -155,6 +151,13 @@ static void installMissingUIKitSelectors(void) {
         {"UIWindowScene", "displayLinkWithTarget:selector:", (IMP)sceneLink17, "@@:@:"},
         {"UIListContentConfiguration", "alpha", (IMP)listAlpha17, "d@:"},
         {"UIListContentConfiguration", "setAlpha:", (IMP)setListAlpha17, "v@:d"},
+        {"UIListContentImageProperties", "strokeWidth", (IMP)listStrokeWidth17, "d@:"},
+        {"UIListContentImageProperties", "setStrokeWidth:", (IMP)setListStrokeWidth17, "v@:d"},
+        {"UIListContentImageProperties", "strokeColor", (IMP)listStrokeColor17, "@@:"},
+        {"UIListContentImageProperties", "setStrokeColor:", (IMP)setListStrokeColor17, "v@:@"},
+        {"UIListContentImageProperties", "strokeColorTransformer", (IMP)listStrokeTransform17, "@?@:"},
+        {"UIListContentImageProperties", "setStrokeColorTransformer:", (IMP)setListStrokeTransform17, "v@:@?"},
+        {"UIListContentImageProperties", "resolvedStrokeColorForTintColor:", (IMP)resolveListStroke17, "@@:@"},
 #endif
         {"UIView", "updateTraitsIfNeeded", (IMP)encoreNothing, "v@:"},
         {"UIViewController", "updateTraitsIfNeeded", (IMP)encoreNothing, "v@:"},

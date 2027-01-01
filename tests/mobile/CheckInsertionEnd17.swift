@@ -12,6 +12,18 @@
         check("aa", "aaa", "a", 0..<0)
         check("aabb", "a瓜b", "a瓜", 1..<3)
         check("abcdef", "abcde!", "abcde!", 0..<1)
+        check("aaaa", "aaa", "a", 2..<2)
+        check("文文文", "文文", "文", 2..<2)
+        check("aaaab", "aaab", "", 0..<0)
+        check("a👨‍👩‍👧👨‍👩‍👧b", "a👨‍👩‍👧b", "a", 2..<2)
+        check("aab", "ab", "a", 2..<2)
+        check("aabc", "aac", "aa", 2..<2)
+        let original = "e\u{301}xy", normalized = "éxy"
+        let pos = original.index(after: original.startIndex)
+        precondition(encoreAcceptedInsertion17(original, original, pos..<pos) == nil)
+        precondition(encoreAcceptedInsertion17(original, normalized, pos..<pos) == normalized.index(after: normalized.startIndex))
+        let formatted = "aXb"
+        precondition(encoreAcceptedInsertion17("ab", formatted, nil) == formatted.index(before: formatted.endIndex))
         print("Verified edit positions for replacements, repeated characters and emoji")
     }
 }

@@ -195,29 +195,6 @@ public struct DefaultToolbarItem: ToolbarContent {
     }
 }
 
-public struct ToolbarItemAxisBehavior: Equatable, Sendable {
-    private let vertical: Bool
-    public static var horizontalOnly: Self { Self(vertical: false) }
-    public static var verticalPreferred: Self { Self(vertical: true) }
-}
-
-public struct ToolbarItemVisibilityPriority: Equatable, Sendable {
-    private let value: Int
-    public static var high: Self { Self(value: 1) }
-}
-
-// Keep both protocol entry points. A customizable item must retain its
-// identity and customizability even where the new layout hints are absent.
-extension ToolbarContent {
-    public nonisolated func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some ToolbarContent { self }
-    public nonisolated func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some ToolbarContent { self }
-}
-
-extension CustomizableToolbarContent {
-    public nonisolated func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some CustomizableToolbarContent { self }
-    public nonisolated func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some CustomizableToolbarContent { self }
-}
-
 // TupleContent is frozen with one tuple field. Use iOS 17's TupleView to
 // keep all its siblings and avoid erasing view identity.
 @frozen public struct TupleContent<each Content> {

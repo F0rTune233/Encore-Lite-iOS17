@@ -109,6 +109,31 @@ jobs:
           xcrun swiftc -parse-as-library "$RUNNER_TEMP/TabSettings.swift" -o "$RUNNER_TEMP/check-settings"
           "$RUNNER_TEMP/check-settings"
 
+      - name: Test iOS 17 catalog, mesh, glyphs, entity indexing and inventory
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          python3 tests/mobile/CheckInventoryCache17.py
+          python3 tests/mobile/CheckSymbolGenerator17.py
+          xcrun swiftc -parse-as-library -DENCORE_IOS26 shims/modern/swift/SFSymbols/SymbolOrder.swift tests/mobile/SymbolCatalog17.swift -o "$RUNNER_TEMP/check-catalog"
+          "$RUNNER_TEMP/check-catalog"
+          xcrun swiftc -parse-as-library -DENCORE_IOS26 -DENCORE_INDEX_TEST shims/intents/Spotlight.swift tests/mobile/Spotlight17.swift -o "$RUNNER_TEMP/check-index"
+          "$RUNNER_TEMP/check-index"
+          xcrun swiftc -parse-as-library -O shims/missing/swiftui/MeshMath17.swift tests/mobile/MeshTests17.swift -o "$RUNNER_TEMP/check-mesh"
+          "$RUNNER_TEMP/check-mesh"
+          xcrun swiftc -parse-as-library shims/missing/frameworks/Translation.swift tests/mobile/TranslationTests17.swift -o "$RUNNER_TEMP/check-translation"
+          "$RUNNER_TEMP/check-translation"
+          xcrun swiftc -parse-as-library -DENCORE_DIRECTION_TEST tweak/ios17/compat/TextDirection17.swift tests/mobile/CheckTextDirection17.swift -o "$RUNNER_TEMP/check-direction"
+          "$RUNNER_TEMP/check-direction"
+          xcrun swiftc -parse-as-library shims/missing/frameworks/ChartsSampling17.swift tests/mobile/ChartsSamplingTests17.swift -o "$RUNNER_TEMP/check-charts"
+          "$RUNNER_TEMP/check-charts"
+          xcrun swiftc -parse-as-library -DENCORE_SCROLL_MATH_TEST shims/subviews/ScrollGeometry.swift tests/mobile/ScrollMotionTests17.swift -o "$RUNNER_TEMP/check-scroll"
+          "$RUNNER_TEMP/check-scroll"
+          xcrun swiftc -parse-as-library tweak/ios17/compat/SymbolCurve17.swift tests/mobile/SymbolMotionTests17.swift -o "$RUNNER_TEMP/check-motion"
+          "$RUNNER_TEMP/check-motion"
+          xcrun clang -fobjc-arc -fblocks -framework Foundation -framework CoreGraphics -framework ImageIO tests/mobile/Glyph17.m -o "$RUNNER_TEMP/check-glyph"
+          "$RUNNER_TEMP/check-glyph"
+
       - name: Test OS version routing, recurrence rules and AppSync Mach-O bounds
         timeout-minutes: 5
         run: |
@@ -337,6 +362,20 @@ jobs:
           path: build/ios17/*.deb
           if-no-files-found: error
 
+      - name: Identify the installed SDK and symbol graph extractor
+        id: graph-sdk
+        run: |
+          set -euo pipefail
+          fingerprint=$({ xcrun --sdk iphoneos --show-sdk-build-version; xcrun swiftc --version; xcodebuild -version; shasum -a 256 tests/mobile/Inventory26.py; } | shasum -a 256 | cut -d' ' -f1)
+          echo "key=ios17-graph-v1-$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - name: Reuse public SDK names for this Xcode version
+        uses: actions/cache/restore@v4
+        id: graph-cache
+        with:
+          key: ${{ steps.graph-sdk.outputs.key }}
+          path: build/ios17/sdk-graph-cache
+
       - name: Inventory iOS 26 SDK declarations and public UI symbols
         timeout-minutes: 25
         run: python3 -u tests/mobile/Inventory26.py
@@ -346,3 +385,25 @@ jobs:
           name: ios26-inventory
           path: ios26-inventory/
           if-no-files-found: error
+
+      - name: Verify public module extraction
+        id: inventory-complete
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          states = json.loads(Path("ios26-inventory/summary.json").read_text())["modules"]
+          failed = [name for name, result in states.items() if result != "ok"]
+          if failed:
+              print("::warning::Incomplete SDK graphs for " + ", ".join(failed))
+          elif states:
+              with open(os.environ["GITHUB_OUTPUT"], "a") as target:
+                  print("complete=true", file=target)
+          PY
+
+      - name: Cache the complete SDK name inventory
+        if: steps.graph-cache.outputs.cache-hit != 'true' && steps.inventory-complete.outputs.complete == 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.graph-sdk.outputs.key }}
+          path: build/ios17/sdk-graph-cache

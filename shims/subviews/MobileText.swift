@@ -1,4 +1,6 @@
-#if ENCORE_MOBILE
+// iOS 17.0 already implements the full drawing protocol, modifier and
+// custom attributes. A second conformance would bypass native rendering.
+#if ENCORE_MOBILE && !ENCORE_IOS26
 import SwiftUI
 
 // iOS 18 inlines View.textRenderer into the client. Its frozen modifier

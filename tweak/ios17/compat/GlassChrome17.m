@@ -6,6 +6,8 @@
 #include <stdatomic.h>
 #include <unistd.h>
 
+#import "GlassBackground17.inc"
+
 int32_t encoreUsesGlass17(void) {
     static dispatch_once_t once;
     static int32_t enabled;
@@ -394,7 +396,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
 }
 
 - (void)scheduleAccessories {
-    if (self.accessoriesPending || !self.host) return;
+    if (self.accessoriesPending || !self.host || !encoreUsesGlass17()) return;
     self.accessoriesPending = YES;
     __weak EncoreGlassRim17 *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -411,6 +413,10 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     [self setNeedsLayout];
     [self scheduleAccessories];
 }
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    [self setNeedsLayout];
+}
 - (void)layoutSubviews {
     [super layoutSubviews];
     UIVisualEffectView *host = self.host;
@@ -419,12 +425,26 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     if (CGRectIsEmpty(region)) region = window.bounds;
     CGRect frame = window ? [host convertRect:host.bounds toView:window] : CGRectZero;
     CGFloat pixel = window ? 1.0 / window.screen.scale : 0;
-    BOOL coversPage = !CGRectIsEmpty(region) && CGRectContainsRect(CGRectInset(frame,-pixel,-pixel),region);
+    BOOL coversPage = !window || CGRectIsEmpty(region) ||
+        encoreGlassPage17(frame,host.bounds.size,region,window.screen.scale);
+    if (!encoreUsesGlass17()) {
+        // Only an explicit glass request reaches this path. Preserve the
+        // native material for controls on legacy clients and an opaque
+        // full-page backing without installing any interaction or rim.
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        self.edge.hidden = self.highlight.hidden = self.reflection.hidden = YES;
+        self.layer.backgroundColor = coversPage
+            ? [UIColor.systemBackgroundColor resolvedColorWithTraitCollection:self.traitCollection].CGColor
+            : UIColor.clearColor.CGColor;
+        [CATransaction commit];
+        return;
+    }
     [self scheduleAccessories];
     self.bridges.hidden = YES;
-    if (self.isContainer && host && !coversPage) {
-        // UIGlassContainerEffect is a transparent merge container whenever it
-        // hosts child glass views. A full page keeps its privacy backing.
+    if (self.isContainer && host) {
+        // A container only merges its children. Page-sized member effects
+        // supply their own backing, while distant controls leave gaps clear.
         NSMutableArray<NSValue *> *children = [NSMutableArray array];
         encoreGlassRects(host.contentView, self, children);
         if (children.count) {
@@ -465,7 +485,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     BOOL cover = coversPage;
     // A material-only container is a panel even when it has just one row.
     BOOL panel = self.isContainer && !cover;
-    BOOL solid = cover || panel || reduceTransparency || !window;
+    BOOL solid = cover || panel || reduceTransparency;
     UIColor *ink = (dark || self.prominentGlass) ? UIColor.whiteColor : UIColor.blackColor;
     UIColor *base = [UIColor colorWithWhite:dark ? (panel ? 0.14 : 0.16) : 0.96 alpha:1];
     UIColor *tint = [self.wash resolvedColorWithTraitCollection:self.traitCollection];
@@ -487,7 +507,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     CGFloat radius = cover ? 0 : corners.cornerRadius;
     CACornerMask masked = corners.maskedCorners ?: (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner);
     CALayerCornerCurve curve = corners.cornerCurve ?: kCACornerCurveContinuous;
-    if (inSystemBg) {
+    if (inSystemBg && !cover) {
         if (radius <= 0 && !CGRectIsEmpty(self.bounds)) {
             radius = MIN(self.bounds.size.width, self.bounds.size.height) * 0.5;
             curve = kCACornerCurveContinuous;
@@ -548,8 +568,7 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     self.edge.startPoint = CGPointZero;
     self.edge.endPoint = CGPointMake(1, 1);
     CGFloat baseAlpha = solid ? 1.0
-        : (panel ? (dark ? 0.78 : 0.84)
-            : (self.prominentGlass ? 0.035 : (self.clearGlass ? 0.035 : (high ? 0.42 : 0.14))));
+        : ((self.prominentGlass || self.clearGlass) ? 0.035 : (high ? 0.42 : 0.14));
     wash.backgroundColor = [base colorWithAlphaComponent:baseAlpha].CGColor;
     CGFloat topSpec = self.prominentGlass ? 0.19 : (panel ? (dark ? 0.06 : 0.12) : (self.clearGlass ? 0.06 : 0.10));
     CGFloat botCaustic = self.prominentGlass ? 0.22 : (panel ? (dark ? 0.06 : 0.10) : (dark ? 0.10 : 0.16));
@@ -563,6 +582,12 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     id shade = (id)[ink colorWithAlphaComponent:high ? 0.72 : (dark ? 0.24 : 0.20)].CGColor;
     self.edge.colors = @[glint, shade, (id)[ink colorWithAlphaComponent:0.05].CGColor, caustic, glint];
     self.edge.locations = @[@0, @0.23, @0.55, @0.87, @1];
+    if (cover) {
+        // Reusing a pressed control as a page cover must not interpolate
+        // from the old translucent background, even inside an animation.
+        [wash removeAnimationForKey:@"backgroundColor"];
+        [wash removeAnimationForKey:@"colors"];
+    }
     self.edge.hidden = cover || self.externalStroke;
     self.highlight.hidden = cover;
     [CATransaction commit];
@@ -582,7 +607,8 @@ void encoreNudgeGlassRim17(void *viewPtr) {
 }
 
 void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing, BOOL prominent) {
-    if (!host || !encoreUsesGlass17()) return;
+    if (!host) return;
+    if (enabled && !encoreUsesGlass17()) interactive = NO;
     EncoreGlassRim17 *rim = objc_getAssociatedObject(host, &encoreGlassRimKey);
     if (rim.observer && (!enabled || !interactive)) {
         [host removeGestureRecognizer:rim.observer];
@@ -592,7 +618,7 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
     if (!enabled) {
         if (rim) {
             [rim restoreHostGeometry];
-            encoreGlassAccessories17(host, NO);
+            if (encoreUsesGlass17()) encoreGlassAccessories17(host, NO);
             [rim.edge removeFromSuperlayer];
             [rim removeFromSuperview];
             objc_setAssociatedObject(host, &encoreGlassRimKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

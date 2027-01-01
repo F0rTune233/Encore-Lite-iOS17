@@ -1,5 +1,5 @@
 // UITraitListEnvironment as Swift has it: a type of its own beside the class in Traits17.m. Without it iOS 17 reads through nothing when an app
-// registers for changes of the trait (Microsoft Teams). Like a trait of an app: nothing sets it. Module UIKit (module-abi-name).
+// registers for changes of the trait (Microsoft Teams). Store explicit overrides using the native custom trait subscript. Module UIKit (module-abi-name).
 import UIKit
 
 public struct UITraitListEnvironment: UITraitDefinition {
@@ -9,4 +9,30 @@ public struct UITraitListEnvironment: UITraitDefinition {
     public static var affectsColorAppearance: Bool { false }
     public static var _isPrivate: Bool { false }
     public static var _defaultValueRepresentsUnspecified: Bool { true }
+}
+
+#if ENCORE_IOS26
+extension UIMutableTraits {
+    public var listEnvironment: UIListEnvironment {
+        get { self[EncoreTraits17.UITraitListEnvironment.self] }
+        set { self[EncoreTraits17.UITraitListEnvironment.self] = newValue }
+    }
+}
+#endif
+
+public struct UITraitResolvesNaturalAlignmentWithBaseWritingDirection: UITraitDefinition {
+    public static var defaultValue: Bool? { nil }
+    public static var name: String { "ResolvesNaturalAlignmentWithBaseWritingDirection" }
+    public static var identifier: String { "UITraitResolvesNaturalAlignmentWithBaseWritingDirection" }
+    public static var affectsColorAppearance: Bool { false }
+    public static var _isPrivate: Bool { false }
+    public static var _defaultValueRepresentsUnspecified: Bool { true }
+}
+public struct UITraitSystemPrefersReducedResourceUsage: UITraitDefinition {
+    public static var defaultValue: Bool { false }
+    public static var name: String { "SystemPrefersReducedResourceUsage" }
+    public static var identifier: String { "UITraitSystemPrefersReducedResourceUsage" }
+    public static var affectsColorAppearance: Bool { false }
+    public static var _isPrivate: Bool { false }
+    public static var _defaultValueRepresentsUnspecified: Bool { false }
 }

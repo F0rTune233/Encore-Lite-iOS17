@@ -12,6 +12,9 @@ public struct StoreNode {
     var sections: [Section] = []
     var makeGroups: ([Product]) -> [Group] = { _ in [] }
     func groups(_ products: [Product]) -> [Group] { makeGroups(products) }
+    #if ENCORE_STOREUI17
+    var groupStyle: SubscriptionOptionGroupStyleOutput?
+    #endif
 }
 
 @MainActor @preconcurrency public protocol StoreContent {
@@ -125,11 +128,21 @@ extension View {
     }
 }
 
-private struct StoreDescriptions17: View {
-    let nodes: [StoreNode]
+private struct StoreGroupKey17: EnvironmentKey {
+    static let defaultValue = SubscriptionOptionGroupStyleOutput()
+}
+private extension EnvironmentValues {
+    var encoreStoreGroupStyle17: SubscriptionOptionGroupStyleOutput {
+        get { self[StoreGroupKey17.self] }
+        set { self[StoreGroupKey17.self] = newValue }
+    }
+}
+
+private struct StoreSections17: View {
+    let sections: [StoreNode.Section]
     let products: [Product]
 
-    private func sections(_ sections: [StoreNode.Section], products: [Product]) -> some View {
+    var body: some View {
         ForEach(sections.indices, id: \.self) { index in
             let section = sections[index]
             if products.isEmpty || products.contains(where: section.isIncluded) {
@@ -138,24 +151,121 @@ private struct StoreDescriptions17: View {
             }
         }
     }
+}
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(nodes.indices, id: \.self) { index in
-                let node = nodes[index]
-                let groups = node.groups(products)
-                sections(node.sections, products: products)
-                ForEach(groups.indices, id: \.self) { i in
-                    let group = groups[i]
-                    let matches = products.filter(group.isIncluded)
-                    if products.isEmpty || !matches.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            group.label.font(.headline)
-                            group.marketing
-                            sections(group.sections, products: matches)
-                        }
+// The native 17.0 subscription view controls the purchase options. Switch
+// only the explanatory content and show the matching products by name.
+@_silgen_name("encoreWriteTag17")
+@MainActor private func storeTag17<Content: View, Value: Hashable>(
+    _ content: Content, _ value: Value, _ includeOptional: Bool
+) -> AnyView
+
+private struct StoreGroups17: View {
+    let groups: [StoreNode.Group]
+    let products: [Product]
+    let layout: SubscriptionOptionGroupStyleOutput.Layout
+    @State private var selected = 0
+    private struct Details: Identifiable { let id: Int }
+    @State private var details: Details?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ViewBuilder private func descriptions(_ group: StoreNode.Group) -> some View {
+        let plans = products.filter(group.isIncluded)
+        group.marketing
+        if groups.count > 1 {
+            ForEach(plans, id: \.id) { product in
+                Text(verbatim: product.displayName).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        StoreSections17(sections: group.sections, products: plans)
+    }
+
+    private var picker: some View {
+        Picker(selection: $selected, content: {
+            ForEach(groups.indices, id: \.self) { i in storeTag17(groups[i].label, i, false) }
+        }, label: { groups[selectedIndex].label })
+    }
+    private var selectedIndex: Int { groups.indices.contains(selected) ? selected : 0 }
+
+    @ViewBuilder var body: some View {
+        if let first = groups.first {
+            if groups.count == 1 {
+                first.label.font(.headline)
+                descriptions(first)
+            } else if layout == .links {
+                first.label.font(.headline)
+                descriptions(first)
+                ForEach(groups.indices.dropFirst(), id: \.self) { i in
+                    Button { details = Details(id: i) } label: {
+                        HStack {
+                            groups[i].label
+                            Spacer()
+                            Image(systemName: "chevron.forward").accessibilityHidden(true)
+                        }.contentShape(Rectangle())
                     }
                 }
+                .sheet(item: $details) { item in
+                    if groups.indices.contains(item.id) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                groups[item.id].label.font(.headline)
+                                descriptions(groups[item.id])
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding()
+                        }.presentationDragIndicator(.visible)
+                    }
+                }
+            } else {
+                if typeSize.isAccessibilitySize {
+                    picker.pickerStyle(.menu)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        picker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+                        picker.pickerStyle(.menu)
+                    }
+                }
+                descriptions(groups[selectedIndex])
+                    .id(selectedIndex)
+            }
+        }
+    }
+}
+
+private struct StoreDescriptions17: View {
+    let nodes: [StoreNode]
+    let products: [Product]
+    @Environment(\.encoreStoreGroupStyle17) private var style
+
+    private struct Block {
+        var sections: [StoreNode.Section]
+        var groups: [StoreNode.Group]
+        var layout: SubscriptionOptionGroupStyleOutput.Layout
+    }
+    // Tuple builders create one node per sibling. Adjacent groups of the
+    // same style belong to a single switcher. Sections keep their order.
+    private var blocks: [Block] {
+        var result = [Block]()
+        for node in nodes {
+            let layout = (node.groupStyle ?? style).layout
+            let groups = node.groups(products).filter { group in
+                products.isEmpty || products.contains(where: group.isIncluded)
+            }
+            if node.sections.isEmpty, let last = result.indices.last,
+               !result[last].groups.isEmpty, result[last].layout == layout {
+                result[last].groups.append(contentsOf: groups)
+            } else if !groups.isEmpty || !node.sections.isEmpty {
+                result.append(Block(sections: node.sections, groups: groups, layout: layout))
+            }
+        }
+        return result
+    }
+
+    var body: some View {
+        let content = blocks
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach(content.indices, id: \.self) { index in
+                let block = content[index]
+                StoreSections17(sections: block.sections, products: products)
+                StoreGroups17(groups: block.groups, products: products, layout: block.layout)
             }
         }
     }
@@ -303,6 +413,22 @@ public struct SubscriptionPeriodGroupSet<Label: View, MarketingContent: View>: S
     public init() where Label == AutomaticSubscriptionOptionGroupLabel, MarketingContent == AutomaticSubscriptionStoreMarketingContent { label = Self.automatic; marketing = nil }
     private static func automatic(_ period: Product.SubscriptionPeriod?) -> AutomaticSubscriptionOptionGroupLabel {
         guard let period else { return AutomaticSubscriptionOptionGroupLabel() }
+        #if ENCORE_STOREUI17
+        var components = DateComponents()
+        switch period.unit {
+        case .day: components.day = period.value
+        case .week: components.weekOfMonth = period.value
+        case .month: components.month = period.value
+        case .year: components.year = period.value
+        @unknown default: break
+        }
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        formatter.calendar = .autoupdatingCurrent
+        if let result = formatter.string(from: components), !result.isEmpty {
+            return AutomaticSubscriptionOptionGroupLabel(text: result)
+        }
+        #endif
         let words: String
         switch (period.unit, period.value) { case (.day, 7), (.week, 1): words = "Weekly"; case (.month, 1): words = "Monthly"; case (.year, 1), (.month, 12): words = "Yearly"; case (.month, let n): words = "\(n) Months"; case (_, let n): words = "\(n) \(period.unit)" }
         return AutomaticSubscriptionOptionGroupLabel(text: words)
@@ -315,17 +441,49 @@ public struct SubscriptionPeriodGroupSet<Label: View, MarketingContent: View>: S
 // MARK: Modifiers. They set the look for the whole paywall when put on the view; on a part of it iOS 16 draws the same for all.
 
 public protocol SubscriptionOptionGroupStyle { func _transformStyle(_ style: inout SubscriptionOptionGroupStyleOutput) }
-public struct SubscriptionOptionGroupStyleOutput {}
-public struct AutomaticSubscriptionOptionGroupStyle: SubscriptionOptionGroupStyle { public init() {}; public func _transformStyle(_ style: inout SubscriptionOptionGroupStyleOutput) {} }
-public struct TabsSubscriptionOptionGroupStyle: SubscriptionOptionGroupStyle { public init() {}; public func _transformStyle(_ style: inout SubscriptionOptionGroupStyleOutput) {} }
-public struct LinksSubscriptionOptionGroupStyle: SubscriptionOptionGroupStyle { public init() {}; public func _transformStyle(_ style: inout SubscriptionOptionGroupStyleOutput) {} }
+public struct SubscriptionOptionGroupStyleOutput {
+    enum Layout { case automatic, tabs, links }
+    var layout: Layout = .automatic
+}
+public struct AutomaticSubscriptionOptionGroupStyle: SubscriptionOptionGroupStyle {
+    public init() {}
+    public func _transformStyle(_ style: inout SubscriptionOptionGroupStyleOutput) { style.layout = .automatic }
+}
+public struct TabsSubscriptionOptionGroupStyle: SubscriptionOptionGroupStyle {
+    public init() {}
+    public func _transformStyle(_ style: inout SubscriptionOptionGroupStyleOutput) { style.layout = .tabs }
+}
+public struct LinksSubscriptionOptionGroupStyle: SubscriptionOptionGroupStyle {
+    public init() {}
+    public func _transformStyle(_ style: inout SubscriptionOptionGroupStyleOutput) { style.layout = .links }
+}
 extension SubscriptionOptionGroupStyle where Self == AutomaticSubscriptionOptionGroupStyle { public static var automatic: Self { Self() } }
 extension SubscriptionOptionGroupStyle where Self == TabsSubscriptionOptionGroupStyle { public static var tabs: Self { Self() } }
 extension SubscriptionOptionGroupStyle where Self == LinksSubscriptionOptionGroupStyle { public static var links: Self { Self() } }
-extension View { nonisolated public func subscriptionStoreOptionGroupStyle(_ style: some SubscriptionOptionGroupStyle) -> some View { self } }
+extension View {
+    nonisolated public func subscriptionStoreOptionGroupStyle(_ style: some SubscriptionOptionGroupStyle) -> some View {
+        #if ENCORE_STOREUI17
+        var output = SubscriptionOptionGroupStyleOutput()
+        style._transformStyle(&output)
+        return environment(\.encoreStoreGroupStyle17, output)
+        #else
+        self
+        #endif
+    }
+}
 extension StoreContent {
     nonisolated private func same() -> some StoreContent { self }
-    public func subscriptionStoreOptionGroupStyle(_ style: some SubscriptionOptionGroupStyle) -> some StoreContent { same() }
+    public func subscriptionStoreOptionGroupStyle(_ style: some SubscriptionOptionGroupStyle) -> some StoreContent {
+        #if ENCORE_STOREUI17
+        var output = SubscriptionOptionGroupStyleOutput()
+        style._transformStyle(&output)
+        var nodes = _encoreNodes
+        for index in nodes.indices { nodes[index].groupStyle = output }
+        return AnyStoreContent(nodes: nodes)
+        #else
+        same()
+        #endif
+    }
     nonisolated public func storeButton(_ visibility: Visibility, for buttonKinds: StoreButtonKind...) -> some StoreContent { same() }
     #if !ENCORE_STOREUI17
     nonisolated public func subscriptionStoreControlStyle<S: SubscriptionStoreControlStyle>(_ style: S, placement: S.Placement = .automatic) -> some StoreContent { same() }

@@ -21,3 +21,9 @@ extension WidgetCenter {
         }
     }
 }
+
+extension WidgetCenter {
+    // iOS 17 reads relevance from timeline entries. Rebuild only the requested kind.
+    @_silgen_name("$s9WidgetKit0A6CenterC19invalidateRelevance6ofKindySS_tF")
+    public func encoreInvalidateRelevance(ofKind kind: String) { reloadTimelines(ofKind: kind) }
+}

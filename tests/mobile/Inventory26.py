@@ -126,53 +126,95 @@ def graph_target(sdk):
     return 'arm64-apple-ios26.0'
 
 
+GRAPH_MODULES = 'UIKit PhotosUI Symbols SwiftUICore SwiftUI SwiftData Charts WidgetKit MapKit StoreKit AppIntents AuthenticationServices TipKit'.split()
+
+
+def graph_evidence(ident, native, shim):
+    if not ident.startswith('s:'):
+        return 'check-objc-or-inline'
+    key = '_$s'+ident[2:]
+    choices = {key+suffix for suffix in ('','Ma','Mn','Mp','vg','vs','QOMQ','Tj')}
+    if key.endswith('p'): choices.update([key[:-1]+'g',key[:-1]+'s'])
+    if key.endswith('cfc'): choices.add(key[:-1]+'C')
+    if key.endswith('vpZ'): choices.add(key[:-2]+'gZ')
+    if key.endswith('vp'): choices.add(key[:-1]+'g')
+    choices.update(k.replace('14CoreFoundation7CGFloat','12CoreGraphics7CGFloat') for k in list(choices))
+    return 'system' if choices & native else 'compat' if choices & shim else 'review'
+
+
+def graph_manifest(sdk):
+    # Only the public Apple declaration names are stable across builds.
+    # Never cache SDK headers, the current shim exports or a coverage decision.
+    version = subprocess.check_output(['xcrun','swiftc','--version'], text=True).strip()
+    build = subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-build-version'], text=True).strip()
+    return {'schema': 1, 'target': graph_target(sdk), 'swift': version, 'sdk': build}
+
+
+def cached_rows(path, manifest):
+    try:
+        record = json.loads(path.read_text(encoding='utf8'))
+        if record['manifest'] != manifest: return None
+        rows = record['rows']
+        if not isinstance(rows, list) or not rows: return None
+        if not all(isinstance(r, list) and len(r) == 3 and all(isinstance(x, str) for x in r) for r in rows):
+            return None
+        return rows
+    except (OSError, KeyError, ValueError, TypeError):
+        return None
+
+
+def extract_graph(mod, sdk, directory, skip):
+    directory.mkdir()
+    command = ['xcrun','swift-symbolgraph-extract','-module-name',mod,'-sdk',str(sdk),
+               '-target',graph_target(sdk),'-output-dir',str(directory),
+               '-minimum-access-level','public','-skip-inherited-docs']
+    if skip: command.append('-skip-synthesized-members')
+    p = subprocess.run(command, capture_output=True, text=True, timeout=300)
+    if p.returncode: raise ValueError(p.stderr[-300:] or f'extractor exit {p.returncode}')
+    files = list(directory.glob('*.symbols.json'))
+    if not files: raise ValueError('missing symbol graph')
+    result = set()
+    for file in files:
+        for sym in json.loads(file.read_bytes()).get('symbols', []):
+            v = next((a.get('introduced',{}) for a in sym.get('availability',[])
+                      if a.get('domain') == 'iOS' and a.get('introduced')), {})
+            major = v.get('major')
+            if not isinstance(major, int) or major < 26: continue
+            result.add((f"{major}.{v.get('minor',0)}", '.'.join(sym.get('pathComponents',[])), sym['identifier']['precise']))
+    return sorted(result)
+
+
 def graphs(sdk, out, native, shim):
-    # Exact public identifiers where available. Swift USRs can also represent
-    # generic requirements or inlined functions without a linkable ABI name.
-    rows = set()
-    status = {}
+    # A cold first module can time out while Xcode compiles imported SDK
+    # modules. Give it a clean output directory after the other extractions.
+    cache = Path('build/ios17/sdk-graph-cache')
+    cache.mkdir(parents=True, exist_ok=True)
+    manifest = graph_manifest(sdk)
+    rows, status, hits = set(), {}, []
+    helper = subprocess.run(['xcrun','swift-symbolgraph-extract','-help'], capture_output=True, text=True)
+    skip = '-skip-synthesized-members' in helper.stdout + helper.stderr
     with tempfile.TemporaryDirectory() as d:
-        help_text = subprocess.run(['xcrun','swift-symbolgraph-extract','-help'], capture_output=True, text=True)
-        for mod in 'TipKit PhotosUI Symbols SwiftUICore SwiftUI UIKit SwiftData Charts WidgetKit MapKit StoreKit AppIntents AuthenticationServices'.split():
-            directory = Path(d)/mod
-            directory.mkdir()
-            command = ['xcrun','swift-symbolgraph-extract','-module-name',mod,'-sdk',str(sdk),
-                       '-target',graph_target(sdk),'-output-dir',str(directory),
-                       '-minimum-access-level','public','-skip-inherited-docs']
-            if '-skip-synthesized-members' in help_text.stdout + help_text.stderr:
-                command.append('-skip-synthesized-members')
-            try:
-                p = subprocess.run(command, capture_output=True, text=True, timeout=240)
-                if p.returncode:
-                    status[mod] = p.stderr[-300:]
-                    continue
-                status[mod] = 'ok' if any(directory.glob('*.symbols.json')) else 'missing symbol graph'
-                for file in directory.glob('*.symbols.json'):
-                    for sym in json.loads(file.read_bytes()).get('symbols',[]):
-                        v = next((a.get('introduced',{}) for a in sym.get('availability',[])
-                                  if a.get('domain') == 'iOS' and a.get('introduced')), {})
-                        major = v.get('major')
-                        if not isinstance(major, int) or major < 26: continue
-                        ident = sym['identifier']['precise']
-                        name = '.'.join(sym.get('pathComponents',[]))
-                        result = 'check-objc-or-inline'
-                        if ident.startswith('s:'):
-                            key = '_$s'+ident[2:]
-                            choices = {key+suffix for suffix in ('','Ma','Mn','Mp','vg','vs','QOMQ','Tj')}
-                            if key.endswith('p'): choices.update([key[:-1]+'g',key[:-1]+'s'])
-                            if key.endswith('cfc'): choices.add(key[:-1]+'C')
-                            if key.endswith('vpZ'): choices.add(key[:-2]+'gZ')
-                            if key.endswith('vp'): choices.add(key[:-1]+'g')
-                            choices.update(k.replace('14CoreFoundation7CGFloat','12CoreGraphics7CGFloat') for k in list(choices))
-                            result = 'system' if choices & native else 'compat' if choices & shim else 'review'
-                        rows.add((mod,f"{major}.{v.get('minor',0)}",name,result,ident))
-            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-                status[mod] = type(error).__name__ + ' ' + str(error)[-180:]
-            finally:
-                print('Symbol graph',mod,status.get(mod),flush=True)
+        for attempt in range(2):
+            pending = [mod for mod in GRAPH_MODULES if status.get(mod) != 'ok']
+            for mod in pending:
+                path = cache / (mod + '.json')
+                try:
+                    entries = cached_rows(path, manifest)
+                    if entries is not None:
+                        hits.append(mod)
+                    else:
+                        entries = extract_graph(mod, sdk, Path(d)/f'{mod}-{attempt}', skip)
+                        if entries:
+                            path.write_text(json.dumps({'manifest': manifest, 'rows': entries}), encoding='utf8')
+                    for version, name, ident in entries:
+                        rows.add((mod,version,name,graph_evidence(ident,native,shim),ident))
+                    status[mod] = 'ok'
+                except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+                    status[mod] = type(error).__name__ + ' ' + str(error)[-180:]
+                print('Symbol graph',mod,status[mod], 'cache' if mod in hits else f'attempt {attempt+1}',flush=True)
     table(out,'frameworks.tsv',['module','iOS','api','nameEvidence','usr'],sorted(rows))
     print('Public API inventory',len(rows),status)
-    return dict(modules=status, graphTarget=graph_target(sdk), publicRows=len(rows))
+    return dict(modules=status, graphTarget=graph_target(sdk), publicRows=len(rows), cachedModules=sorted(hits))
 
 if __name__=='__main__':
     sdk = Path(subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'], text=True).strip())

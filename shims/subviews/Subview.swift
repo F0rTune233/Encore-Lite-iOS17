@@ -627,6 +627,12 @@ private struct ScrollVisibilityReader: UIViewRepresentable {
             if window != nil {
                 var parent = superview
                 while let view = parent {
+                    observations.append(view.observe(\.isHidden) { [weak self] _, _ in
+                        DispatchQueue.main.async { self?.schedule() }
+                    })
+                    observations.append(view.observe(\.alpha) { [weak self] _, _ in
+                        DispatchQueue.main.async { self?.schedule() }
+                    })
                     if view is UIScrollView || view.clipsToBounds {
                         observations.append(view.observe(\.bounds) { [weak self] _, _ in
                             DispatchQueue.main.async { self?.schedule() }
@@ -658,6 +664,7 @@ private struct ScrollVisibilityReader: UIViewRepresentable {
             var clipped = area.intersection(window.bounds)
             var parent = superview
             while let view = parent {
+                if view.isHidden || view.alpha <= 0 { return false }
                 if view is UIScrollView || view.clipsToBounds {
                     clipped = clipped.intersection(view.convert(view.bounds, to: window))
                 }
@@ -941,8 +948,6 @@ extension View {
     }
     @_silgen_name("$s7SwiftUI4ViewPAAE19onScrollPhaseChangeyQryAA0eF0O_AfA0efG7ContextVtcF")
     public func encoreScrollContext(_ action: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View {
-        background(GeometryProbe(transform: phase, action: { old, new, scroll in
-            action(old, new, ScrollPhaseChangeContext(geometry: ScrollGeometry(scroll)))
-        }).allowsHitTesting(false))
+        background(GeometryProbe(transform: phase, contextAction: action).allowsHitTesting(false))
     }
 }

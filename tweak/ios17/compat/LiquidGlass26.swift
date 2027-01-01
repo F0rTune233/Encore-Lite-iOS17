@@ -107,7 +107,7 @@ private struct EncoreGlassModifier<S: Shape>: ViewModifier {
     @ViewBuilder private var surface: some View {
         let plate = EncoreGlassSurface(shape: shape, clear: glass.kind == 1, tint: glass.color,
                                        pressed: pressing && enabled && glass.interactiveFlag)
-        if reduceMotion || transition.kind == 2 {
+        if reduceMotion || transition.kind == 2 || encoreUsesGlass17() == 0 {
             plate.transition(.identity)
         } else if transition.kind == 1 {
             plate.transition(.scale(scale: 0.84).combined(with: .opacity))
@@ -120,13 +120,15 @@ private struct EncoreGlassModifier<S: Shape>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let interactive = enabled && glass.interactiveFlag && glass.kind != 2
+        let interactive = enabled && glass.interactiveFlag && glass.kind != 2 && encoreUsesGlass17() != 0
         content
             .environment(\.encoreGlassID, nil)
             .background {
             if glass.kind != 2 {
                 if inContainer && (union != nil || (id == nil && transition.kind == 0)) {
-                    Color.clear.allowsHitTesting(false)
+                    // Measure each actual member. A row of distant buttons can
+                    // span the entire window without being a page cover.
+                    EncoreGlassBase(shape: shape)
                         .anchorPreference(key: EncoreGlassMembers.self, value: .bounds) { bounds in
                             [EncoreGlassMember(id: union, bounds: bounds, shape: AnyShape(shape),
                                                glass: glass, pressed: interactive && pressing)]
@@ -134,8 +136,10 @@ private struct EncoreGlassModifier<S: Shape>: ViewModifier {
                         .preference(key: EncoreHasGlassChildren.self, value: true)
                 } else {
                     ZStack {
-                        EncoreGlassBase(shape: shape)
                         surface
+                        // Keep the solid page protection above every moving
+                        // rim and sheen, and below the application's content.
+                        EncoreGlassBase(shape: shape)
                     }
                     .preference(key: EncoreHasGlassChildren.self, value: true)
                 }
@@ -252,8 +256,6 @@ public struct GlassEffectContainer<Content: View>: View {
             .backgroundPreferenceValue(EncoreHasGlassChildren.self) { hasChildren in
                 if !hasChildren {
                     EncoreGlassBase(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), container: true)
-                } else {
-                    EncoreGlassBase(shape: Rectangle())
                 }
             }
             .transformPreference(EncoreGlassMembers.self) { $0.removeAll() }
@@ -304,7 +306,7 @@ private struct EncoreGlassButton: ButtonStyle {
             .background {
                 if glass.kind != 2 {
                     EncoreGlassSurface(shape: Capsule(), clear: glass.kind == 1, tint: resolvedTint,
-                                       pressed: enabled && configuration.isPressed, prominent: prominent)
+                                       pressed: enabled && configuration.isPressed && encoreUsesGlass17() != 0, prominent: prominent)
                         .preference(key: EncoreHasGlassChildren.self, value: true)
                 }
             }
@@ -580,6 +582,81 @@ public struct ScrollEdgeEffectStyle: Hashable, Sendable {
     public static var soft: ScrollEdgeEffectStyle { ScrollEdgeEffectStyle(2) }
 }
 
+// Render a single live SwiftUI tree. Mirroring via the local UIKit
+// extension keeps controls, accessibility elements and .task modifiers
+// unique. A second SwiftUI copy per side would also duplicate side effects.
+private final class BackgroundHost17: UIViewController {
+    let source = UIHostingController(rootView: AnyView(EmptyView()))
+    let mirror = UIBackgroundExtensionView(frame: .zero)
+    var enabled = true
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        view.clipsToBounds = false
+        mirror.automaticallyPlacesContentView = false
+        view.addSubview(mirror)
+        addChild(source)
+        source.safeAreaRegions = []
+        source.view.backgroundColor = .clear
+        mirror.contentView = source.view
+        source.didMove(toParent: self)
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        view.setNeedsLayout()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let bounds = view.bounds
+        var extended = bounds
+        if enabled, let window = view.window {
+            // Never sample or draw siblings. Only expand edges that actually
+            // meet this window's safe area, including when rotated.
+            let safe = view.convert(window.safeAreaLayoutGuide.layoutFrame, from: window)
+            let page = view.convert(window.bounds, from: window)
+            extended = EncoreGlassBacking.extended(bounds, safe: safe, page: page,
+                                                  pixel: 1 / max(1, window.screen.scale))
+        }
+        if mirror.frame != extended { mirror.frame = extended }
+        let placement = bounds.offsetBy(dx: -extended.minX, dy: -extended.minY)
+        if source.view.frame != placement {
+            source.view.frame = placement
+            mirror.setNeedsLayout()
+        }
+    }
+}
+
+private struct BackgroundExtension17<Content: View>: UIViewControllerRepresentable {
+    let content: Content
+    let enabled: Bool
+    nonisolated init(_ content: Content, enabled: Bool) {
+        self.content = content
+        self.enabled = enabled
+    }
+
+    func makeUIViewController(context: Context) -> BackgroundHost17 { BackgroundHost17() }
+    func updateUIViewController(_ host: BackgroundHost17, context: Context) {
+        host.enabled = enabled
+        host.source.rootView = AnyView(content.environment(\.self, context.environment))
+        host.view.setNeedsLayout()
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiViewController host: BackgroundHost17,
+                      context: Context) -> CGSize? {
+        // SwiftUI probes flexible children with infinity. UIKit layout
+        // engines require finite fitting constraints.
+        let fallback = UIView.layoutFittingExpandedSize
+        var size = proposal.replacingUnspecifiedDimensions(by: fallback)
+        if !size.width.isFinite { size.width = fallback.width }
+        if !size.height.isFinite { size.height = fallback.height }
+        let fitting = host.source.sizeThatFits(in: size)
+        guard fitting.width.isFinite, fitting.height.isFinite else { return nil }
+        return fitting
+    }
+}
+
 extension View {
     nonisolated public func glassEffect(_ glass: Glass = .regular, in shape: some Shape = DefaultGlassEffectShape()) -> some View {
         modifier(EncoreGlassModifier(shape: shape, glass: glass))
@@ -634,14 +711,10 @@ extension View {
         modifier(EncoreScrollEdgeHideModifier(hidden: hidden, edges: edges))
     }
     nonisolated public func backgroundExtensionEffect() -> some View {
-        background(.thinMaterial, ignoresSafeAreaEdges: .all)
+        BackgroundExtension17(self, enabled: true)
     }
     nonisolated public func backgroundExtensionEffect(isEnabled: Bool) -> some View {
-        background {
-            if isEnabled {
-                Rectangle().fill(.thinMaterial).ignoresSafeArea().allowsHitTesting(false)
-            }
-        }
+        BackgroundExtension17(self, enabled: isEnabled)
     }
     nonisolated public func safeAreaBar<Content: View>(
         edge: VerticalEdge,
@@ -660,7 +733,9 @@ extension View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         self.safeAreaInset(edge: edge, alignment: alignment, spacing: spacing) {
-            _VariadicView.Tree(EncoreBarItems(vertical: true)) { content() }.background(.bar)
+            _VariadicView.Tree(EncoreBarItems(vertical: true)) { content() }
+                .environment(\.encoreVerticalBarEdge, edge)
+                .background(.bar)
         }
     }
     nonisolated public func navigationSubtitle(_ subtitle: Text) -> some View {
@@ -821,49 +896,137 @@ private struct ExplicitBarProbe17: UIViewRepresentable {
     }
 }
 
+// px86 0.6.12 toolbar values. Keep all the cases and hash witnesses even
+// when a 17.0 navigation bar cannot move individual items to an inspector.
+public struct ToolbarItemAxisBehavior: Hashable, Sendable {
+    fileprivate let value: UInt8
+    public static var automatic: Self { Self(value: 0) }
+    public static var horizontalOnly: Self { Self(value: 1) }
+    public static var verticalPreferred: Self { Self(value: 2) }
+}
+
+public struct ToolbarItemVisibilityPriority: Hashable, Sendable {
+    fileprivate let value: UInt8
+    public static var `default`: Self { Self(value: 0) }
+    public static var high: Self { Self(value: 1) }
+    public static var low: Self { Self(value: 2) }
+    fileprivate var layout: Double { value == 1 ? 1 : (value == 2 ? -1 : 0) }
+}
+
+private enum VerticalBarEdge17: EnvironmentKey {
+    static let defaultValue: HorizontalEdge? = nil
+}
+extension EnvironmentValues {
+    fileprivate var encoreVerticalBarEdge: HorizontalEdge? {
+        get { self[VerticalBarEdge17.self] }
+        set { self[VerticalBarEdge17.self] = newValue }
+    }
+    public var toolbarVerticalEdge: HorizontalEdge? { encoreVerticalBarEdge }
+}
+
+// Flatten only our own modifiers. Applying sharedBackgroundVisibility,
+// axisBehavior and visibilityPriority in any order must not lose the item.
+private struct BarHints17 {
+    var visibility: Visibility?
+    var axis: ToolbarItemAxisBehavior?
+    var priority: ToolbarItemVisibilityPriority?
+}
+@MainActor private protocol BarWrapper17 {
+    var wrappedItem: Any { get }
+    var hints: BarHints17 { get }
+}
+
+private struct BarRow17<Content: View>: View {
+    let content: Content
+    let hints: BarHints17
+    @Environment(\.encoreVerticalBarEdge) private var edge
+
+    init(_ content: Content, hints: BarHints17) { self.content = content; self.hints = hints }
+
+    @ViewBuilder private var row: some View {
+        let horizontal = _VariadicView.Tree(EncoreBarItems()) { content }
+        let vertical = _VariadicView.Tree(EncoreBarItems(vertical: true)) { content }
+        if hints.axis == .horizontalOnly {
+            horizontal
+        } else if hints.axis == .verticalPreferred {
+            // On a compact horizontal bar, prefer the row to clipping actions.
+            ViewThatFits(in: .vertical) {
+                vertical.fixedSize(horizontal: false, vertical: true)
+                horizontal
+            }
+        } else if edge != nil {
+            vertical
+        } else {
+            horizontal
+        }
+    }
+
+    var body: some View {
+        Group {
+            if hints.visibility == .visible {
+                row.padding(.horizontal, 10).frame(minHeight: 36)
+                    .background { EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil) }
+            } else {
+                row
+            }
+        }
+        .background {
+            if let visibility = hints.visibility, visibility != .automatic {
+                ExplicitBarProbe17().allowsHitTesting(false)
+            }
+        }
+        .layoutPriority(hints.priority?.layout ?? 0)
+    }
+}
+
 private struct EncoreBarItem {
     let placement: ToolbarItemPlacement
     let id: String?
     let view: AnyView
 
-    @MainActor private static func row<V: View>(_ content: V, visible: Bool) -> AnyView {
-        let children = _VariadicView.Tree(EncoreBarItems()) { content }
-            .background(ExplicitBarProbe17().allowsHitTesting(false))
-        if !visible { return AnyView(children) }
-        return AnyView(children.padding(.horizontal, 10).frame(minHeight: 36)
-            .background { EncoreGlassSurface(shape: Capsule(), clear: false, tint: nil) })
+    @MainActor private static func row<V: View>(_ content: V, hints: BarHints17) -> AnyView {
+        AnyView(BarRow17(content, hints: hints))
     }
 
-    @MainActor init?(_ source: Any, _ visibility: Visibility) {
+    @MainActor init?(_ wrapper: any BarWrapper17) {
+        var hints = wrapper.hints
+        var source = wrapper.wrappedItem
+        while let next = source as? any BarWrapper17 {
+            hints.visibility = hints.visibility ?? next.hints.visibility
+            hints.axis = hints.axis ?? next.hints.axis
+            hints.priority = hints.priority ?? next.hints.priority
+            source = next.wrappedItem
+        }
         let name = String(describing: type(of: source))
-        guard visibility != .automatic,
-              name.hasPrefix("ToolbarItem<") || name.hasPrefix("ToolbarItemGroup<") else { return nil }
+        guard name.hasPrefix("ToolbarItem<") || name.hasPrefix("ToolbarItemGroup<") else { return nil }
         let fields = Array(Mirror(reflecting: source).children)
         let views = fields.compactMap { $0.value as? any View }
         guard views.count == 1, let content = views.first,
               let p = fields.compactMap({ $0.value as? ToolbarItemPlacement }).first else { return nil }
         placement = p
         id = fields.compactMap { $0.value as? String }.first
-        view = Self.row(content, visible: visibility == .visible)
+        view = Self.row(content, hints: hints)
     }
 }
 
-private struct EncoreBarContent<Base: ToolbarContent>: ToolbarContent {
+private struct EncoreBarContent<Base: ToolbarContent>: ToolbarContent, BarWrapper17 {
     let base: Base
-    let visibility: Visibility
-    nonisolated init(_ base: Base, _ visibility: Visibility) { self.base = base; self.visibility = visibility }
+    let hints: BarHints17
+    var wrappedItem: Any { base }
+    nonisolated init(_ base: Base, _ hints: BarHints17) { self.base = base; self.hints = hints }
     @ToolbarContentBuilder var body: some ToolbarContent {
-        let item = EncoreBarItem(base, visibility)
+        let item = EncoreBarItem(self)
         if let item { ToolbarItem(placement: item.placement) { item.view } }
         if item == nil { base }
     }
 }
-private struct EncoreCustomBarContent<Base: CustomizableToolbarContent>: CustomizableToolbarContent {
+private struct EncoreCustomBarContent<Base: CustomizableToolbarContent>: CustomizableToolbarContent, BarWrapper17 {
     let base: Base
-    let visibility: Visibility
-    nonisolated init(_ base: Base, _ visibility: Visibility) { self.base = base; self.visibility = visibility }
+    let hints: BarHints17
+    var wrappedItem: Any { base }
+    nonisolated init(_ base: Base, _ hints: BarHints17) { self.base = base; self.hints = hints }
     @ToolbarContentBuilder var body: some CustomizableToolbarContent {
-        let item = EncoreBarItem(base, visibility)
+        let item = EncoreBarItem(self)
         if let item, let id = item.id { ToolbarItem(id: id, placement: item.placement) { item.view } }
         if item?.id == nil { base }
     }
@@ -871,13 +1034,25 @@ private struct EncoreCustomBarContent<Base: CustomizableToolbarContent>: Customi
 
 extension ToolbarContent {
     nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent {
-        EncoreBarContent(self, visibility)
+        EncoreBarContent(self, BarHints17(visibility: visibility))
+    }
+    nonisolated public func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some ToolbarContent {
+        EncoreBarContent(self, BarHints17(axis: behavior))
+    }
+    nonisolated public func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some ToolbarContent {
+        EncoreBarContent(self, BarHints17(priority: priority))
     }
 }
 
 extension CustomizableToolbarContent {
     nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some CustomizableToolbarContent {
-        EncoreCustomBarContent(self, visibility)
+        EncoreCustomBarContent(self, BarHints17(visibility: visibility))
+    }
+    nonisolated public func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some CustomizableToolbarContent {
+        EncoreCustomBarContent(self, BarHints17(axis: behavior))
+    }
+    nonisolated public func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some CustomizableToolbarContent {
+        EncoreCustomBarContent(self, BarHints17(priority: priority))
     }
 }
 

@@ -12,6 +12,9 @@
 // code are ports of swift-6.4.2 stdlib/public/runtime/MetadataLookup.cpp and ProtocolConformance.cpp that
 // construct metadata through public runtime entry points (packs.cpp makes swift_getGenericMetadata pack-aware).
 // build_proto.py links this with a private copy of the demangler and keeps only encore_resolve_type_name global.
+#ifdef ENCORE_SYSTEM_17
+#define encore_resolve_type_name encore_decode_type_name    // asked by tweak/ios17/compat/TypeNames17.cpp
+#endif
 #include "../../../../shims/common/ElleKit.h"
 #include "Private.h"   // MetadataPackOrValue, TypeReferenceOwnership
 #include "swift/ABI/Metadata.h"
@@ -63,6 +66,7 @@ const GenericParamDescriptor swift::ImplicitGenericParamDescriptors[MaxNumImplic
 #undef D
 };
 
+extern "C" int encore_set_override(const uint32_t *code, void *replacement);        // compat.c
 extern "C" bool encore_fast_conformance(const void *type, const void *protocol, const void **answer);      // conformances.cpp
 #ifdef ENCORE_CHECK_CONFORMANCES
 extern "C" void encore_conformance_mismatch(const void *type, const void *protocol, const void *ours, const void *real);
@@ -205,6 +209,10 @@ unsigned features(NodePointer node, unsigned depth = 0) {
   case Node::Kind::SendingResultFunctionType:
   case Node::Kind::Sending:
   case Node::Kind::NonIsolatedCallerFunctionType:
+#ifdef ENCORE_IOS15
+  case Node::Kind::UniqueExtendedExistentialTypeShapeSymbolicReference:
+  case Node::Kind::NonUniqueExtendedExistentialTypeShapeSymbolicReference:
+#endif
     found = NeedsResolver;
     break;
   case Node::Kind::DependentGenericParamType:
@@ -221,6 +229,9 @@ unsigned features(NodePointer node, unsigned depth = 0) {
 bool mayNeedResolver(const char *name, size_t len) {
   for (size_t i = 0; i < len;) {
     unsigned char c = (unsigned char)name[i];
+#ifdef ENCORE_IOS15     // a protocol type with constraints (any P<T>): iOS 16 is the first to know it
+    if (c == 0x0a || c == 0x0b) return true;
+#endif
     if (c >= 0x01 && c <= 0x17) { i += 5; continue; }
     if (c >= 0x18 && c <= 0x1f) { i += 9; continue; }
     if (c == '$') return true;
@@ -238,15 +249,69 @@ bool mayNeedResolver(const char *name, size_t len) {
 
 const void *systemSymbol(const std::string &name) { return dlsym(RTLD_DEFAULT, name.c_str()); }
 
+// A context as it is written in a name: module and names from the outside to the inside. Null for what has no name of its own.
+NodePointer contextNode(const ContextDescriptor *context, Demangler &dem) {
+  if (!context) return nullptr;
+  if (auto module = dyn_cast<ModuleContextDescriptor>(context))
+    return dem.createNode(Node::Kind::Module, StringRef(module->Name.get()));
+  Node::Kind kind;
+  const char *name;
+  if (auto type = dyn_cast<TypeContextDescriptor>(context)) {
+    kind = context->getKind() == ContextDescriptorKind::Class  ? Node::Kind::Class
+           : context->getKind() == ContextDescriptorKind::Enum ? Node::Kind::Enum
+                                                               : Node::Kind::Structure;
+    name = type->Name.get();
+  } else if (auto protocol = dyn_cast<ProtocolDescriptor>(context)) {
+    kind = Node::Kind::Protocol;
+    name = protocol->Name.get();
+  } else {
+    return nullptr;
+  }
+  NodePointer parent = contextNode(context->Parent.get(), dem);
+  if (!parent) return nullptr;
+  auto node = dem.createNode(kind);
+  node->addChild(parent, dem);
+  node->addChild(dem.createNode(Node::Kind::Identifier, StringRef(name)), dem);
+  return node;
+}
+
+// The remangler ends in a null pointer at a symbolic reference, which stands for a type of the same binary anywhere in the name
+// (Twitch, issue 6). It gets the names instead; null if there is none.
+NodePointer withoutReferences(NodePointer node, Demangler &dem, unsigned depth = 0) {
+  if (!node || depth > 256) return nullptr;
+  switch (node->getKind()) {
+  case Node::Kind::TypeSymbolicReference:
+  case Node::Kind::ProtocolSymbolicReference:
+    return contextNode((const ContextDescriptor *)node->getIndex(), dem);
+  case Node::Kind::OpaqueTypeDescriptorSymbolicReference:
+  case Node::Kind::ObjectiveCProtocolSymbolicReference:
+  case Node::Kind::UniqueExtendedExistentialTypeShapeSymbolicReference:
+  case Node::Kind::NonUniqueExtendedExistentialTypeShapeSymbolicReference:
+    return nullptr;
+  default:
+    break;
+  }
+  if (!node->getNumChildren()) return node;
+  auto copy = dem.createNode(node->getKind());
+  for (NodePointer child : *node) {
+    NodePointer written = withoutReferences(child, dem, depth + 1);
+    if (!written) return nullptr;
+    copy->addChild(written, dem);
+  }
+  return copy;
+}
+
 std::string remangle(NodePointer node, Demangler &dem) {
+  node = withoutReferences(node, dem);
+  if (!node) return std::string();
   auto mangling = mangleNode(node, Mangle::ManglingFlavor::Default);
   return mangling.isSuccess() ? mangling.result() : std::string();
 }
 
 // The exported descriptor of a context named textually (other modules' types are referenced this way).
 const ContextDescriptor *findDescriptor(NodePointer node, Demangler &dem) {
+  if (node && node->getKind() == Node::Kind::Type) node = node->getNumChildren() ? node->getChild(0) : nullptr;
   if (!node) return nullptr;
-  if (node->getKind() == Node::Kind::Type) node = node->getChild(0);
   switch (node->getKind()) {
   case Node::Kind::TypeSymbolicReference:
   case Node::Kind::ProtocolSymbolicReference:
@@ -529,12 +594,30 @@ public:
 
   TypeLookupErrorOr<BuiltType> createSymbolicExtendedExistentialType(NodePointer shapeNode,
                                                                      llvm::ArrayRef<BuiltType> genArgs) const {
+#ifndef ENCORE_IOS15
+    using GetShape = const ExtendedExistentialTypeShape *(*)(
+        const NonUniqueExtendedExistentialTypeShape *);
+    using GetMetadata = const void *(*)(const ExtendedExistentialTypeShape *, const void *const *);
+    static GetShape getShape = reinterpret_cast<GetShape>(
+        dlsym(RTLD_DEFAULT, "swift_getExtendedExistentialTypeShape"));
+    static GetMetadata getMetadata = reinterpret_cast<GetMetadata>(
+        dlsym(RTLD_DEFAULT, "swift_getExtendedExistentialTypeMetadata_unique"));
+    if (!getShape || !getMetadata)
+      return TypeLookupError("extended existential metadata is unavailable on this runtime");
+#endif
+#ifdef ENCORE_IOS15     // compat.c makes the same type without its constraints, from either kind of shape
+    bool isUnique = shapeNode->getKind() == Node::Kind::UniqueExtendedExistentialTypeShapeSymbolicReference;
+    const void *metadata = isUnique
+        ? (const void *)swift_getExtendedExistentialTypeMetadata_unique(reinterpret_cast<const ExtendedExistentialTypeShape *>(shapeNode->getIndex()), nullptr)
+        : (const void *)swift_getExtendedExistentialTypeMetadata(reinterpret_cast<const NonUniqueExtendedExistentialTypeShape *>(shapeNode->getIndex()), nullptr);
+    if (!metadata) return TypeLookupError("the protocols of an existential");
+    return BuiltType(metadata);
+#else
     const ExtendedExistentialTypeShape *shape;
     if (shapeNode->getKind() == Node::Kind::UniqueExtendedExistentialTypeShapeSymbolicReference)
       shape = reinterpret_cast<const ExtendedExistentialTypeShape *>(shapeNode->getIndex());
     else
-      shape = swift_getExtendedExistentialTypeShape(
-          reinterpret_cast<const NonUniqueExtendedExistentialTypeShape *>(shapeNode->getIndex()));
+      shape = getShape(reinterpret_cast<const NonUniqueExtendedExistentialTypeShape *>(shapeNode->getIndex()));
     auto signature = shape->getGeneralizationSignature();
     if (genArgs.size() != signature.getParams().size()) return TypeLookupError("existential argument count");
     std::vector<const void *> keys;
@@ -546,7 +629,8 @@ public:
       if (req.getFlags().getKind() == GenericRequirementKind::Protocol && req.getFlags().hasKeyArgument())
         return TypeLookupError("existential with conformance arguments");
     }
-    return BuiltType(swift_getExtendedExistentialTypeMetadata_unique(shape, keys.data()));
+    return BuiltType(getMetadata(shape, keys.data()));
+#endif
   }
 
   TypeLookupErrorOr<BuiltType> createBuiltinType(StringRef, StringRef mangledName) const {
@@ -773,7 +857,8 @@ bool readable(const void *address, void *out, size_t size) {
 // The std::function's lambda captures a pointer to the runtime's SubstGenericParametersFromMetadata
 // {uint32 kind, context descriptor, generic arguments}. That is what both ordinary lookups and the requirement check
 // of a conditional conformance pass (the latter with an unrelated argument vector). Other captures fail these tests.
-// Returns the arguments if the context is pack-generic.
+// Returns the arguments if the context is pack-generic. iOS 15 (Swift 5.5 and 5.6) begins it with `bool sourceIsMetadata`, so the
+// ordinary case is 1 there and the rest of the word is padding; iOS 16 with an enum in which it is 0 (issue 194).
 const ContextDescriptor *packContext(const void *callback, const void *const *&args) {
   if (!callback) return nullptr;
   auto function = *(const char *const *)((const char *)callback + 0x18);   // std::function::__f_
@@ -786,7 +871,12 @@ const ContextDescriptor *packContext(const void *callback, const void *const *&a
   if ((address & 7) || address < top - pthread_get_stacksize_np(pthread_self()) || address > top - sizeof source)
     return nullptr;
   memcpy(&source, capture, sizeof source);
-  if (source.kind != 0 || !source.context || ((uintptr_t)source.context & 3) || !source.args) return nullptr;
+#ifdef ENCORE_IOS15
+  bool metadata = (source.kind & 0xff) == 1;
+#else
+  bool metadata = source.kind == 0;
+#endif
+  if (!metadata || !source.context || ((uintptr_t)source.context & 3) || !source.args) return nullptr;
   // Reading safely takes the kernel, on every lookup; the same few hundred contexts come again and again.
   static std::atomic<uintptr_t> seen[2048];         // a context without packs
   auto &slot = seen[((uintptr_t)source.context >> 2 ^ (uintptr_t)source.context >> 13) % 2048];
@@ -838,11 +928,28 @@ const WitnessTable *conformsToProtocol(const Metadata *type, const void *protoco
   return reinterpret_cast<const WitnessTable *>(swift_allocateWitnessTablePack(tables.data(), tables.size()));
 }
 
-__attribute__((constructor)) void installConformanceHook() {
+// The runtime hands its own function over with each call.
+const WitnessTable *overridesConformsToProtocol(const Metadata *type, const void *protocol, const WitnessTable *(*original)(const Metadata *, const void *)) {
+  originalConformsToProtocol = original;
+  return conformsToProtocol(type, protocol);
+}
+
+#ifndef ENCORE_SYSTEM_17        // compat.c does this part there, with the older spelling of the name (tweak/ios17/compat/PackNames17.cpp)
+__attribute__((constructor))
+#else
+__attribute__((unused))
+#endif
+void installConformanceHook() {
   void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD);
   void *target = core ? dlsym(core, "swift_conformsToProtocol") : nullptr;
   auto hook = encoreHookFunction();
-  if (target && hook) hook(target, (void *)conformsToProtocol, (void **)&originalConformsToProtocol);
+  if (target && hook) { hook(target, (void *)conformsToProtocol, (void **)&originalConformsToProtocol); return; }
+  // Without hooks (RootHide, exported apps) by the place that the runtime has for a replacement, as compat.c does for the names of types. Both what
+  // depends on packs (the widget of RevenueCat) and the index of conformances get there then.
+  void *integer = core ? dlsym(core, "$sSiN") : nullptr, *hashable = core ? dlsym(core, "$sSHMp") : nullptr;
+  if (!target || !integer || !hashable) return;
+  (void)((decltype(originalConformsToProtocol))target)((const Metadata *)integer, hashable);           // the first call would undo it
+  encore_set_override((const uint32_t *)target, (void *)overridesConformsToProtocol);
 }
 
 } // namespace

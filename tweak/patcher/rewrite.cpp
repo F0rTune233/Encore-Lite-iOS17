@@ -103,6 +103,22 @@ const std::set<std::string> kStandInModules = {"SwiftUI", "SwiftUICore", "UIKit"
 #endif
 // Initializers the compat library wraps under a shorter name of its own.
 const std::map<std::string, std::string> kRenamed = {
+#ifdef ENCORE_IOS26
+    {"_$sSo11UIImageViewC5UIKitE15addSymbolEffect_7options8animated10completionyx_7Symbols0eF7OptionsVSbyAC08UISymbolF17CompletionContextVcSgtAH010IndefiniteeF0RzAH0eF0RzlF", "_$encoreImageAddIndefinite17"},
+    {"_$sSo11UIImageViewC5UIKitE15addSymbolEffect_7options8animated10completionyx_7Symbols0eF7OptionsVSbyAC08UISymbolF17CompletionContextVcSgtAH08DiscreteeF0RzAH010IndefiniteeF0RzAH0eF0RzlF", "_$encoreImageAddDiscreteIndefinite17"},
+    {"_$sSo11UIImageViewC5UIKitE15addSymbolEffect_7options8animated10completionyx_7Symbols0eF7OptionsVSbyAC08UISymbolF17CompletionContextVcSgtAH08DiscreteeF0RzAH0eF0RzlF", "_$encoreImageAddDiscrete17"},
+    {"_$sSo11UIImageViewC5UIKitE18removeSymbolEffect6ofType7options8animated10completionyx_7Symbols0eF7OptionsVSbyAC08UISymbolF17CompletionContextVcSgtAI010IndefiniteeF0RzAI0eF0RzlF", "_$encoreImageRemoveIndefinite17"},
+    {"_$sSo11UIImageViewC5UIKitE18removeSymbolEffect6ofType7options8animated10completionyx_7Symbols0eF7OptionsVSbyAC08UISymbolF17CompletionContextVcSgtAI08DiscreteeF0RzAI010IndefiniteeF0RzAI0eF0RzlF", "_$encoreImageRemoveDiscreteIndefinite17"},
+    {"_$sSo11UIImageViewC5UIKitE18removeSymbolEffect6ofType7options8animated10completionyx_7Symbols0eF7OptionsVSbyAC08UISymbolF17CompletionContextVcSgtAI08DiscreteeF0RzAI0eF0RzlF", "_$encoreImageRemoveDiscrete17"},
+    {"_$sSo11UIImageViewC5UIKitE22removeAllSymbolEffects7options8animatedy7Symbols0F13EffectOptionsV_SbtF", "_$encoreImageClear17"},
+    {"_$sSo15UIBarButtonItemC5UIKitE15addSymbolEffect_7options8animatedyx_7Symbols0fG7OptionsVSbtAG010IndefinitefG0RzAG0fG0RzlF", "_$encoreBarAddIndefinite17"},
+    {"_$sSo15UIBarButtonItemC5UIKitE15addSymbolEffect_7options8animatedyx_7Symbols0fG7OptionsVSbtAG08DiscretefG0RzAG010IndefinitefG0RzAG0fG0RzlF", "_$encoreBarAddDiscreteIndefinite17"},
+    {"_$sSo15UIBarButtonItemC5UIKitE15addSymbolEffect_7options8animatedyx_7Symbols0fG7OptionsVSbtAG08DiscretefG0RzAG0fG0RzlF", "_$encoreBarAddDiscrete17"},
+    {"_$sSo15UIBarButtonItemC5UIKitE18removeSymbolEffect6ofType7options8animatedyx_7Symbols0fG7OptionsVSbtAH010IndefinitefG0RzAH0fG0RzlF", "_$encoreBarRemoveIndefinite17"},
+    {"_$sSo15UIBarButtonItemC5UIKitE18removeSymbolEffect6ofType7options8animatedyx_7Symbols0fG7OptionsVSbtAH08DiscretefG0RzAH010IndefinitefG0RzAH0fG0RzlF", "_$encoreBarRemoveDiscreteIndefinite17"},
+    {"_$sSo15UIBarButtonItemC5UIKitE18removeSymbolEffect6ofType7options8animatedyx_7Symbols0fG7OptionsVSbtAH08DiscretefG0RzAH0fG0RzlF", "_$encoreBarRemoveDiscrete17"},
+    {"_$sSo15UIBarButtonItemC5UIKitE22removeAllSymbolEffects7options8animatedy7Symbols0G13EffectOptionsV_SbtF", "_$encoreBarClear17"},
+#endif
     {"_$s9WidgetKit19StaticConfigurationV4kind8provider7contentACyxGSS_qd__x5EntryQyd__ctcAA16TimelineProviderRd__lufC", "_$encoreStaticConfiguration"},
     {"_$s9WidgetKit19IntentConfigurationV4kind6intent8provider7contentACyxq_GSS_xmqd__q_5EntryQyd__ctc0C0Qyd__RszAA0C16TimelineProviderRd__lufC", "_$encoreIntentConfiguration"},
     {"_$s7SwiftUI5ImageV10systemNameACSS_tcfC", "_$encoreImageSystemName"},

@@ -73,11 +73,36 @@ import AppKit
         precondition(EncoreGlassBacking.covers(viewport, viewport: viewport, pixel: 0.5))
         precondition(!EncoreGlassBacking.covers(viewport.offsetBy(dx: 3, dy: 0), viewport: viewport, pixel: 0.5))
         precondition(!EncoreGlassBacking.covers(.zero, viewport: viewport, pixel: 1))
+        let translated = viewport.offsetBy(dx: 0, dy: viewport.height)
+        precondition(EncoreGlassBacking.page(translated, size: viewport.size, viewport: viewport, pixel: 0.5))
+        precondition(!EncoreGlassBacking.page(translated, size: CGSize(width: 36, height: 44),
+                                              viewport: viewport, pixel: 0.5))
+        precondition(!EncoreGlassBacking.covers(.infinite, viewport: viewport, pixel: 1))
+        precondition(!EncoreGlassBacking.covers(viewport, viewport: viewport, pixel: .nan))
+        let page = CGRect(x: 0, y: 0, width: 210, height: 240)
+        for scale: CGFloat in [1, 2, 3] {
+            let pixel = 1 / scale
+            func extended(_ rect: CGRect) -> CGRect {
+                EncoreGlassBacking.extended(rect, safe: viewport, page: page, pixel: pixel)
+            }
+            precondition(extended(viewport) == page)
+            precondition(extended(page) == page)
+            precondition(extended(.zero) == .zero)
+            let interior = viewport.insetBy(dx: 4, dy: 4)
+            precondition(extended(interior) == interior)
+            let leading = CGRect(x: 20, y: 32, width: 80, height: 50)
+            precondition(extended(leading) == CGRect(x: 0, y: 32, width: 100, height: 50))
+            let trailing = CGRect(x: 100, y: 32, width: 80, height: 50)
+            precondition(extended(trailing) == CGRect(x: 100, y: 32, width: 110, height: 50))
+            let local = CGRect(origin: .zero, size: viewport.size)
+            let shifted = page.offsetBy(dx: -20, dy: -10)
+            precondition(EncoreGlassBacking.extended(local, safe: local, page: shifted, pixel: pixel) == shifted)
+        }
         for size in [CGSize(width: 150, height: 182), CGSize(width: 320, height: 480),
                      CGSize(width: 480, height: 320), CGSize(width: 768, height: 1024)] {
             let cover = ZStack {
+                EncoreGlassSurface(shape: Capsule(), clear: true, tint: .blue, pressed: true)
                 EncoreGlassBase(shape: Capsule(), viewport: CGRect(origin: .zero, size: size))
-                EncoreGlassSurface(shape: Capsule(), clear: true, tint: .blue)
             }
             let a = render(cover, size: size, over: .black)
             let b = render(cover, size: size, over: .white)
@@ -85,6 +110,7 @@ import AppKit
                 for y in [0, a.pixelsHigh / 2, a.pixelsHigh - 1] {
                     guard let pixel = a.colorAt(x: x, y: y) else { fatalError("no pixel") }
                     precondition(pixel == b.colorAt(x: x, y: y), "cover leaks at \(x), \(y)")
+                    precondition(pixel == a.colorAt(x: 0, y: 0), "page has a glass rim at \(x), \(y)")
                 }
             }
         }

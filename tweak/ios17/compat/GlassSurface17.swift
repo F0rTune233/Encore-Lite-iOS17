@@ -61,27 +61,60 @@ enum EncoreGlassJoin {
 // Geometry is expressed in the actual window's coordinates. A small split
 // pane can be a page, and a very large menu can still be just a panel.
 enum EncoreGlassBacking {
+    static func extended(_ rect: CGRect, safe: CGRect, page: CGRect, pixel: CGFloat) -> CGRect {
+        guard !rect.isEmpty, !safe.isEmpty, !page.isEmpty,
+              !rect.isInfinite, !safe.isInfinite, !page.isInfinite,
+              rect.intersects(safe), pixel.isFinite else { return rect }
+        let tolerance = min(1, max(0, pixel))
+        let x0 = rect.minX <= safe.minX + tolerance ? min(rect.minX, page.minX) : rect.minX
+        let x1 = rect.maxX >= safe.maxX - tolerance ? max(rect.maxX, page.maxX) : rect.maxX
+        let y0 = rect.minY <= safe.minY + tolerance ? min(rect.minY, page.minY) : rect.minY
+        let y1 = rect.maxY >= safe.maxY - tolerance ? max(rect.maxY, page.maxY) : rect.maxY
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+    }
+
+    static func page(_ frame: CGRect, size: CGSize, viewport: CGRect, pixel: CGFloat) -> Bool {
+        // Translated or scaled pages may not receive another layout callback.
+        covers(frame, viewport: viewport, pixel: pixel) ||
+            covers(CGRect(origin: viewport.origin, size: size), viewport: viewport, pixel: pixel)
+    }
+
     static func covers(_ rect: CGRect, viewport: CGRect, pixel: CGFloat) -> Bool {
-        guard !rect.isEmpty, !viewport.isEmpty, !rect.isInfinite, !viewport.isInfinite else { return false }
-        return rect.insetBy(dx: -pixel, dy: -pixel).contains(viewport)
+        guard !rect.isEmpty, !viewport.isEmpty, !rect.isInfinite, !viewport.isInfinite,
+              rect.minX.isFinite, rect.maxX.isFinite, rect.minY.isFinite, rect.maxY.isFinite,
+              pixel.isFinite else { return false }
+        let tolerance = min(1, max(0, pixel))
+        return rect.insetBy(dx: -tolerance, dy: -tolerance).contains(viewport)
     }
 }
 
 #if canImport(UIKit)
 import UIKit
 @_silgen_name("encoreUsesGlass17")
-private func encoreUsesGlass17() -> Int32
+func encoreUsesGlass17() -> Int32
 
 private final class EncorePageFill17: UIView {
     var base: UIColor = .systemBackground
     func refresh() {
-        guard let window else { backgroundColor = base; return }
-        let safe = window.safeAreaLayoutGuide.layoutFrame
-        let region = safe.isEmpty ? window.bounds : safe
-        let frame = convert(bounds, to: window)
-        let covers = EncoreGlassBacking.covers(frame, viewport: region, pixel: 1 / window.screen.scale)
-        let color = covers ? base : UIColor.clear
-        if backgroundColor != color { backgroundColor = color }
+        // A page arriving in a window must not fade from a recycled button's
+        // clear backing while its foreground animates into place.
+        var color = base
+        if let window, !bounds.isEmpty, !window.bounds.isEmpty {
+            let safe = window.safeAreaLayoutGuide.layoutFrame
+            let region = safe.isEmpty ? window.bounds : safe
+            let frame = convert(bounds, to: window)
+            if !EncoreGlassBacking.page(frame, size: bounds.size, viewport: region, pixel: 1 / window.screen.scale) {
+                color = .clear
+            }
+        }
+        guard backgroundColor != color else { return }
+        UIView.performWithoutAnimation {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.removeAnimation(forKey: "backgroundColor")
+            backgroundColor = color
+            CATransaction.commit()
+        }
     }
     override func didMoveToWindow() { super.didMoveToWindow(); refresh() }
     override func layoutSubviews() { super.layoutSubviews(); refresh() }
@@ -91,6 +124,7 @@ private struct EncorePageProbe17: UIViewRepresentable {
     let dark: Bool
     func makeUIView(context: Context) -> EncorePageFill17 {
         let view = EncorePageFill17()
+        view.backgroundColor = .systemBackground
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
         return view
@@ -112,6 +146,8 @@ struct EncoreGlassBase<S: Shape>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    @Environment(\.displayScale) private var displayScale
 
     private var drawsPanelEdge: Bool {
         #if canImport(UIKit)
@@ -137,7 +173,7 @@ struct EncoreGlassBase<S: Shape>: View {
                      edge.opacity(high ? 0.52 : (dark ? 0.24 : 0.15)),
                      edge.opacity(high ? 0.68 : (dark ? 0.44 : 0.22))],
             startPoint: .topLeading, endPoint: .bottomTrailing),
-            lineWidth: high ? 3 : 2).clipShape(shape)
+            lineWidth: high ? 3 : max(1, 2 / max(1, displayScale))).clipShape(shape)
     }
 
     var body: some View {
@@ -192,7 +228,9 @@ struct EncoreGlassSurface<S: Shape>: View {
         if encoreUsesGlass17() == 0 {
             // Preserve an explicit background on old clients without adopting
             // new chrome. Page privacy backing remains a separate layer.
-            if opaque {
+            if prominent {
+                shape.fill(.tint).allowsHitTesting(false)
+            } else if opaque {
                 shape.fill(Color(white: scheme == .dark ? 0.16 : 0.96)).allowsHitTesting(false)
             } else {
                 shape.fill(.regularMaterial).allowsHitTesting(false)

@@ -74,7 +74,7 @@ MODULES = [
     ('EncoreDirections', ['missing/small/Directions.swift'], 'SwiftUI', []),
     ('EncoreToolPicker', ['missing/small/ToolPicker.swift'], 'PencilKit', []),
     ('EncoreIntentControls', ['missing/swiftui/IntentControls.swift'], '_AppIntents_SwiftUI', []),
-    ('EncoreUIKitMore', ['missing/uikit/UIKitMore.swift'], 'UIKit', []),
+    ('EncoreUIKitMore', ['missing/uikit/UIKitMore.swift'], 'UIKit', ['-import-objc-header', str(SHIMS / 'mobile/UIKitList17.h')] if IOS26 else []),
     ('EncoreUIKitOverlay', ['missing/uikit/UIKitOverlay.swift'], None, []),
     ('EncorePassKit', ['missing/uikit/PassKitAdditions.swift'], 'PassKit', ['-import-objc-header', str(SHIMS / 'missing/uikit/PassKitSeam.h')]),
     ('CoreGraphics', ['missing/runtime/CGSizeHashable.swift'], None, ['-Xfrontend', '-import-underlying-module']),
@@ -86,6 +86,7 @@ MODULES = [
     ('EncoreExecutorDefaults', ['missing/runtime/ExecutorDefaults.swift'], 'Swift', []),
     ('EncoreActivityKit', ['mobile/ActivityKitBackport.swift'], None, ['-DENCORE_MOBILE']),
     ('EncoreContactAccess', ['missing/swiftui/ported/ContactAccess.swift'], 'ContactsUI', []),
+    ('EncoreLockFlags', ['missing/runtime/LockFlags.swift'], 'os', []),
     ('EncoreTranslationTask', ['missing/swiftui/ported/TranslationTask.swift'], '_Translation_SwiftUI', []),
     ('EncoreVision', ['missing/frameworks/Vision.swift'], 'Vision', ['-import-objc-header', str(SHIMS / 'missing/frameworks/VisionBridge.h')]),
     ('EncoreNfc17', ['../tweak/ios17/compat/Nfc17.swift'], 'CoreNFC', []),
@@ -139,14 +140,16 @@ SALVAGED = [
     ('EncoreSwiftUIMissing', folder('missing/swiftui', 'Animators', 'AnimatorModifiers', 'Keyframes', 'Shaders', 'ShaderEffects', 'Controls', 'IntentControls', 'Styles', 'MapKitContent', 'StoreKitSubscriptions'), 'SwiftUI', []),
     ('EncoreViews', folder('subviews', 'MobileButton', 'Symbols', 'Section', 'ScrollTransitions', 'MobileWidgetBackground', 'Concurrency', 'MobileModifiers', 'RepresentableTracking', 'ScrollTargets', 'MobileWindow', 'Window'), 'SwiftUI', ['-DENCORE_MOBILE']),
     ('CoreLocationSeam', ['location/LocationSessions.swift'], 'CoreLocation', ['-import-objc-header', str(SHIMS / 'location/LocationSessions.h')]),
-    ('EncoreChartsMissing', ['missing/frameworks/Charts.swift', 'missing/frameworks/ChartsPlots.swift'], 'Charts', []),
+    ('EncoreChartsMissing', ['missing/frameworks/Charts.swift', 'missing/frameworks/ChartsPlots.swift', 'missing/frameworks/ChartsSampling17.swift'], 'Charts', []),
     ('EncoreStoreUI', ['../tweak/ios17/compat/StoreControls17.swift'], '_StoreKit_SwiftUI', []),
     ('EncoreStoreKitMore', ['missing/storeui/StoreKitMore.swift'], 'StoreKit', []),
     # MapContent and scrollable Charts are native in 17.0. Both old adapters target 16 only.
+    ('EncoreTextDirection', ['../tweak/ios17/compat/TextDirection17.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
+    ('EncoreSymbols17', ['../tweak/ios17/compat/Symbols17.swift', '../tweak/ios17/compat/SymbolCurve17.swift', *(['../tweak/ios17/compat/SymbolMotion17.swift'] if IOS26 else [])], 'Symbols', []),
     ('EncoreMore17', ['../tweak/ios17/compat/More17.swift'], 'SwiftUI', []),
     ('EncoreWidgets17', ['../tweak/ios17/compat/MoreWidgets17.swift'], 'WidgetKit', []),
     ('EncoreStdlib17', ['missing/runtime/StdlibInternals.swift'], 'Swift', []),
-    *(('Encore' + n, ['../tweak/ios17/compat/%s.swift' % n], abi, []) for n, abi in (('Symbols17', 'Symbols'), ('StoreKit17', 'StoreKit'), ('Intents17', 'AppIntents'), ('CoreML17', 'CoreML'), ('Vision17', 'Vision'),
+    *(('Encore' + n, ['../tweak/ios17/compat/%s.swift' % n], abi, []) for n, abi in (('StoreKit17', 'StoreKit'), ('Intents17', 'AppIntents'), ('CoreML17', 'CoreML'), ('Vision17', 'Vision'),
       ('Extensions17', 'ExtensionFoundation'), ('Health17', 'HealthKit'), ('Authentication17', 'LocalAuthentication'), ('Location17', 'CoreLocation'))),
     ('EncoreFinance17', ['../tweak/ios17/compat/Finance17.swift'], 'FinanceKit', []),
     ('EncoreSmall17', ['../tweak/ios17/compat/Small17.swift'], None, []),
@@ -158,7 +161,7 @@ SALVAGED = [
     ('EncoreInt128', folder('missing/runtime/Int128'), 'Swift', ['-Onone', '-enable-builtin-module'] + [a for v in ('6.0', '6.2', '6.4') for a in ('-Xfrontend', '-define-availability', '-Xfrontend', 'SwiftStdlib %s:iOS 17.0' % v)]),
     ('EncoreWebSignIn', ['../tweak/ios17/compat/WebSignIn17.swift'], '_AuthenticationServices_SwiftUI', []),
     ('EncoreConcurrencyMore', ['missing/runtime/ConcurrencyMore.swift', 'missing/runtime/JobPriority.swift'], 'Swift', ['-Xfrontend', '-enable-builtin-module']),
-    ('EncoreIntentMore', folder('intents'), 'AppIntents', []),
+    ('EncoreIntentMore', folder('intents', *(['Spotlight'] if IOS26 else [])), 'AppIntents', []),
     ('EncoreFoundationSeam', folder('modern/swift/Foundation', 'AttributedStringRuns'), 'Foundation', []),
     ('UIKitSeam', ['missing/uikit/UIKitSwift.swift'], 'UIKit', ['-import-objc-header', str(SHIMS / 'missing/uikit/UIKitSeam.h'), '-I', str(OUT)]),
     # UIContentUnavailableConfiguration and iOS 17 symbol effects are provided by UIKit.
@@ -181,7 +184,7 @@ CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/Sear
                  '../tweak/ios17/compat/TabGroup17.m', 'missing/swiftui/UIKitGaps.m',
                  '../tweak/ios17/compat/TextAttachment17.c'])
 # Linked whatever is wanted: they work by themselves.
-ALWAYS = ['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', 'missing/swiftui/UIKitGaps.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
+ALWAYS = ['TypeNames17', '../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', 'missing/swiftui/UIKitGaps.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
@@ -203,8 +206,13 @@ FORCED += ['_swift_task_immediate']
 # imports both strongly. These two objects are built for every iOS 17 package.
 FORCED += ['_$sScf25isIsolatingCurrentContextSbSgyFTq', '_$sScfsE25isIsolatingCurrentContextSbSgyF']
 # What our own function replaces although the system has one, which it calls itself (scripts/compat_symbols.py, shims/mobile/SystemGesture.c).
-REPLACED = {'_$s7SwiftUI4ViewPAAE25encoreHighPriorityGesture_9includingQrqd___AA0G4MaskVtAA0G0Rd__lF' + end:
-            '_$s7SwiftUI4ViewPAAE19highPriorityGesture_9includingQrqd___AA0F4MaskVtAA0F0Rd__lF' + end for end in ('', 'QOMQ')}
+REPLACED = {
+    **{'_$s7SwiftUI4ViewPAAE25encoreHighPriorityGesture_9includingQrqd___AA0G4MaskVtAA0G0Rd__lF' + end:
+       '_$s7SwiftUI4ViewPAAE19highPriorityGesture_9includingQrqd___AA0F4MaskVtAA0F0Rd__lF' + end for end in ('', 'QOMQ')},
+    # iOS 17.0-17.3's SwiftUI.Spring.update omits the initial value when writing `value` back.
+    '_$s7SwiftUI6SpringVAAE12encoreUpdate5value8velocity6target9deltaTimeyxz_xzxSdtAA16VectorArithmeticRzlF':
+        '_$s7SwiftUI6SpringV6update5value8velocity6target9deltaTimeyxz_xzxSdtAA16VectorArithmeticRzlF',
+}
 # The same for functions of the runtime and SwiftUI that have Apple's name in our sources, and those the patcher renames calls to.
 OWN = ['_swift_task_isCurrentExecutor', '_swift_task_localValuePush', '_swift_task_localValuePop',
        '_$ss9TaskLocalC9withValue_9operation4file4lineqd__x_qd__yKXESSSutKlF', '_$ss9TaskLocalC9withValue_9operation4file4lineqd__x_qd__yYaKXESSSutYaKlF',
@@ -245,6 +253,21 @@ TIP_POPOVER = ('_$s7SwiftUI4ViewP6TipKitE07popoverD0_11isPresented16attachmentAn
                'QrAD0D0_pSg_AA7BindingVySbGSgAA017PopoverAttachmentJ0OAA0L0OSgyAD4TipsO6ActionVctF')
 SUBTITLE = '_$s7SwiftUI4ViewPAAE18navigationSubtitleyQrAA4TextVF'
 REQUIRED_UI = {
+    '_$s7SwiftUI12TextRendererP12sizeThatFits8proposal4textSo6CGSizeVAA16ProposedViewSizeV_AA0C5ProxyVtFTq',
+    '_$s7SwiftUI12TextRendererP14displayPaddingAA10EdgeInsetsVvgTq',
+    '_$s7SwiftUI12TextRendererP12sizeThatFits8proposal4textSo6CGSizeVAA16ProposedViewSizeV_AA0C5ProxyVtFTj',
+    '_$s7SwiftUI12TextRendererP14displayPaddingAA10EdgeInsetsVvgTj',
+    '_$s7SwiftUI4TextV6LayoutV14DrawingOptionsV8rawValueAGs6UInt32V_tcfC',
+    '_$s7SwiftUI4ViewPAAE16writingDirection8strategyQrAA4TextVAAE07WritingE8StrategyV_tF',
+    '_$s7SwiftUI4ViewPAAE22multilineTextAlignment8strategyQrAA0E0VAAE0F8StrategyV_tF',
+    '_$sSo20CTAdaptiveImageGlyphC8CoreTextE09_adaptivebC014convertingFromAB10Foundation16AttributedStringVACE08AdaptivebC0V_tFZ',
+    '_OBJC_CLASS_$_UIBackgroundExtensionView',
+    '_OBJC_METACLASS_$_UIBackgroundExtensionView',
+    '_$s7SwiftUI4ViewPAAE25backgroundExtensionEffect9isEnabledQrSb_tF',
+    '_$s7SwiftUI4ViewPAAE25backgroundExtensionEffect9isEnabledQrSb_tFQOMQ',
+    '_$s9WidgetKit0A6CenterC19invalidateRelevance6ofKindySS_tF',
+    '_$sSo14NSUserActivityC10AppIntentsE19appEntityIdentifierAC0fG0VSgvs',
+    '_$sSo14NSUserActivityC10AppIntentsE19appEntityIdentifierAC0fG0VSgvg',
     # A missing adaptor silently loses the dynamic tab content path.
     '_$s7SwiftUI22_TabContentBodyAdaptorV4body0E0_15_IdentifiedViewQZvg',
     '_$s7SwiftUI22_TabContentBodyAdaptorVMn',
@@ -406,6 +429,10 @@ IOS26_EXTRA_WANTED = [
 ]
 
 if IOS26:
+    OWN.extend('_$encore' + owner + family + '17'
+               for owner in ('Image', 'Bar')
+               for family in ('Clear', 'AddDiscrete', 'AddIndefinite', 'AddDiscreteIndefinite',
+                              'RemoveDiscrete', 'RemoveIndefinite', 'RemoveDiscreteIndefinite'))
     # 17.0 owns ScrollTarget but lacks the SDK's Equatable conformance
     # and hashValue. Don't let its Hashable witness reference either one.
     EDITS['missing/swiftui/MoreAPI.swift'].append((
@@ -420,9 +447,19 @@ if IOS26:
     # Older SQLite lacks octet_length. Route open_v2 to a per-connection
     # adapter rather than a process-global SQLite auto-extension.
     FORCED.extend(['_sqlite3_open', '_sqlite3_open16', '_sqlite3_open_v2'])
+    # 17.0 exports an early IndexedEntity protocol without hideInSpotlight.
+    # Use one descriptor family for client conformances and the new calls.
+    # Mixing requirement offsets from different descriptors risks a bad
+    # witness and could also bypass the caller's search-visibility decision.
+    FORCED.extend('_$s10AppIntents13IndexedEntity' + suffix for suffix in (
+        'Mp', 'TL', 'PAA0aD0Tb',
+        'P12attributeSetSo025CSSearchableItemAttributeF0CvgTq',
+        'P12attributeSetSo025CSSearchableItemAttributeF0CvgTj',
+    ))
     # Compile these as complete modules. Dropping an initializer during
     # salvage could leave only its class in the final package.
     MODULES.extend([
+        ('EncoreEntityIndex17', ['intents/Spotlight.swift'], 'AppIntents', []),
         ('EncoreText26', ['../tweak/ios17/compat/Text26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
         ('EncoreSearchToolbar26', ['../tweak/ios17/compat/SearchToolbar26.swift'], 'SwiftUI', []),
         ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
@@ -551,20 +588,20 @@ def defined_names(path):        # also those that only are another name of somet
     return [w[2] if len(w[0]) == 16 else w[1] for w in lines if len(w) > 1 and w[0] != 'U' and (len(w[0]) == 16 or w[0] == 'I')]
 
 
-def pack_names(run, objects):       # compat/PackNames17.cpp with a private copy of Swift's demangler
-    swift, out, parts = SWIFT_SOURCES.parents[2], OUT / 'PackNames17.o', []
+def with_demangler(run, objects, name, sources, exported, more=()):         # sources of ours with a private copy of Swift's demangler
+    swift, proto, out, parts = SWIFT_SOURCES.parents[2], ROOT / 'scripts/modern/swiftrt/proto', OUT / (name + '.o'), []
     cxx = ['clang++', '-std=c++17', '-O2', '-w', '-fno-exceptions', '-fno-rtti', '-target', TARGET, '-isysroot', SDK, '-DNDEBUG', '-fvisibility=hidden',
            '-fvisibility-inlines-hidden', '-ffile-prefix-map=%s/=' % ROOT, '-DSWIFT_INLINE_NAMESPACE=__encore', '-DSWIFT_RUNTIME_STDLIB_INTERNAL',
-           '-DSWIFT_TARGET_LIBRARY_NAME=swiftRuntimeCore', '-D__SWIFT_CURRENT_DYLIB=swiftCore', '-I', ROOT / 'scripts/modern/swiftrt/proto/gen',
+           '-DSWIFT_TARGET_LIBRARY_NAME=swiftRuntimeCore', '-D__SWIFT_CURRENT_DYLIB=swiftCore', *more, '-iquote', proto, '-I', proto / 'gen',
            *(a for f in ('include', 'stdlib/public/SwiftShims', 'stdlib/public/runtime', 'stdlib/include') for a in ('-I', swift / f)), '-c']
-    for source in [HERE / 'compat/PackNames17.cpp', *(swift / 'stdlib/public/LLVMSupport' / (n + '.cpp') for n in ('SmallVector', 'ErrorHandling')),
+    for source in [*sources, *(swift / 'stdlib/public/LLVMSupport' / (n + '.cpp') for n in ('SmallVector', 'ErrorHandling')),
                    *(swift / 'lib/Demangling' / (n + '.cpp') for n in ('Demangler', 'ManglingUtils', 'Punycode', 'Remangler', 'OldRemangler', 'NodeDumper',
                                                                        'NodePrinter', 'DemanglingErrorHandling', 'CrashReporter'))]:
-        parts.append(OUT / ('pack_%s.part' % source.stem))
-        name, code, error = run('PackNames17', [*cxx, source, '-o', parts[-1]])
+        parts.append(OUT / ('%s_%s.part' % (name, source.stem)))
+        _, code, error = run(name, [*cxx, source, '-o', parts[-1]])
         if code: return name, code, error
-    objects['PackNames17'] = out
-    return run('PackNames17', ['ld', '-r', '-arch', 'arm64', '-exported_symbol', '_encore_pack_conformances', *parts, '-o', out])
+    objects[name] = out
+    return run(name, ['ld', '-r', '-arch', 'arm64', '-exported_symbol', exported, *parts, '-o', out])
 
 
 def _strip_post17_swiftinterface(text, module_name='_StoreKit_SwiftUI'):
@@ -741,6 +778,10 @@ def main():
     def run(name, args):
         r = subprocess.run([str(a) for a in args], cwd=OUT, capture_output=True, text=True)
         return name, r.returncode, r.stderr
+    if IOS26:
+        from build_symbol_fallbacks import build_for_ios17
+        if build_for_ios17(OUT / 'SymbolFallbacks17.inc'):
+            CLANG.extend(['-iquote', str(OUT), '-DENCORE_GLYPHS_17'])
     jobs, objects = [], {}
     with ThreadPoolExecutor(6) as pool:
         for name, sources, abi, more in MODULES:
@@ -766,14 +807,17 @@ def main():
             '-O', '-wmo', '-enable-library-evolution', '-enable-builtin-module', '-suppress-warnings', '-Xfrontend', '-disable-availability-checking',
             *(f for v in ('5.9', '6.0', '6.1', '6.2') for f in ('-Xfrontend', '-define-availability', '-Xfrontend', 'SwiftStdlib %s:iOS 17.0' % v)),
             '-emit-object', ROOT / 'scripts/modern/swiftrt/proto/StdlibInternals.swift', *ranges, SHIMS / 'missing/runtime/RangeSetOperations.swift', '-o', objects['RangeSet']]))
-        jobs.append(pool.submit(pack_names, run, objects))
+        jobs.append(pool.submit(with_demangler, run, objects, 'PackNames17', [HERE / 'compat/PackNames17.cpp'], '_encore_pack_conformances'))
+        proto = ROOT / 'scripts/modern/swiftrt/proto'
+        jobs.append(pool.submit(with_demangler, run, objects, 'TypeNames17', [HERE / 'compat/TypeNames17.cpp', proto / 'lookup.cpp', proto / 'conformances.cpp'],
+                                '_encore_resolve_type_name', ['-DENCORE_SYSTEM_17']))
         jobs.append(pool.submit(store_content, run, objects))
         if IOS26:
             jobs.append(pool.submit(ios26_runtime, run, objects))
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     for name, error in failed:
-        if name in ('EncoreSidebar17', '../tweak/ios17/compat/TabGroup17.m', 'missing/uikit/UIKitClasses.m', 'EncoreStoreContent17', 'EncoreNativeTag17', 'EncoreMobileModifiers', 'EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
+        if name in ('TypeNames17', 'E17Scroll', 'EncoreContactAccess', 'EncoreTranslationTask', 'EncoreTranslationSeam', 'EncoreLockFlags', 'EncoreEntityIndex17', '../tweak/ios17/compat/Glyph17.m', 'mobile/NewerInitializers.m', 'EncoreUIKitMore', 'EncoreTraits17', 'EncoreSidebar17', '../tweak/ios17/compat/TabGroup17.m', 'missing/uikit/UIKitClasses.m', 'EncoreStoreContent17', 'EncoreNativeTag17', 'EncoreMobileModifiers', 'EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
@@ -904,7 +948,7 @@ def main():
     # so its descriptor has that too. What is told by the demangled text is found by it.
     readable = lambda names: dict(zip(names, subprocess.run(['xcrun', 'swift-demangle', '--compact'], input='\n'.join(names), capture_output=True, text=True).stdout.split('\n')))
     unknown = [s for s in provided if s.startswith('_$s') and s not in sdk and s not in alias]
-    lacking = [s for s in sdk | wanted if s.startswith('_$s') and s not in have17 and s not in provided]
+    lacking = [s for s in (sdk | wanted | set(FORCED)) if s.startswith('_$s') and s not in system and s not in provided]
     homes = {n.split('@')[0]: abi for n, _, abi, _ in MODULES + SALVAGED if abi}
     homes.update(EncoreIntents='AppIntents', EncoreIntentFiles='AppIntents', EncoreIntentDisplay='AppIntents', EncoreParameters='AppIntents', EncoreShortcuts='AppIntents')
     rename = re.compile(r'\b(%s)\b' % '|'.join(sorted(homes, key=len, reverse=True)))
@@ -954,14 +998,21 @@ def main():
         for s in tables: provided[s] = 'tables'
     print('witness tables filled at load', len(tables))
     alias.update(REPLACED)
+    if IOS26:
+        wanted.update(s for s in provided if s.startswith(('_$s7SwiftUI23ToolbarItemAxisBehaviorV',
+            '_$s7SwiftUI29ToolbarItemVisibilityPriorityV', '_$s7SwiftUI17EnvironmentValuesV19toolbarVerticalEdge')))
     have = sorted(s for s in provided if (s in wanted or s in sdk or s in exists18) and s not in have17
                   and not (IOS26 and any(x in s for x in UTF8SPAN_INTERNAL)))
     # A salvaged group that gives nothing the system lacks is not linked.
     idle = {g[0] for g in SALVAGED} - {provided[s] for s in have}
+    if IOS26:
+        # SymbolNames.m calls the catalog lookup inside this library. It
+        # has no public SDK names and was previously dropped as unused.
+        idle.difference_update(('SFSymbols', 'CoreText', 'EncoreSymbols17', 'EncoreMore17'))
     use = set(objects) - idle
     print('not needed:', ' '.join(sorted(n for n in idle if n in objects)))
     (OUT / 'exports').write_text('\n'.join(have + [s for s in [*FORCED, *REPLACED.values(), *OWN, *STANDINS] if s not in have]) + '\n')
-    (OUT / 'aliases').write_text(''.join('%s %s\n' % (a, b) for a, b in [*alias.items(), *((m, s) for s, m in thunks.items())] if b in have or b in REPLACED.values()))
+    (OUT / 'aliases').write_text(''.join('%s %s\n' % (a, b) for a, b in [*alias.items(), *((m, s) for s, m in thunks.items())] if b in have or b in REPLACED.values() or b in FORCED))
     frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI _StoreKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit GameKit NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio MusicKit DataDetection'.split()
     link = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-emit-library', '-o', OUT / 'EncoreApps17.dylib', *[objects[n] for n in sorted(use)],
             '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
@@ -997,6 +1048,11 @@ def main():
                     sys.exit('Missing native 17.0 modifier call: ' + required_call)
             for must in (
                 # Later property descriptors can still be missing when the getter is native.
+                '_$s5UIKit26UIListContentConfigurationV5alpha12CoreGraphics7CGFloatVvg',
+                '_$s5UIKit26UIListContentConfigurationV5alpha12CoreGraphics7CGFloatVvs',
+                '_$s5UIKit26UIListContentConfigurationV15ImagePropertiesV11strokeWidth12CoreGraphics7CGFloatVvs',
+                '_$s5UIKit26UIListContentConfigurationV15ImagePropertiesV19resolvedStrokeColor3forSo7UIColorCAI_tF',
+                '_$s5UIKit15UIMutableTraitsPAAE15listEnvironmentSo06UIListE0Vvg',
                 '_$s7SwiftUI20TabViewCustomizationV2eeoiySbAC_ACtFZ',
                 '_$s7SwiftUI17ButtonBorderShapeV6circleACvpZMV',
                 '_$s7SwiftUI17EnvironmentValuesVAAE28verticalScrollBounceBehaviorAA0fgH0Vvg',
@@ -1021,6 +1077,11 @@ def main():
                 '_OBJC_CLASS_$_UITabGroup', '_OBJC_CLASS_$_UITabBarControllerSidebar',
                 '_OBJC_CLASS_$_AVCaptureEventInteraction',
                 '_$sSo17CSSearchableIndexC10AppIntentsE05indexC8Entities_8priorityySayxG_SitYaKAC13IndexedEntityRzlF',
+                '_$sSo17CSSearchableIndexC10AppIntentsE06deleteC8Entities6ofTypeyxm_tYaKAC13IndexedEntityRzlF',
+                '_$sSo17CSSearchableIndexC10AppIntentsE06deleteC8Entities12identifiedBy6ofTypeySay2IDQzG_xmtYaKAC13IndexedEntityRzlF',
+                '_$s10AppIntents13IndexedEntityP15hideInSpotlightSbvgTq',
+                '_$s10AppIntents13IndexedEntityP15hideInSpotlightSbvgTj',
+                '_$s10AppIntents13IndexedEntityPAAE15hideInSpotlightSbvg',
             ):
                 if must not in real and must not in have17:
                     sys.exit('Missing backported symbol: ' + must)
@@ -1036,7 +1097,7 @@ def main():
                             '-parse-as-library', '-emit-object', ROOT / 'tests/mobile/GlassClient26.swift',
                             '-o', client], check=True)
             names = subprocess.check_output(['nm', '-u', client], text=True).split()
-            features = ('glass', 'symbolcontenttransition', 'scrolledgeelementcontainerinteraction', 'buttonsizing', 'buttonrole', 'defaultc5label', 'bottomaccessory',
+            features = ('uibackgroundextensionview', 'glass', 'symbolcontenttransition', 'scrolledgeelementcontainerinteraction', 'buttonsizing', 'buttonrole', 'defaultc5label', 'bottomaccessory',
                         'labelreservediconwidth', 'labelicontotitlespacing', 'safeareabar',
                         'concentric', '4edgeo6corner', 'uicorner', 'cornerconfiguration',
                         'uitabaccessory', 'uitraittabaccessoryenvironment', 'uibarbuttonitemc5uikite5badge',
