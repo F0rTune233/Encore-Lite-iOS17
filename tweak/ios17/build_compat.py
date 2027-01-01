@@ -190,14 +190,14 @@ CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/Sear
                  '../tweak/ios17/compat/TabGroup17.m', 'missing/swiftui/UIKitGaps.m',
                  '../tweak/ios17/compat/TextAttachment17.c',
                  'missing/frameworks/LockedCameraCases.s', 'missing/frameworks/GameControllerInteraction.m',
-                 'missing/runtime/StringSpan.c', 'mobile/KernelGuards.c', 'mobile/ArchivedCollections.m',
+                 'missing/runtime/StringSpan.c', 'mobile/KernelGuards.c',
                  'runtime/CrashNote.c', 'mobile/ExceptionNote.m'])
 # Linked whatever is wanted: they work by themselves.
 ALWAYS = ['TypeNames17', '../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', 'missing/swiftui/UIKitGaps.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
-          'mobile/HealthTypes.m', 'mobile/KernelGuards.c', 'mobile/ArchivedCollections.m',
+          'mobile/HealthTypes.m', 'mobile/KernelGuards.c',
           'runtime/CrashNote.c', 'mobile/ExceptionNote.m', 'missing/runtime/StringSpan.c', 'missing/frameworks/LockedCameraCases.s',
           '../tweak/ios17/compat/Period17.c',
           '../tweak/ios17/compat/Encore17.c']
@@ -847,7 +847,7 @@ def main():
                     '../tweak/ios17/compat/BackgroundContinued26.m', 'EncoreObservations', 'swiftrt26_swift',
                     'EncoreSwift26', 'Enumerated26', '../tweak/ios17/compat/TextAttachment17.c',
                     'EncoreGameControllerEvents', 'EncoreAlarmKit', 'EncoreIntentLists', 'EncoreStringSpan',
-                    'EncoreNetwork26', 'EncoreLockedCamera', 'mobile/KernelGuards.c', 'mobile/ArchivedCollections.m',
+                    'EncoreNetwork26', 'EncoreLockedCamera', 'mobile/KernelGuards.c',
                     'runtime/CrashNote.c', 'mobile/ExceptionNote.m',
                     'missing/frameworks/GameControllerInteraction.m'):
             required_failures.append(name + ' compilation failed\n' + error[-6500:])
