@@ -203,20 +203,24 @@ extension AnyTip {
 private func eraseTip(_ tip: some Tip) -> AnyTip { AnyTip(encoreErasing: tip) }
 
 // Keep T unconstrained so overload resolution always picks iOS 17's native generic TipView<Content>.init.
+@MainActor
 private func nativeTipView<T: Tip>(
     _ tip: T,
     arrowEdge: Edge?,
-    action: @escaping (Tips.Action) -> Void
+    action: @escaping @MainActor @Sendable (Tips.Action) -> Void
 ) -> TipView<T> {
     TipView<T>(tip, arrowEdge: arrowEdge, action: action)
 }
 
-extension TipView {
-    public init(
-        _ tip: (any Tip)?,
+extension TipView where Content == AnyTip {
+    // iOS 18 added TipView.init(_: (any Tip)?, arrowEdge:action:) where Content == AnyTip (PR #385 / issue 382).
+    // Uses iOS 17's native AnyTip(erasing:) and generic TipView<T>.init to avoid iOS 18+ imports.
+    @_silgen_name("$s6TipKit0A4ViewV_9arrowEdge6actionACyAA03AnyA0VGAA0A0_pSg_7SwiftUI0E0OSgyAA4TipsO6ActionVctcAGRszrlufC")
+    @MainActor @preconcurrency public init(
+        encoreOptional tip: (any Tip)?,
         arrowEdge: Edge? = nil,
-        action: @escaping (Tips.Action) -> Void = { _ in }
-    ) where Content == AnyTip {
+        action: @escaping @MainActor @Sendable (Tips.Action) -> Void = { _ in }
+    ) {
         let boxed = tip.map { eraseTip($0) } ?? AnyTip(encoreErasing: EncoreNilTip())
         self = nativeTipView(boxed, arrowEdge: arrowEdge, action: action)
     }
@@ -238,8 +242,10 @@ extension View {
         ))
     }
 
-    // The non-optional arrowEdge: Edge overload lives in TipPopover26.swift.
-    nonisolated public func popoverTip(
+    // iOS 18.4 optional arrowEdge: Edge? overload (PR #385). Non-optional arrowEdge: Edge lives in TipPopover26.swift.
+    // Name avoids Swift mangling compression words ("Tip", "Edge", "Action") so build_compat.py aliases QOMQ cleanly.
+    @_silgen_name("$s7SwiftUI4ViewP6TipKitE07popoverD0_9arrowEdge6actionQrAD0D0_pSg_AA0H0OSgyAD4TipsO6ActionVctF")
+    public nonisolated func encorePopupFlex(
         _ tip: (any Tip)?,
         arrowEdge: Edge? = nil,
         action: @escaping (Tips.Action) -> Void = { _ in }

@@ -5,5 +5,5 @@ extension NWPath {
     public enum LinkQuality: Hashable, Sendable {
         case unknown, minimal, moderate, good
     }
-    public var linkQuality: EncoreNetwork26::NWPath.LinkQuality { .unknown }
+    public var linkQuality: NWPath.EncoreNetwork26::LinkQuality { .unknown }
 }

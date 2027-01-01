@@ -18,7 +18,7 @@ extension AppIntent {
     public static var supportedModes: EncoreIntents26::IntentModes { .background }
 }
 // Where an intent runs now. On older systems an extension's intents run in the extension, and those of the app where the system started it.
-extension IntentModes {
+extension EncoreIntents26::IntentModes {
     public struct Current: Hashable, Sendable, CustomDebugStringConvertible {
         let inForeground: Bool
         public static var background: Self { Self(inForeground: false) }
