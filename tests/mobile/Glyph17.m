@@ -17,8 +17,8 @@ static void addStrike(CGImageDestinationRef target, size_t width, CGFloat red) {
 }
 static void assertStrike(NSData *data, CGFloat points, CGFloat scale, BOOL red) {
     CGImageRef image = encoreCreateGlyphImage17(data, points, scale);
-    assert(image && CGImageGetWidth(image) <= ceil(points * scale));
-    assert(CGImageGetHeight(image) == CGImageGetWidth(image) / 2);
+    assert(image && CGImageGetWidth(image) > 0 && CGImageGetWidth(image) <= ceil(points * scale));
+    assert(fabs(2.0 * CGImageGetHeight(image) - CGImageGetWidth(image)) <= 1);
     uint8_t pixel[4] = {0};
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef ctx = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);

@@ -816,6 +816,7 @@ def main():
             jobs.append(pool.submit(ios26_runtime, run, objects))
             jobs.append(pool.submit(enumerated, run, objects))
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
+    required_failures = []
     for name, error in failed:
         if name in ('TypeNames17', 'E17Scroll', 'EncoreContactAccess', 'EncoreTranslationTask', 'EncoreTranslationSeam', 'EncoreLockFlags', 'EncoreEntityIndex17', '../tweak/ios17/compat/Glyph17.m', 'mobile/NewerInitializers.m', 'EncoreUIKitMore', 'EncoreTraits17', 'EncoreSidebar17', '../tweak/ios17/compat/TabGroup17.m', 'missing/uikit/UIKitClasses.m', 'EncoreStoreContent17', 'EncoreNativeTag17', 'EncoreMobileModifiers', 'EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
@@ -825,9 +826,11 @@ def main():
                     'EncoreInvalidRequest17', 'EncoreBundleDsoHandle17', '../tweak/ios17/compat/FrameworkSymbols26.m',
                     '../tweak/ios17/compat/BackgroundContinued26.m', 'EncoreObservations', 'swiftrt26_swift',
                     'EncoreSwift26', 'Enumerated26', '../tweak/ios17/compat/TextAttachment17.c'):
-            sys.exit(name + ' compilation failed\n' + error[-4000:])
+            required_failures.append(name + ' compilation failed\n' + error[-6500:])
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
         objects.pop(name, None)
+    if required_failures:
+        sys.exit('\n'.join(required_failures))
     if IOS26:
         # Hide duplicate definitions in swiftrt26_* objects (e.g. TaskEntries.c / RangeSet / StdlibInternals already provide some).
         rt_keys = [k for k in list(objects) if k.startswith('swiftrt26_')]

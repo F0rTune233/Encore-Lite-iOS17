@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 // Signed offset change in points/second. A finger moving up moves the
 // viewport down the content. For programmatic motion use presentation
@@ -15,14 +18,14 @@ struct ScrollMotion17 {
         }
         guard offset.x.isFinite, offset.y.isFinite, time.isFinite else { return nil }
         defer { last = (offset, time) }
-        if let finger, finger.x.isFinite, finger.y.isFinite, finger != .zero {
+        if let finger, finger.x.isFinite, finger.y.isFinite, (finger.x != 0 || finger.y != 0) {
             let speed = CGPoint(x: -finger.x, y: -finger.y)
             previous = (speed, time)
             return speed
         }
         // Layout and gesture KVO may arrive together in one frame. Avoid
         // deriving an enormous speed from two nearly simultaneous samples.
-        if let last, time - last.time >= 0.001, time - last.time < 0.25, offset != last.offset {
+        if let last, time - last.time >= 0.001, time - last.time < 0.25, (offset.x != last.offset.x || offset.y != last.offset.y) {
             let dt = CGFloat(time - last.time)
             let speed = CGPoint(x: (offset.x - last.offset.x) / dt, y: (offset.y - last.offset.y) / dt)
             if speed.x.isFinite && speed.y.isFinite { previous = (speed, time) }
