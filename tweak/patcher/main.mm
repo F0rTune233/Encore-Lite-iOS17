@@ -1593,17 +1593,18 @@ static void report() {
     tell(@"fairplay-apps.plist", encrypted);
 }
 
-// Tells EncoreLaunch which apps not to hold back, although they are as the App Store delivered them: those the user restored, and
-// those that failed `tries` times, with the reason. Paths, because an update of an app has another one and is new again.
+// Tells EncoreLaunch which apps have our signature ("signed") and which ones not to hold back, although they are as the App Store delivered them:
+// those the user restored, and those that failed `tries` times, with the reason. Paths, because an update of an app has another one and is new again.
 static void publish(const std::vector<App> &apps, NSArray *skipped, NSDictionary *failures, int tries) {
-    NSMutableArray *left = [NSMutableArray array]; NSMutableDictionary *failed = [NSMutableDictionary dictionary], *names = [NSMutableDictionary dictionary];
+    NSMutableArray *left = [NSMutableArray array], *resigned = [NSMutableArray array]; NSMutableDictionary *failed = [NSMutableDictionary dictionary], *names = [NSMutableDictionary dictionary];
     for (auto &a : apps) {
         names[a.identifier] = a.name;
+        if (NSDictionary *record = conditionOf(a) == Patched ? recordOf(a.identifier) : nil; record && describes(record, a)) [resigned addObject:a.path];
         NSDictionary *failure = failures[a.identifier];
         if ([skipped containsObject:a.identifier]) [left addObject:a.path];
         else if ([failure[@"build"] isEqual:buildOf(a)] && [failure[@"tries"] intValue] >= tries) { [left addObject:a.path]; failed[a.path] = text(failure[@"reason"]); }
     }
-    [@{@"left": left, @"failed": failed} writeToFile:kLaunchState atomically:YES];
+    [@{@"left": left, @"failed": failed, @"signed": resigned} writeToFile:kLaunchState atomically:YES];
     chmod(kLaunchState.fileSystemRepresentation, 0644);
     [names writeToFile:statePath(@"names.plist") atomically:YES];       // of what is installed, for the list in the control app
     report();

@@ -23,7 +23,7 @@ import _AuthenticationServices_SwiftUI
 
 extension WebAuthenticationSession {
     @MainActor public func authenticate(using url: URL, callback: ASWebAuthenticationSession.Callback, preferredBrowserSession: BrowserSession? = nil,
-                                        additionalHeaderFields: [String: String]) async throws -> URL {
+                                        additionalHeaderFields: [String: String] = [:]) async throws -> URL {
         // The type tells nothing about itself: it is compared by its bytes.
         let isEphemeral = preferredBrowserSession.map { given in
             withUnsafeBytes(of: given) { a in withUnsafeBytes(of: BrowserSession.ephemeral) { b in a.elementsEqual(b) } }

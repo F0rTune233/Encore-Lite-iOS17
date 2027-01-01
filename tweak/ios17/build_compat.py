@@ -57,7 +57,11 @@ MODULES = [
     ('EncoreSidebar17', ['../tweak/ios17/compat/Sidebar17.swift'], 'UIKit', []),
     ('EncoreTraits17', ['../tweak/ios17/compat/Traits17.swift'], 'UIKit', []),
     ('EncoreStoreAdditions', ['missing/uikit/StoreKitAdditions.swift'], None, []),
-    ('EncoreLockedCamera', ['../tweak/ios17/compat/LockedCamera17.swift'], 'LockedCameraCapture', []),
+    ('EncoreLockedCamera', ['missing/frameworks/LockedCamera.swift'], 'LockedCameraCapture', []),
+    ('EncoreGameControllerEvents', ['missing/frameworks/GameControllerEvents.swift'], '_GameController_SwiftUI', []),
+    ('EncoreAlarmKit', ['older16/AlarmKit.swift'], 'AlarmKit', []),
+    ('EncoreIntentLists', ['older16/IntentLists.swift'], '_AppIntents_UIKit', []),
+    ('EncoreStringSpan', ['missing/runtime/StringSpan.swift'], None, []),
     ('EncoreParameterDefaults', ['intents/ParameterDefaults.swift'], None, []),
     ('EncoreParameters', ['intents/Parameters.swift'], None, []),
     ('EncoreIntentFiles', ['intents/Files.swift'], None, []),
@@ -157,7 +161,9 @@ SALVAGED = [
     ('EncorePredicate', ['../tweak/ios17/compat/Predicate17.swift'], 'Foundation', []),
     ('EncoreNewer', ['newer/Functions.swift'], None, []),
     ('EncoreData', ['../tweak/ios17/compat/SwiftData17.swift'], 'SwiftData', []),
-    ('EncoreTips', ['../tweak/ios17/compat/Tips17.swift'], 'TipKit', []),
+    ('EncoreTips', ['../tweak/ios17/compat/Tips17.swift'], 'TipKit', ['-enable-experimental-feature', 'ModuleSelector']),
+    ('EncoreSpeech', ['missing/frameworks/Speech26.swift'], 'Speech', ['-enable-experimental-feature', 'ModuleSelector']),
+    ('EncoreIntents26', ['missing/frameworks/Intents26.swift'], 'AppIntents', ['-enable-experimental-feature', 'ModuleSelector']),
     ('EncoreInt128', folder('missing/runtime/Int128'), 'Swift', ['-Onone', '-enable-builtin-module'] + [a for v in ('6.0', '6.2', '6.4') for a in ('-Xfrontend', '-define-availability', '-Xfrontend', 'SwiftStdlib %s:iOS 17.0' % v)]),
     ('EncoreWebSignIn', ['../tweak/ios17/compat/WebSignIn17.swift'], '_AuthenticationServices_SwiftUI', []),
     ('EncoreConcurrencyMore', ['missing/runtime/ConcurrencyMore.swift', 'missing/runtime/JobPriority.swift'], 'Swift', ['-Xfrontend', '-enable-builtin-module']),
@@ -182,12 +188,17 @@ CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/SymbolNames.m', 'mobile/ImageAss
 # expose the list trait, so applications can register for either form.
 CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m',
                  '../tweak/ios17/compat/TabGroup17.m', 'missing/swiftui/UIKitGaps.m',
-                 '../tweak/ios17/compat/TextAttachment17.c'])
+                 '../tweak/ios17/compat/TextAttachment17.c',
+                 'missing/frameworks/LockedCameraCases.s', 'missing/frameworks/GameControllerInteraction.m',
+                 'missing/runtime/StringSpan.c', 'mobile/KernelGuards.c', 'mobile/ArchivedCollections.m',
+                 'runtime/CrashNote.c', 'mobile/ExceptionNote.m'])
 # Linked whatever is wanted: they work by themselves.
 ALWAYS = ['TypeNames17', '../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', 'missing/swiftui/UIKitGaps.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
+          'mobile/HealthTypes.m', 'mobile/KernelGuards.c', 'mobile/ArchivedCollections.m',
+          'runtime/CrashNote.c', 'mobile/ExceptionNote.m', 'missing/runtime/StringSpan.c', 'missing/frameworks/LockedCameraCases.s',
           '../tweak/ios17/compat/Period17.c',
           '../tweak/ios17/compat/Encore17.c']
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
@@ -212,6 +223,9 @@ REPLACED = {
     # iOS 17.0-17.3's SwiftUI.Spring.update omits the initial value when writing `value` back.
     '_$s7SwiftUI6SpringVAAE12encoreUpdate5value8velocity6target9deltaTimeyxz_xzxSdtAA16VectorArithmeticRzlF':
         '_$s7SwiftUI6SpringV6update5value8velocity6target9deltaTimeyxz_xzxSdtAA16VectorArithmeticRzlF',
+    # iOS 17.0 continuous PhaseAnimator (without a trigger) can spin forever in SwiftUI's Update.dispatchActions.
+    '_$s7SwiftUI13PhaseAnimatorVAAE12encoreSteady7content9animationACyxq_Gqd___q_xcAA9AnimationVSgxctc7ElementQyd__RszSTRd__lufC':
+        '_$s7SwiftUI13PhaseAnimatorV_7content9animationACyxq_Gqd___q_xcAA9AnimationVSgxctc7ElementQyd__RszSTRd__lufC',
 }
 # The same for functions of the runtime and SwiftUI that have Apple's name in our sources, and those the patcher renames calls to.
 OWN = ['_swift_task_isCurrentExecutor', '_swift_task_localValuePush', '_swift_task_localValuePop',
@@ -426,6 +440,11 @@ IOS26_EXTRA_WANTED = [
     '_nw_proxy_config_get_failover_allowed', '_nw_proxy_config_set_username_and_password',
     # compat/TextAttachment17.c: its constructor installs +[NSAttributedString attributedStringWithAttachment:attributes:].
     '_encore_install_text_attachment',
+    # String.utf8.span / Substring.utf8.span (iOS 26), NWPath.linkQuality (iOS 26), GCEventInteraction (iOS 18).
+    '_$sSS8UTF8ViewV4spans4SpanVys5UInt8VGvg',
+    '_$sSs8UTF8ViewV4spans4SpanVys5UInt8VGvg',
+    '_$s7Network6NWPathV11linkQualityAC04LinkD0Ovg',
+    '_OBJC_CLASS_$_GCEventInteraction', '_OBJC_METACLASS_$_GCEventInteraction',
 ]
 
 if IOS26:
@@ -477,6 +496,7 @@ if IOS26:
         ('EncoreObservations', ['../tweak/ios17/compat/Observations17.swift'], 'Observation', []),
         # AsyncThrowingStream.Continuation: Equatable (Swift 6.2; the rest of Swift26.swift is in ExecutorDefaults.swift).
         ('EncoreSwift26', ['../tweak/ios17/compat/Swift26.swift'], 'Swift', []),
+        ('EncoreNetwork26', ['../tweak/ios17/compat/Network26.swift'], 'Network', ['-enable-experimental-feature', 'ModuleSelector']),
     ])
     # Swift 6.2 Span and Observation.Observations metadata/functions, which iOS 17.0 lacks. Antigravity
     # imports all of them strongly; keep them fail-fast instead of relying on an SDK TBD listing them.
@@ -825,7 +845,11 @@ def main():
                     'modern/uikit/Controls_Glass.m', 'EncoreTipPopover26', 'EncoreSymbolTransition26', '../tweak/ios17/compat/SymbolTransition26.m',
                     'EncoreInvalidRequest17', 'EncoreBundleDsoHandle17', '../tweak/ios17/compat/FrameworkSymbols26.m',
                     '../tweak/ios17/compat/BackgroundContinued26.m', 'EncoreObservations', 'swiftrt26_swift',
-                    'EncoreSwift26', 'Enumerated26', '../tweak/ios17/compat/TextAttachment17.c'):
+                    'EncoreSwift26', 'Enumerated26', '../tweak/ios17/compat/TextAttachment17.c',
+                    'EncoreGameControllerEvents', 'EncoreAlarmKit', 'EncoreIntentLists', 'EncoreStringSpan',
+                    'EncoreNetwork26', 'EncoreLockedCamera', 'mobile/KernelGuards.c', 'mobile/ArchivedCollections.m',
+                    'runtime/CrashNote.c', 'mobile/ExceptionNote.m',
+                    'missing/frameworks/GameControllerInteraction.m'):
             required_failures.append(name + ' compilation failed\n' + error[-6500:])
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
         objects.pop(name, None)
@@ -1016,7 +1040,7 @@ def main():
     print('not needed:', ' '.join(sorted(n for n in idle if n in objects)))
     (OUT / 'exports').write_text('\n'.join(have + [s for s in [*FORCED, *REPLACED.values(), *OWN, *STANDINS] if s not in have]) + '\n')
     (OUT / 'aliases').write_text(''.join('%s %s\n' % (a, b) for a, b in [*alias.items(), *((m, s) for s, m in thunks.items())] if b in have or b in REPLACED.values() or b in FORCED))
-    frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI _StoreKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit GameKit NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio MusicKit DataDetection'.split()
+    frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI _StoreKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit GameKit GameController NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio MusicKit DataDetection'.split()
     link = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-emit-library', '-o', OUT / 'EncoreApps17.dylib', *[objects[n] for n in sorted(use)],
             '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
             '-Xlinker', '-dead_strip', '-Xlinker', '-dead_strip_dylibs', '-lc++', '-licucore', *(f for n in frameworks for f in ('-Xlinker', '-weak_framework', '-Xlinker', n))]

@@ -31,8 +31,12 @@ private struct ContactChoice17: UIViewControllerRepresentable {
 
 private struct ContactPresentation17: ViewModifier {
     @Binding var presented: Bool
-    @State private var result: [String]?
+    @State private var result: [String]? = nil
     let completion: ([String]) -> Void
+    init(presented: Binding<Bool>, completion: @escaping ([String]) -> Void) {
+        _presented = presented
+        self.completion = completion
+    }
     func body(content: Content) -> some View {
         content.sheet(isPresented: $presented, onDismiss: {
             let ids = result ?? []

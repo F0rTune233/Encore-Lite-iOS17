@@ -96,10 +96,14 @@ const std::set<std::string> kSplitOverlays = {"libswift_errno", "libswift_stdio"
 const std::set<std::string> kStandInModules = {"SwiftUI", "SwiftUICore", "UIKit", "Foundation", "CoreGraphics", "Combine",
                                                "Swift", "Observation", "StoreKit", "DataDetection", "FoundationModels",
                                                "GenerativeModels", "IntelligencePlatform", "IntelligenceFlow",
-                                               "IntelligenceFlowProto", "PhotosIntelligence", "DesignLibrary"};
+                                               "IntelligenceFlowProto", "PhotosIntelligence", "DesignLibrary",
+                                               "JournalingSuggestions", "LiveCommunicationKit", "SensitiveContentAnalysis",
+                                               "MusicKit", "AccessorySetupKit", "DeviceDiscoveryExtension"};
 #else
 const std::set<std::string> kStandInModules = {"SwiftUI", "SwiftUICore", "UIKit", "Foundation", "CoreGraphics", "Combine",
-                                               "Swift", "Observation", "StoreKit"};
+                                               "Swift", "Observation", "StoreKit",
+                                               "JournalingSuggestions", "LiveCommunicationKit", "SensitiveContentAnalysis",
+                                               "MusicKit", "AccessorySetupKit", "DeviceDiscoveryExtension"};
 #endif
 // Initializers the compat library wraps under a shorter name of its own.
 const std::map<std::string, std::string> kRenamed = {

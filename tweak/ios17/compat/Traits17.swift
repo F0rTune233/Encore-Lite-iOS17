@@ -36,3 +36,11 @@ public struct UITraitSystemPrefersReducedResourceUsage: UITraitDefinition {
     public static var _isPrivate: Bool { false }
     public static var _defaultValueRepresentsUnspecified: Bool { false }
 }
+public struct UITraitHDRHeadroomUsageLimit: UITraitDefinition {
+    public static var defaultValue: UIHDRHeadroomUsageLimit { UIHDRHeadroomUsageLimit(rawValue: 0)! }
+    public static var name: String { "HDRHeadroomUsageLimit" }
+    public static var identifier: String { "UITraitHDRHeadroomUsageLimit" }
+    public static var affectsColorAppearance: Bool { false }
+    public static var _isPrivate: Bool { false }
+    public static var _defaultValueRepresentsUnspecified: Bool { true }
+}

@@ -222,13 +222,23 @@ extension UIBackgroundConfiguration {
 }
 
 // A command with a second line. As a stand-in it was nil in the menus of apps that link it without asking (Clubhouse).
+// Use __owned parameters to match Swift's allocating-init ABI (`@owned`), and call the ObjC factory method
+// directly so modern SDKs (where UICommand.init defaults subtitle/selectedImage) never recurse or mismatch SIL types.
 extension UICommand {
     @_silgen_name("$sSo9UICommandC5UIKitE5title8subtitle5image13selectedImage6action12propertyList10alternates20discoverabilityTitle10attributes5stateABSS_SSSgSo7UIImageCSgAQ10ObjectiveC8SelectorVypSgSaySo0A9AlternateCGANSo23UIMenuElementAttributesVSo0tU5StateVtcfC")
-    public class func encoreMake(title: String, subtitle: String?, image: UIImage?, selectedImage: UIImage?, action: Selector, propertyList: Any?, alternates: [UICommandAlternate],
-                                 discoverabilityTitle: String?, attributes: UIMenuElement.Attributes, state: UIMenuElement.State) -> UICommand {
-        let command = UICommand(title: title, image: state == .on ? selectedImage ?? image : image, action: action, propertyList: propertyList, alternates: alternates,
-                                discoverabilityTitle: discoverabilityTitle, attributes: attributes, state: state)
+    public class func encoreMake(title: __owned String, subtitle: __owned String?, image: __owned UIImage?, selectedImage: __owned UIImage?, action: Selector, propertyList: __owned Any?, alternates: __owned [UICommandAlternate],
+                                 discoverabilityTitle: __owned String?, attributes: UIMenuElement.Attributes, state: UIMenuElement.State) -> UICommand {
+        let selector = Selector(("commandWithTitle:image:action:propertyList:alternates:"))
+        typealias Factory = @convention(c) (AnyClass, Selector, NSString, UIImage?, Selector, AnyObject?, NSArray) -> Unmanaged<UICommand>
+        let imp = method_getImplementation(class_getClassMethod(self, selector)!)
+        let command = unsafeBitCast(imp, to: Factory.self)(
+            self, selector, title as NSString, state == .on ? selectedImage ?? image : image,
+            action, propertyList.map { $0 as AnyObject }, alternates as NSArray
+        ).takeUnretainedValue()
         command.subtitle = subtitle
+        command.discoverabilityTitle = discoverabilityTitle
+        command.attributes = attributes
+        command.state = state
         return command
     }
 }

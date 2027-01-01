@@ -103,9 +103,10 @@ private final class Listeners: @unchecked Sendable {
 
 // Only the generic popoverTip<T: Tip> exists on 17.0. Open the existential
 // before calling it, then erase the result so T cannot escape the helper.
+// Module-qualify TipKit so current-module existential overloads cannot shadow it.
 private func nativePopover<V: View, T: Tip>(_ view: V, _ tip: T, edge: Edge,
                                            action: @escaping (Tips.Action) -> Void) -> AnyView {
-    AnyView(view.popoverTip(tip, arrowEdge: edge, action: action))
+    AnyView(view.TipKit::popoverTip(tip, arrowEdge: edge, action: action))
 }
 
 private func watchTipDisplay(_ tip: some Tip, onChange: @escaping @MainActor (Bool) -> Void) async {
@@ -188,6 +189,39 @@ private struct EncoreTipPopoverModifier: ViewModifier {
     }
 }
 
+private struct EncoreNilTip: Tip {
+    var id: String { "encore.nil.tip" }
+    var title: Text { Text("") }
+    var options: [any TipOption] { [Tips.MaxDisplayCount(0)] }
+}
+
+extension AnyTip {
+    @_silgen_name("$s6TipKit03AnyA0V7erasingACx_tcAA0A0RzlufC")
+    fileprivate init<T: Tip>(encoreErasing tip: T)
+}
+
+private func eraseTip(_ tip: some Tip) -> AnyTip { AnyTip(encoreErasing: tip) }
+
+// Keep T unconstrained so overload resolution always picks iOS 17's native generic TipView<Content>.init.
+private func nativeTipView<T: Tip>(
+    _ tip: T,
+    arrowEdge: Edge?,
+    action: @escaping (Tips.Action) -> Void
+) -> TipView<T> {
+    TipView<T>(tip, arrowEdge: arrowEdge, action: action)
+}
+
+extension TipView {
+    public init(
+        _ tip: (any Tip)?,
+        arrowEdge: Edge? = nil,
+        action: @escaping (Tips.Action) -> Void = { _ in }
+    ) where Content == AnyTip {
+        let boxed = tip.map { eraseTip($0) } ?? AnyTip(encoreErasing: EncoreNilTip())
+        self = nativeTipView(boxed, arrowEdge: arrowEdge, action: action)
+    }
+}
+
 extension View {
     nonisolated public func popoverTip(
         _ tip: (any Tip)?,
@@ -200,6 +234,18 @@ extension View {
         // or isPresented toggles, and sync dismissal back to isPresented.
         modifier(EncoreTipPopoverModifier(
             tip: tip, isPresented: isPresented, anchor: attachmentAnchor,
+            arrowEdge: arrowEdge ?? .top, action: action
+        ))
+    }
+
+    // The non-optional arrowEdge: Edge overload lives in TipPopover26.swift.
+    nonisolated public func popoverTip(
+        _ tip: (any Tip)?,
+        arrowEdge: Edge? = nil,
+        action: @escaping (Tips.Action) -> Void = { _ in }
+    ) -> some View {
+        modifier(EncoreTipPopoverModifier(
+            tip: tip, isPresented: nil, anchor: .rect(.bounds),
             arrowEdge: arrowEdge ?? .top, action: action
         ))
     }

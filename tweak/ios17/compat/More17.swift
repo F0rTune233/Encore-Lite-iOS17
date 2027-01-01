@@ -86,3 +86,11 @@ extension Spring {
         velocity = nextVelocity
     }
 }
+
+extension PhaseAnimator {
+    // Continuous PhaseAnimator on iOS 17.0 can spin without settling and hang SwiftUI layout/rendering;
+    // delegate to the triggered overload with a constant trigger so it displays the initial phase steadily.
+    nonisolated public init<S: Sequence>(encoreSteady phases: S, content: @escaping (Phase) -> Content, animation: @escaping (Phase) -> Animation?) where S.Element == Phase {
+        self.init(phases, trigger: false, content: content, animation: animation)
+    }
+}

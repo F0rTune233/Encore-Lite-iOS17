@@ -140,6 +140,15 @@ jobs:
           set -euo pipefail
           xcrun clang -fobjc-arc -Wall -Werror -framework Foundation tests/mobile/OSVersion17.m -o "$RUNNER_TEMP/check-osversion"
           "$RUNNER_TEMP/check-osversion"
+          xcrun clang -fobjc-arc -Wall -Werror -framework Foundation tests/mobile/HealthAuthorization.m -o "$RUNNER_TEMP/check-health-auth"
+          "$RUNNER_TEMP/check-health-auth"
+          xcrun clang -fobjc-arc -Wall -Werror -framework Foundation tests/mobile/ArchivedCollections.m shims/mobile/ArchivedCollections.m -o "$RUNNER_TEMP/check-archived-collections"
+          "$RUNNER_TEMP/check-archived-collections"
+          MACSDK=$(xcrun --sdk macosx --show-sdk-path)
+          xcrun clang -target "$(uname -m)-apple-ios17.0-macabi" -isysroot "$MACSDK" \
+            -iframework "$MACSDK/System/iOSSupport/System/Library/Frameworks" \
+            -fobjc-arc -framework UIKit -framework Foundation tests/mobile/AddMissing.m -o "$RUNNER_TEMP/check-add-missing"
+          "$RUNNER_TEMP/check-add-missing"
           xcrun swiftc -parse-as-library -module-name EncoreRecurrence \
             shims/missing/frameworks/Recurrence.swift tests/mobile/Recurrence17.swift \
             -o "$RUNNER_TEMP/check-recurrence"
