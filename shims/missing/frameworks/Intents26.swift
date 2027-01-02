@@ -16,7 +16,10 @@ public struct IntentModes: OptionSet, Hashable, Sendable {
     public static func foreground(_ mode: EncoreIntents26::IntentModes.ForegroundMode) -> Self { Self(rawValue: mode.number) }
 }
 extension AppIntent {
-    public static var supportedModes: EncoreIntents26::IntentModes { .background }
+    public static var encoreSupportedModes: EncoreIntents26::IntentModes {
+        @_silgen_name("$s10AppIntents0A6IntentPAAE14supportedModesAA0cE0VvgZ")
+        get { .background }
+    }
 }
 // Where an intent runs now. On older systems an extension's intents run in the extension, and those of the app where the system started it.
 extension EncoreIntents26::IntentModes {

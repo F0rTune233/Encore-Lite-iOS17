@@ -125,7 +125,8 @@ public struct ScrollTargetBehaviorPropertiesContext {
 }
 @available(iOS 18.4, *)
 extension ScrollTargetBehavior {
-    public func properties(context: EncoreSwiftUIMissing::ScrollTargetBehaviorPropertiesContext) -> EncoreSwiftUIMissing::ScrollTargetBehaviorProperties {
+    @_silgen_name("$s7SwiftUI20ScrollTargetBehaviorPAAE10properties7contextAA0cdE10PropertiesVAA0cdeH7ContextV_tF")
+    public func encoreProperties(context: EncoreSwiftUIMissing::ScrollTargetBehaviorPropertiesContext) -> EncoreSwiftUIMissing::ScrollTargetBehaviorProperties {
         EncoreSwiftUIMissing::ScrollTargetBehaviorProperties()
     }
 }
