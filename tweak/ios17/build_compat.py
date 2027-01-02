@@ -489,6 +489,11 @@ if IOS26:
     # 17 ships a different (pre-public) analyzer with a few identically
     # named actor operations. Route only public SpeechModule clients as a
     # family (rewrite.cpp). AnalyzerInput and AnalysisContext stay native.
+    CSOURCES.append('../tweak/ios17/compat/SpeechContext17.s')
+    speech_context = re.findall(r'(?m)^\.globl (\S+)$', (HERE / 'compat/SpeechContext17.s').read_text())
+    if len(set(speech_context)) != 9:
+        sys.exit('Incomplete AnalysisContext accessor set')
+    REQUIRED_UI.update(speech_context)
     analyzer = '_$s6Speech0A8AnalyzerC'
     FORCED.extend(analyzer + suffix for suffix in (
         'Mn', 'Ma', 'N', '14cancelAnalysis6beforeySo6CMTimea_tF', '13volatileRangeSo06CMTimeD0aSgvg'))
@@ -885,7 +890,7 @@ def main():
                     '../tweak/ios17/compat/BackgroundContinued26.m', 'EncoreObservations', 'swiftrt26_swift',
                     'EncoreSwift26', 'Enumerated26', '../tweak/ios17/compat/TextAttachment17.c',
                     'EncoreGameControllerEvents', 'EncoreAlarmKit', 'EncoreIntentLists', 'EncoreStringSpan',
-                    'EncoreNetwork26', 'EncoreLockedCamera', 'mobile/KernelGuards.c',
+                    'EncoreNetwork26', 'EncoreLockedCamera', 'mobile/KernelGuards.c', '../tweak/ios17/compat/SpeechContext17.s',
                     'runtime/CrashNote.c', 'mobile/ExceptionNote.m',
                     'missing/frameworks/GameControllerInteraction.m'):
             required_failures.append(name + ' compilation failed\n' + error[-6500:])
@@ -917,6 +922,10 @@ def main():
     defined = {s for p in objects.values() for s in defined_names(p)}
     system = have17 - set(FORCED)
     verify_native(have17)
+    if IOS26:
+        for accessor in speech_context:
+            if accessor in have17 or accessor + 'Tj' not in have17:
+                sys.exit('Unexpected iOS 17.0 Speech accessor ABI: ' + accessor)
     system_types = type_names(system)
 
     def rescue(name, sources, abi, more, defined):
