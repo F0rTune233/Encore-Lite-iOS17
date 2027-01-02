@@ -146,6 +146,23 @@ extension ImageProcessingRequest {
     }
 }
 
+// The Objective-C VN requests run synchronously. Keep their mutable
+// settings on the worker and transfer only the Swift result across queues.
+// A running native operation may finish after cancellation. In that case
+// discard its result before returning to the caller.
+func encoreVisionWorker17<Output: Sendable>(
+    _ operation: @escaping @Sendable () throws -> Output
+) async throws -> Output {
+    try Task.checkCancellation()
+    let outcome: Swift.Result<Output, Error> = await withCheckedContinuation { continuation in
+        DispatchQueue.global(qos: .userInitiated).async {
+            continuation.resume(returning: Swift.Result(catching: operation))
+        }
+    }
+    try Task.checkCancellation()
+    return try outcome.get()
+}
+
 // MARK: - Text Recognition
 
 public struct RecognizeTextRequest: ImageProcessingRequest {
@@ -184,7 +201,7 @@ public struct RecognizeTextRequest: ImageProcessingRequest {
         EncoreTextRecognizer.supportedLanguagesFast(recognitionLevel == .fast).map { Locale.Language(identifier: $0) }
     }
 
-    // iOS 16 knows fewer languages, and one unknown entry fails the request.
+    // Pass only supported languages. A single unknown entry can fail recognition.
     private func visionLanguages() -> [String] {
         let supported = EncoreTextRecognizer.supportedLanguagesFast(recognitionLevel == .fast)
         var chosen: [String] = []
@@ -208,26 +225,21 @@ public struct RecognizeTextRequest: ImageProcessingRequest {
 
     public func _encorePerform(on source: EncoreImageSource,
                                orientation: CGImagePropertyOrientation?) async throws -> Result {
-        try Task.checkCancellation()
-        let settings = EncoreTextSettings()
-        settings.fast = recognitionLevel == .fast
-        settings.usesLanguageCorrection = usesLanguageCorrection
-        settings.automaticallyDetectsLanguage = automaticallyDetectsLanguage
-        settings.minimumTextHeight = minimumTextHeightFraction
-        settings.languages = visionLanguages()
-        settings.customWords = customWords
-        settings.regionOfInterest = regionOfInterest.cgRect
         let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Swift.Result {
-                    try EncoreTextRecognizer.lines(
-                        in: source.image, pixelBuffer: source.pixelBuffer,
-                        ciImage: source.ciImage, data: source.data, url: source.url,
-                        orientation: raw, settings: settings
-                    ).map { RecognizedTextObservation($0) }
-                })
-            }
+        return try await encoreVisionWorker17 { [self] in
+            let settings = EncoreTextSettings()
+            settings.fast = recognitionLevel == .fast
+            settings.usesLanguageCorrection = usesLanguageCorrection
+            settings.automaticallyDetectsLanguage = automaticallyDetectsLanguage
+            settings.minimumTextHeight = minimumTextHeightFraction
+            settings.languages = visionLanguages()
+            settings.customWords = customWords
+            settings.regionOfInterest = regionOfInterest.cgRect
+            return try EncoreTextRecognizer.lines(
+                in: source.image, pixelBuffer: source.pixelBuffer,
+                ciImage: source.ciImage, data: source.data, url: source.url,
+                orientation: raw, settings: settings
+            ).map { RecognizedTextObservation($0) }
         }
     }
 
@@ -368,22 +380,17 @@ public struct DetectBarcodesRequest: ImageProcessingRequest {
 
     public func _encorePerform(on source: EncoreImageSource,
                                orientation: CGImagePropertyOrientation?) async throws -> Result {
-        try Task.checkCancellation()
         let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
         let syms = symbologies.map { $0.vnName }
         let roi = regionOfInterest.cgRect
         let coalesce = coalesceCompositeSymbologies
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Swift.Result {
-                    try EncoreBarcodeDetector.barcodes(
-                        in: source.image, pixelBuffer: source.pixelBuffer,
-                        ciImage: source.ciImage, data: source.data, url: source.url,
-                        orientation: raw, symbologies: syms,
-                        regionOfInterest: roi, coalesceCompositeSymbologies: coalesce
-                    ).map { BarcodeObservation($0) }
-                })
-            }
+        return try await encoreVisionWorker17 {
+            try EncoreBarcodeDetector.barcodes(
+                in: source.image, pixelBuffer: source.pixelBuffer,
+                ciImage: source.ciImage, data: source.data, url: source.url,
+                orientation: raw, symbologies: syms,
+                regionOfInterest: roi, coalesceCompositeSymbologies: coalesce
+            ).map { BarcodeObservation($0) }
         }
     }
 }
@@ -435,26 +442,21 @@ public struct DetectRectanglesRequest: ImageProcessingRequest {
 
     public func _encorePerform(on source: EncoreImageSource,
                                orientation: CGImagePropertyOrientation?) async throws -> Result {
-        try Task.checkCancellation()
-        let settings = EncoreRectangleSettings()
-        settings.minimumAspectRatio = minimumAspectRatio
-        settings.maximumAspectRatio = maximumAspectRatio
-        settings.quadratureTolerance = Float(quadratureTolerance.converted(to: .degrees).value)
-        settings.minimumSize = minimumSize
-        settings.minimumConfidence = minimumConfidence
-        settings.maximumObservations = UInt(max(0, maximumObservations))
-        settings.regionOfInterest = regionOfInterest.cgRect
         let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Swift.Result {
-                    try EncoreRectangleDetector.rectangles(
-                        in: source.image, pixelBuffer: source.pixelBuffer,
-                        ciImage: source.ciImage, data: source.data, url: source.url,
-                        orientation: raw, settings: settings
-                    ).map { RectangleObservation($0) }
-                })
-            }
+        return try await encoreVisionWorker17 { [self] in
+            let settings = EncoreRectangleSettings()
+            settings.minimumAspectRatio = minimumAspectRatio
+            settings.maximumAspectRatio = maximumAspectRatio
+            settings.quadratureTolerance = Float(quadratureTolerance.converted(to: .degrees).value)
+            settings.minimumSize = minimumSize
+            settings.minimumConfidence = minimumConfidence
+            settings.maximumObservations = UInt(max(0, maximumObservations))
+            settings.regionOfInterest = regionOfInterest.cgRect
+            return try EncoreRectangleDetector.rectangles(
+                in: source.image, pixelBuffer: source.pixelBuffer,
+                ciImage: source.ciImage, data: source.data, url: source.url,
+                orientation: raw, settings: settings
+            ).map { RectangleObservation($0) }
         }
     }
 }
@@ -507,19 +509,14 @@ public struct DetectFaceRectanglesRequest: ImageProcessingRequest {
 
     public func _encorePerform(on source: EncoreImageSource,
                                orientation: CGImagePropertyOrientation?) async throws -> Result {
-        try Task.checkCancellation()
         let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
         let roi = regionOfInterest.cgRect
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Swift.Result {
-                    try EncoreFaceDetector.faces(
-                        in: source.image, pixelBuffer: source.pixelBuffer,
-                        ciImage: source.ciImage, data: source.data, url: source.url,
-                        orientation: raw, regionOfInterest: roi
-                    ).map { FaceObservation($0) }
-                })
-            }
+        return try await encoreVisionWorker17 {
+            try EncoreFaceDetector.faces(
+                in: source.image, pixelBuffer: source.pixelBuffer,
+                ciImage: source.ciImage, data: source.data, url: source.url,
+                orientation: raw, regionOfInterest: roi
+            ).map { FaceObservation($0) }
         }
     }
 }
@@ -570,19 +567,14 @@ public struct ClassifyImageRequest: ImageProcessingRequest {
 
     public func _encorePerform(on source: EncoreImageSource,
                                orientation: CGImagePropertyOrientation?) async throws -> Result {
-        try Task.checkCancellation()
         let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
         let roi = regionOfInterest.cgRect
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Swift.Result {
-                    try EncoreImageClassifier.classifyImage(
-                        source.image, pixelBuffer: source.pixelBuffer,
-                        ciImage: source.ciImage, data: source.data, url: source.url,
-                        orientation: raw, regionOfInterest: roi
-                    ).map { ClassificationObservation($0) }
-                })
-            }
+        return try await encoreVisionWorker17 {
+            try EncoreImageClassifier.classifyImage(
+                source.image, pixelBuffer: source.pixelBuffer,
+                ciImage: source.ciImage, data: source.data, url: source.url,
+                orientation: raw, regionOfInterest: roi
+            ).map { ClassificationObservation($0) }
         }
     }
 }
@@ -694,22 +686,15 @@ public struct GenerateImageFeaturePrintRequest: ImageProcessingRequest {
 
     public func _encorePerform(on source: EncoreImageSource,
                                orientation: CGImagePropertyOrientation?) async throws -> Result {
-        try Task.checkCancellation()
         let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
         let roi = regionOfInterest.cgRect
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    let results = try EncoreFeaturePrintGenerator.featurePrints(
-                        for: source.image, pixelBuffer: source.pixelBuffer,
-                        ciImage: source.ciImage, data: source.data, url: source.url,
-                        orientation: raw, regionOfInterest: roi
-                    )
-                    continuation.resume(returning: results.first.map { FeaturePrintObservation($0) })
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
+        return try await encoreVisionWorker17 {
+            let results = try EncoreFeaturePrintGenerator.featurePrints(
+                for: source.image, pixelBuffer: source.pixelBuffer,
+                ciImage: source.ciImage, data: source.data, url: source.url,
+                orientation: raw, regionOfInterest: roi
+            )
+            return results.first.map { FeaturePrintObservation($0) }
         }
     }
 }
@@ -808,22 +793,15 @@ public struct GenerateForegroundInstanceMaskRequest: ImageProcessingRequest {
 
     public func _encorePerform(on source: EncoreImageSource,
                                orientation: CGImagePropertyOrientation?) async throws -> Result {
-        try Task.checkCancellation()
         let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
         let roi = regionOfInterest.cgRect
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    let results = try EncoreForegroundMaskGenerator.foregroundMasks(
-                        for: source.image, pixelBuffer: source.pixelBuffer,
-                        ciImage: source.ciImage, data: source.data, url: source.url,
-                        orientation: raw, regionOfInterest: roi
-                    )
-                    continuation.resume(returning: results.first.map { ForegroundInstanceMaskObservation($0) })
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
+        return try await encoreVisionWorker17 {
+            let results = try EncoreForegroundMaskGenerator.foregroundMasks(
+                for: source.image, pixelBuffer: source.pixelBuffer,
+                ciImage: source.ciImage, data: source.data, url: source.url,
+                orientation: raw, regionOfInterest: roi
+            )
+            return results.first.map { ForegroundInstanceMaskObservation($0) }
         }
     }
 }

@@ -27,7 +27,28 @@ import ImageIO
         return (composed, cgImage, mutableData as Data)
     }
 
+    private static func checkCancellation() async throws {
+        let (events, signal) = AsyncStream<Void>.makeStream()
+        let resume = DispatchSemaphore(value: 0)
+        let work = Task {
+            try await encoreVisionWorker17 {
+                signal.yield(())
+                signal.finish()
+                precondition(resume.wait(timeout: .now() + 10) == .success)
+                return 42
+            }
+        }
+        for await _ in events { break }
+        work.cancel()
+        resume.signal()
+        do {
+            _ = try await work.value
+            preconditionFailure("Delivered a stale result after cancellation")
+        } catch is CancellationError {}
+    }
+
     static func main() async throws {
+        try await checkCancellation()
         let expected = "https://encore.example/vision18"
         let qr = makeQRCode(payload: expected)
 
