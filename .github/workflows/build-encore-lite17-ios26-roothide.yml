@@ -121,6 +121,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/mobile/CheckCollectionFactories17.py
+          xcrun swiftc -parse-as-library -module-name EncoreCorners26 -enable-experimental-feature ModuleSelector \
+            -target "$(uname -m)-apple-macosx14.0" tweak/ios17/compat/Concentric26.swift \
+            tests/mobile/ContainerShapeList17.swift -o "$RUNNER_TEMP/check-container-shape"
+          "$RUNNER_TEMP/check-container-shape"
+          xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation tests/mobile/RangeDelegates17.m -o "$RUNNER_TEMP/check-ranges"
+          "$RUNNER_TEMP/check-ranges"
           xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation tests/mobile/ContinuedTask17.m -o "$RUNNER_TEMP/check-continued"
           "$RUNNER_TEMP/check-continued"
           xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation tests/mobile/CaptureInteraction17.m -o "$RUNNER_TEMP/check-capture"

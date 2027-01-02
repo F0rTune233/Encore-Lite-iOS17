@@ -6,6 +6,14 @@ import SwiftUI
 
 private typealias Part = (view: any View, values: ContainerValues)
 
+#if ENCORE_IOS26 && ENCORE_MOBILE
+@_silgen_name("encoreRowTagTypes17")
+private func rowTagTypes17(_ type: Any.Type) -> (Any.Type, Any.Type)?
+@_silgen_name("encoreReadRowTag17")
+private func readRowTag17<Base: View, Element>(_ type: Any.Type, _ base: Base.Type,
+                                               _ element: Element, _ builder: Any) -> ((any Hashable), Bool)?
+#endif
+
 private protocol EncoreExpandable {
     static var needsStructure17: Bool { get }
     @MainActor static func projectRow17<Element>(_ element: Element, _ build: @escaping (Element) -> Self,
@@ -19,7 +27,30 @@ extension EncoreExpandable {
         build(element).encoreParts(values)
     }
 }
-private protocol EncoreValueWriter { func encoreWrite(_ values: inout ContainerValues) }
+private protocol EncoreValueWriter {
+    static var writtenType17: Any.Type? { get }
+    borrowing func encoreWrite(_ values: inout ContainerValues)
+}
+
+// Open the conformance on the type, before invoking the builder. Only the
+// closure crosses the existential boundary. In particular, never pass
+// build(element).modifier as an owned generic existential: copying a whole
+// writer can run the value witnesses of arbitrary app-provided view fields.
+private protocol WriterProjection17 {
+    static func projectWriter17<Element>(_ element: Element, builder: Any) -> ContainerValues
+}
+extension ModifiedContent: WriterProjection17 where Content: View, Modifier: ViewModifier & EncoreValueWriter {
+    fileprivate static func projectWriter17<Element>(_ element: Element, builder: Any) -> ContainerValues {
+        guard let build = builder as? (Element) -> Self else { return ContainerValues() }
+        return build(element).writtenValues17()
+    }
+
+    @inline(never) private borrowing func writtenValues17() -> ContainerValues {
+        var result = ContainerValues()
+        modifier.encoreWrite(&result)
+        return result
+    }
+}
 
 @MainActor private func parts(_ view: Any, _ values: ContainerValues) -> [Part] {
     if let group = view as? any EncoreExpandable { return group.encoreParts(values) }
@@ -110,7 +141,19 @@ extension _ConditionalContent: EncoreExpandable where TrueContent: View, FalseCo
     }
 }
 extension _ContainerValueWritingModifier: EncoreValueWriter {
-    fileprivate func encoreWrite(_ values: inout ContainerValues) { values[keyPath: keyPath] = value }
+    fileprivate static var writtenType17: Any.Type? { Value.self }
+    fileprivate borrowing func encoreWrite(_ values: inout ContainerValues) { values[keyPath: keyPath] = value }
+}
+// On iOS 17 SwiftUI writes a TagValueTraitKey through its normal trait
+// writer. Reflect just the tagged enum payload. Other traits must stay
+// native and must never trigger structural expansion of their rows.
+extension _TraitWritingModifier: EncoreValueWriter {
+    fileprivate static var writtenType17: Any.Type? { nil }
+    fileprivate borrowing func encoreWrite(_ values: inout ContainerValues) {
+        if let tag = Mirror(reflecting: value).descendant("tagged") as? any Hashable {
+            values.storeTag17(tag, optional: false)
+        }
+    }
 }
 extension ModifiedContent: EncoreExpandable where Content: View, Modifier: ViewModifier {
     private static var writesTag17: Bool {
@@ -131,7 +174,9 @@ extension ModifiedContent: EncoreExpandable where Content: View, Modifier: ViewM
         let argHead = arg.firstIndex(of: "<").map { arg[..<$0] } ?? arg
         return argHead == "TagValueTraitKey" || argHead.hasSuffix(".TagValueTraitKey")
     }
-    fileprivate static var needsStructure17: Bool { Modifier.self is any EncoreValueWriter.Type || writesTag17 }
+    fileprivate static var needsStructure17: Bool {
+        (Modifier.self as? any EncoreValueWriter.Type)?.writtenType17 != nil || writesTag17
+    }
     private static func updatedValues17(_ values: ContainerValues, modifier: Modifier) -> ContainerValues {
         var updated = values
         if let writer = modifier as? any EncoreValueWriter {
@@ -148,19 +193,48 @@ extension ModifiedContent: EncoreExpandable where Content: View, Modifier: ViewM
     }
     @MainActor fileprivate static func projectRow17<Element>(_ element: Element, _ build: @escaping (Element) -> Self,
                                                               _ values: ContainerValues) -> [Part] {
+        guard Self.needsStructure17 else {
+            return [(DeferredRow17(element: element, builder: build), values)]
+        }
         if !writesTag17 && needsProjection17(Content.self) {
             return build(element).encoreParts(values)
         }
-        // Extract only the trait. Keep the row in its original generic type
-        // until SwiftUI renders it, including the original selection modifier.
-        let projected = values.projecting17 {
-            updatedValues17(values.resolved17(), modifier: build(element).modifier)
+        let projected: ContainerValues
+        if let writer = Modifier.self as? any EncoreValueWriter.Type,
+           let projection = Self.self as? any WriterProjection17.Type {
+            projected = values.projecting17(valueType: writer.writtenType17) {
+                projection.projectWriter17(element, builder: build)
+            }
+        } else if writesTag17 {
+            #if ENCORE_IOS26
+            if let types = rowTagTypes17(Modifier.self) {
+                projected = values.projecting17(valueType: nil, tags: types) {
+                    var result = ContainerValues()
+                    if let (tag, optional) = readRowTag17(Modifier.self, Content.self, element, build) {
+                        result.storeTag17(tag, optional: optional)
+                    }
+                    return result
+                }
+            } else {
+                // An unrelated module with the same printed type name is not a tag.
+                projected = values
+            }
+            #else
+            projected = values.projecting17(valueType: nil) { build(element).selectionValues17() }
+            #endif
+        } else {
+            projected = values
         }
         return [(DeferredRow17(element: element, builder: build), projected)]
     }
+    #if !ENCORE_IOS26
+    @inline(never) private borrowing func selectionValues17() -> ContainerValues {
+        Self.updatedValues17(ContainerValues(), modifier: modifier)
+    }
+    #endif
     @MainActor fileprivate func encoreParts(_ values: ContainerValues) -> [Part] {
         guard Self.needsStructure17 else { return [(self, values)] }
-        let updated = Self.updatedValues17(values.resolved17(), modifier: modifier)
+        let updated = Self.updatedValues17(values, modifier: modifier)
         if Self.writesTag17 { return [(self, updated)] }
         return parts(content, updated)
     }

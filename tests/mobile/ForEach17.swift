@@ -6,6 +6,10 @@ import SwiftUI
 public protocol View {}
 public struct EmptyView: View {}
 public protocol ViewModifier {}
+public protocol _ViewTraitKey { associatedtype Value }
+public struct _TraitWritingModifier<Trait: _ViewTraitKey>: ViewModifier {
+    let value: Trait.Value
+}
 public struct Group<Content: View>: View { let content: Content }
 extension Optional: View where Wrapped: View {}
 public struct _ConditionalContent<TrueContent: View, FalseContent: View>: View {
@@ -53,6 +57,7 @@ public struct Section<Parent, Content, Footer> {
 #endif
 
 private protocol SectionSource {}
+private struct TextKey17: ContainerValueKey { static let defaultValue = "fallback" }
 private struct Number17: ContainerValueKey { static let defaultValue = -1 }
 private extension ContainerValues {
     var number17: Int {
@@ -76,6 +81,15 @@ private struct _TagTraitWritingModifier<TagValue: Hashable>: ViewModifier {
     #endif
 }
 
+private enum TestTraitValue17<T> { case tagged(T), untagged }
+private struct TagValueTraitKey<T: Hashable>: _ViewTraitKey {
+    typealias Value = TestTraitValue17<T>
+    static var defaultValue: TestTraitValue17<T> { .untagged }
+}
+private struct NonTagTrait17: _ViewTraitKey {
+    typealias Value = Int
+    static var defaultValue: Int { 0 }
+}
 private struct _OverlayLikeWrapperModifier<Nested>: ViewModifier {
     let nested: Nested
     #if canImport(SwiftUI)
@@ -155,9 +169,15 @@ private struct Row17: View {
         let before = calls
         let projected = parts(marked, ContainerValues())
         precondition(calls == before && projected.count == 2)
-        precondition(projected[1].values.resolved17().number17 == 80)
-        precondition(projected[1].values.resolved17().number17 == 80 && calls == before + 1)
-        precondition(projected[0].values.resolved17().number17 == 29 && calls == before + 2)
+        let snapshot = projected[1].values
+        precondition(snapshot.tag(for: Int.self) == nil && calls == before)
+        precondition(snapshot[TextKey17.self] == "fallback" && calls == before)
+        var changed = snapshot
+        changed.number17 = 409
+        precondition(changed.number17 == 409 && calls == before)
+        precondition(snapshot.number17 == 80)
+        precondition(projected[1].values.number17 == 80 && calls == before + 1)
+        precondition(projected[0].values.number17 == 29 && calls == before + 2)
         // A composite modifier whose generic argument contains a nested tag modifier
         // must NOT trigger writesTag17 or eager modifier extraction.
         typealias NestedTag = _TagTraitWritingModifier<Int>
@@ -171,7 +191,7 @@ private struct Row17: View {
         let beforeWrapped = calls
         let deferredWrapped = parts(wrapped, ContainerValues())
         precondition(deferredWrapped.count == 2 && calls == beforeWrapped)
-        precondition(deferredWrapped[0].values.resolved17().tag(for: Int.self) == nil && calls == beforeWrapped)
+        precondition(deferredWrapped[0].values.tag(for: Int.self) == nil && calls == beforeWrapped)
         // A direct tag modifier MUST still extract its tag lazily on demand.
         typealias DirectTagged = ModifiedContent<Row17, NestedTag>
         let directTagged = ForEach<[Item17], Int, DirectTagged>.create(items, id: \.id) { item in
@@ -180,8 +200,25 @@ private struct Row17: View {
         let beforeDirect = calls
         let projectedDirect = parts(directTagged, ContainerValues())
         precondition(projectedDirect.count == 2 && calls == beforeDirect)
-        precondition(projectedDirect[1].values.resolved17().hasTag(80) && calls == beforeDirect + 1)
-        precondition(projectedDirect[1].values.resolved17().hasTag(Optional.some(80)) && calls == beforeDirect + 1)
+        precondition(projectedDirect[1].values.number17 == -1 && calls == beforeDirect)
+        precondition(projectedDirect[1].values.tag(for: String.self) == nil && calls == beforeDirect)
+        precondition(projectedDirect[1].values.hasTag(80) && calls == beforeDirect + 1)
+        precondition(projectedDirect[1].values.hasTag(Optional.some(80)) && calls == beforeDirect + 1)
+        typealias NativeTagged = ModifiedContent<Row17, _TraitWritingModifier<TagValueTraitKey<Int>>>
+        let legacy = ForEach<[Item17], Int, NativeTagged>.create(items, id: \.id) { item in
+            ModifiedContent(content: make(item), modifier: .init(value: .tagged(item.id + 6)))
+        }
+        let legacyRows = parts(legacy, tags)
+        let beforeLegacy = calls
+        precondition(legacyRows[0].values.number17 == -1 && calls == beforeLegacy)
+        precondition(legacyRows[0].values.hasTag(35) && calls == beforeLegacy + 1)
+        precondition(legacyRows[0].values.hasTag(Optional.some(12)))
+        typealias OtherTrait = ModifiedContent<Row17, _TraitWritingModifier<NonTagTrait17>>
+        let untagged = ForEach<[Item17], Int, OtherTrait>.create(items, id: \.id) { item in
+            ModifiedContent(content: make(item), modifier: .init(value: item.id))
+        }
+        let otherRows = parts(untagged, tags)
+        precondition(otherRows[0].values.hasTag(12) && calls == beforeLegacy + 1)
         #if canImport(SwiftUI)
         var renders = 0
         typealias Choice = _ConditionalContent<Color, Color>

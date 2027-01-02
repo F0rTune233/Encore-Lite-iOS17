@@ -9,7 +9,7 @@ public struct Subview: View, Identifiable {
     }
     public let id: ID
     private let sourceValues: ContainerValues
-    @MainActor public var containerValues: ContainerValues { sourceValues.resolved17() }
+    @MainActor public var containerValues: ContainerValues { sourceValues }
     private let content: AnyView
 
     init(index: Int, content: AnyView, values: ContainerValues) {
@@ -100,13 +100,25 @@ public protocol ContainerValueKey {
 }
 
 private enum RowTag17<T: Hashable> {}
-@MainActor private final class RowValues17 {
+// ContainerValues is explicitly non-Sendable in SwiftUI. Keep this cache
+// local to the row. A read must never build a different kind of trait.
+private final class RowValues17 {
+    let inherited: ContainerValues
+    let valueType: ObjectIdentifier? // nil means a selection tag
+    let tagKeys: (ObjectIdentifier, ObjectIdentifier)?
     private var read: (() -> ContainerValues)?
     private var result: ContainerValues?
-    init(_ read: @escaping () -> ContainerValues) { self.read = read }
-    func resolved(or base: ContainerValues) -> ContainerValues {
+    init(_ inherited: ContainerValues, _ valueType: Any.Type?, _ tags: (Any.Type, Any.Type)?,
+         _ read: @escaping () -> ContainerValues) {
+        self.inherited = inherited
+        self.tagKeys = tags.map { (ObjectIdentifier($0.0), ObjectIdentifier($0.1)) }
+        self.valueType = valueType.map(ObjectIdentifier.init)
+        self.read = read
+    }
+
+    func resolve() -> ContainerValues? {
         if let result { return result }
-        guard let read else { return base }
+        guard let read else { return nil }
         self.read = nil
         let values = read()
         result = values
@@ -116,24 +128,25 @@ private enum RowTag17<T: Hashable> {}
 
 public struct ContainerValues {
     private var projected: RowValues17?
-    // Retain the element and builder, never a type-erased live row. Most
-    // containers do not query metadata. Only resolve it on explicit access.
-    @MainActor func projecting17(_ read: @escaping () -> ContainerValues) -> ContainerValues {
-        var result = self
-        result.projected = RowValues17(read)
+    func projecting17(valueType: Any.Type?, tags: (Any.Type, Any.Type)? = nil, _ read: @escaping () -> ContainerValues) -> ContainerValues {
+        var result = ContainerValues()
+        result.projected = RowValues17(self, valueType, tags, read)
         return result
     }
-    @MainActor func resolved17() -> ContainerValues {
-        guard let projected else { return self }
-        var value = projected.resolved(or: self)
-        value.projected = nil
-        for (key, stored) in storage where value.storage[key] == nil { value.storage[key] = stored }
-        return value
+
+    private func lookup17(_ key: ObjectIdentifier, valueType: ObjectIdentifier?, tag: ObjectIdentifier? = nil) -> Any? {
+        if let local = storage[key] { return local }
+        guard let projected else { return nil }
+        let acceptsTag = projected.tagKeys.map { tag == $0.0 || tag == $0.1 } ?? true
+        if projected.valueType == valueType, acceptsTag, let stored = projected.resolve()?.storage[key] {
+            return stored
+        }
+        return projected.inherited.lookup17(key, valueType: valueType, tag: tag)
     }
     // A tag can itself be Optional.none. Preserve the distinction between
     // an explicit nil tag and no tag of this type.
     public func tag<V: Hashable>(for type: V.Type) -> V? {
-        guard let stored = storage[ObjectIdentifier(RowTag17<V>.self)] else { return nil }
+        guard let stored = lookup17(ObjectIdentifier(RowTag17<V>.self), valueType: nil, tag: ObjectIdentifier(V.self)) else { return nil }
         return stored as? V
     }
     public func hasTag<V: Hashable>(_ tag: V) -> Bool {
@@ -149,7 +162,7 @@ public struct ContainerValues {
 
     private var storage = [ObjectIdentifier: Any]()
     public subscript<Key: ContainerValueKey>(key: Key.Type) -> Key.Value {
-        get { storage[ObjectIdentifier(key)] as? Key.Value ?? Key.defaultValue }
+        get { lookup17(ObjectIdentifier(key), valueType: ObjectIdentifier(Key.Value.self)) as? Key.Value ?? Key.defaultValue }
         set { storage[ObjectIdentifier(key)] = newValue as Any }
     }
 }

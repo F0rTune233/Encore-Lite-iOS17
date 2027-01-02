@@ -18,10 +18,12 @@ def source(real_swiftui):
     scroll = (SHIMS / 'missing/swiftui/Scrolling.swift').read_text(encoding='utf8')
     start = scroll.index('public struct ScrollTargetBehaviorProperties:')
     scroll = scroll[start:scroll.index('@available(', start)]
+    tags = (SHIMS / 'subviews/MobileModifiers.swift').read_text(encoding='utf8')
+    tags = tags[tags.index('// Open the concrete tag type'):tags.index('#endif', tags.index('// Open the concrete tag type'))]
     tests = (HERE / 'ForEach17.swift').read_text(encoding='utf8')
     if not real_swiftui:
         factory = factory.replace('SwiftUI.', '')
-    return '\n'.join([tests, factory, rows, values, scroll])
+    return '\n'.join([tests, factory, rows, values, scroll, tags])
 
 
 if __name__ == '__main__':

@@ -38,6 +38,36 @@ import SwiftUI
     }
 }
 
+#if ENCORE_IOS26
+// Open the concrete tag type in the module which owns its frozen layout.
+// Only the builder crosses the type-erasure boundary, never an initialized row.
+private protocol DirectRowTag17 {
+    static var tagTypes17: (Any.Type, Any.Type) { get }
+    static func extract17<Base: View, Element>(_ base: Base.Type, _ element: Element,
+                                               _ builder: Any) -> ((any Hashable), Bool)?
+}
+extension _TagTraitWritingModifier: DirectRowTag17 {
+    fileprivate static var tagTypes17: (Any.Type, Any.Type) { (TagValue.self, TagValue?.self) }
+    fileprivate static func extract17<Base: View, Element>(_ base: Base.Type, _ element: Element,
+                                                           _ builder: Any) -> ((any Hashable), Bool)? {
+        guard let build = builder as? (Element) -> ModifiedContent<Base, Self> else { return nil }
+        let row = build(element)
+        return (row.modifier.tag, row.modifier.includeOptional)
+    }
+}
+
+@_silgen_name("encoreRowTagTypes17")
+public func rowTagTypes17(_ type: Any.Type) -> (Any.Type, Any.Type)? {
+    (type as? any DirectRowTag17.Type)?.tagTypes17
+}
+
+@_silgen_name("encoreReadRowTag17")
+public func readRowTag17<Base: View, Element>(_ type: Any.Type, _ base: Base.Type,
+                                              _ element: Element, _ builder: Any) -> ((any Hashable), Bool)? {
+    (type as? any DirectRowTag17.Type)?.extract17(base, element, builder)
+}
+#endif
+
 private final class EncoreTaskHolder {
     var task: Task<Void, Never>?
     func start(priority: TaskPriority, action: @escaping @Sendable () async -> Void) {

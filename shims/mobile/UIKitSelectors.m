@@ -131,8 +131,17 @@ static void checkGrammar(id self, SEL cmd, NSString *text, NSRange range, BOOL w
     if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(@[]); });
 }
 
+#if ENCORE_SYSTEM == 17
+#include "UIKitRangeDelegates17.inc"
+#endif
+
 __attribute__((constructor))
 static void installMissingUIKitSelectors(void) {
+#if ENCORE_SYSTEM == 17
+    // This input API is independent of Liquid Glass. Preserve delegate methods
+    // already supplied by the application, including inherited ones.
+    installRangeDelegateBridges17(objc_getClass("UITextField"), objc_getClass("UISearchBar"));
+#endif
     Class traits = objc_getClass("UITraitCollection");
     if (traits) {
         if (!class_getInstanceMethod(traits, @selector(objectForTrait:)))

@@ -7,7 +7,7 @@ Apple closed-source binaries are included.
 
 ## Current build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.69** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.70** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. Page coverage is relative to the window safe area. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
@@ -28,12 +28,24 @@ The companion AppSync Unified RootHide package is
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
 
+## What changed in ios26.70
+
+- SwiftUI subview metadata is now resolved on a matching tag or value request. The typed
+  projection borrows modifier fields and caches the result, with explicit overrides and
+  inherited values preserved. This targets the .69 startup stack in Unsplash.
+- Rounded containers use an ordinary modifier body for lists and the native single-view path.
+  This targets the .69 SwiftUI list assertion seen in Countdown.
+- Text fields and search bars forward legacy editing callbacks to newer multi-range delegates
+  when the app supplies only the newer method. Existing single-range methods win.
+- The build runs additional tests for multi-row layout, tags, editing and menu callbacks.
+  Real-device startup still needs verification on iOS 17.0.
+
 ## What changed in ios26.69
 
 - **SwiftUI row-projection crash fix (`ModifiedContent.writesTag17`).** Tightened modifier-name matching to inspect
   only the outermost modifier type (before `<`), preventing composite modifiers (such as `_OverlayModifier`,
   `_BackgroundModifier`, `_SheetModifier`, `_ContextMenuModifier`) that wrap nested `.tag(...)` views from being
-  misclassified and corrupting large SwiftUI modifier copies during `ForEach` row projection (fixes Unsplash crash).
+  misclassified and corrupting large SwiftUI modifier copies during `ForEach` row projection (insufficient for the later Unsplash metadata crash).
 - **StoreKit `AppTransaction` & `Transaction` accessors.** Implemented `AppTransaction.appTransactionID` (JSON-backed,
   returning `""` instead of a zero stand-in that crashed `_StringObject.getSharedUTF8Start()` at `0x18` in Countdown),
   plus `Transaction.priceStorage`, `Transaction.currencyStorage`, `Transaction.billingPlanType`,

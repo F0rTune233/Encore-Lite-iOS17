@@ -317,10 +317,11 @@ extension Capsule: EncoreCorners26::RoundedRectangularShape {
     }
 }
 
-// Project the stored native modifier through a key path. The graph keeps
-// SwiftUI's normal container geometry for animated and nested content.
+// Bridge single-view graph construction directly to _ContainerShapeModifier,
+// and let ViewModifier._makeViewList expand through body(content:) instead of
+// calling ViewModifier._makeViewList on a Body == Never modifier (which traps
+// on iOS 17.0 when _ContainerShapeModifier lacks a public _makeViewList decl).
 nonisolated public struct _ContainerRoundedRectangularShapeModifier<Shape: EncoreCorners26::RoundedRectangularShape>: ViewModifier {
-    public typealias Body = Never
     private var native: _ContainerShapeModifier<Shape>
     public var shape: Shape {
         get { native.shape }
@@ -328,12 +329,12 @@ nonisolated public struct _ContainerRoundedRectangularShapeModifier<Shape: Encor
     }
     public init(shape: Shape) { native = _ContainerShapeModifier(shape: shape) }
 
+    public func body(content: Content) -> ModifiedContent<Content, _ContainerShapeModifier<Shape>> {
+        content.modifier(native)
+    }
+
     public static func _makeView(modifier: _GraphValue<Self>, inputs: _ViewInputs,
                                  body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs) -> _ViewOutputs {
         _ContainerShapeModifier<Shape>._makeView(modifier: modifier[\.native], inputs: inputs, body: body)
-    }
-    public static func _makeViewList(modifier: _GraphValue<Self>, inputs: _ViewListInputs,
-                                     body: @escaping (_Graph, _ViewListInputs) -> _ViewListOutputs) -> _ViewListOutputs {
-        _ContainerShapeModifier<Shape>._makeViewList(modifier: modifier[\.native], inputs: inputs, body: body)
     }
 }
