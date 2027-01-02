@@ -4,10 +4,13 @@
                           its tools take the phone's own files as /rootfs/...
   package.py [17.0 ...]   (only some systems: a package to test, with a version below the real one) after build_compat.py for each of SYSTEMS, which makes the libraries that go into the apps (needs numpy, for ../build.py)
 
-The install hook, the patcher with its decryption helper and libraries, the control app, and a launch daemon. The iOS 26 extended build
+The install hook, the patcher with its decryption helpers and libraries, the control app, and a launch daemon. The iOS 26 extended build
 runs `encore-patch auto`, so App Store installs and updates are adapted like the package for iOS 18; the regular iOS 17 build runs
-`encore-patch requests`, which only does what the control app asks for. No hook in SpringBoard."""
+`encore-patch requests`, which only does what the control app asks for. No hook in SpringBoard.
+
+The v5 (iOS 26/27) decryptor wrapper is cross-compiled for the phone with Go and cgo (decrypt_v5); hermes itself is not in the package."""
 import hashlib
+import os
 import plistlib
 import re
 import shutil
@@ -28,7 +31,7 @@ SDK = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'],
 ROOTHIDE = '--roothide' in sys.argv
 RELEASE = '--release' in sys.argv
 IOS26 = '--ios26' in sys.argv
-IOS26_REVISION = 63
+IOS26_REVISION = 64
 BASE_VERSION = re.search(r'^Version: ([0-9.]+)-ios', (HERE / 'package/control').read_text(), re.M)[1]
 IOS = ['-target', 'arm64-apple-ios17.0', '-isysroot', SDK, '-O2', '-DENCORE_SYSTEM=17', *(['-DENCORE_IOS26'] if IOS26 else [])]
 CHOSEN = tuple(a for a in sys.argv[1:] if a not in ('--roothide', '--release', '--ios26'))
@@ -41,8 +44,8 @@ TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
 NOT_NEEDED = ('com.apple.private.mobileinstall.allowedSPI',)        # of the control app: it installs nothing here
 
 
-def run(*command):
-    done = subprocess.run([str(c) for c in command], capture_output=True, text=True)
+def run(*command, **options):
+    done = subprocess.run([str(c) for c in command], capture_output=True, text=True, **options)
     if done.returncode: sys.exit('%s\n%s' % (' '.join(map(str, command))[:200], done.stderr[-3000:]))
 
 
@@ -54,7 +57,7 @@ def patcher():
     with ThreadPoolExecutor() as pool:
         objects = list(pool.map(compile_, [ROOT / 'tweak/patcher' / n for n in ('metallib.cpp', 'fixups.cpp', 'rewrite.cpp', 'exports.cpp', 'ipa.cpp', 'fairplay_offline.mm', 'main.mm')]))
     out = WORK / 'encore-patch'
-    run('clang++', *IOS, *objects, '-framework', 'Foundation', '-lz', '-o', out)
+    run('clang++', *IOS, *objects, '-framework', 'Foundation', '-framework', 'Security', '-lsqlite3', '-lz', '-o', out)
     rights = plistlib.loads((ROOT / 'tweak/patcher/entitlements.plist').read_bytes())
     rights['com.apple.CommCenter.fine-grained'] = ['data-allowed-write']         # encore-patch network
     path = WORK / 'patcher-entitlements.plist'; path.write_bytes(plistlib.dumps(rights))
@@ -67,6 +70,16 @@ def decrypter():
     out = WORK / 'decrypt'
     run('clang', *IOS, '-mcpu=apple-a9', '-Wno-deprecated-declarations', '-Wno-unused-function', *sorted(source.glob('*.c')), '-lz', '-o', out)
     run('ldid', '-S%s' % (source / 'entitlements.plist'), out)
+    return out
+
+
+def decrypt_v5():                # the v5 (iOS 26/27) decryptor wrapper: Go + cgo for arm64, for the phone
+    source = ROOT / 'tweak/decrypt/encore-decrypt.go'
+    out = WORK / 'encore-decrypt'
+    env = dict(os.environ, GOOS='ios', GOARCH='arm64', CGO_ENABLED='1',
+               CC='clang -arch arm64 -isysroot %s -miphoneos-version-min=17.0' % SDK)
+    run('go', 'build', '-trimpath', '-ldflags', '-s -w', '-o', out, source, env=env, cwd=source.parent)
+    run('ldid', '-S%s' % (ROOT / 'tweak/decrypt/entitlements.plist'), out)
     return out
 
 
@@ -133,8 +146,8 @@ def main():
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
     with ThreadPoolExecutor() as pool:
-        tasks = [pool.submit(f) for f in (patcher, decrypter, widget, installer, app)]
-        patch, helper, widgets, hook, control = (f.result() for f in tasks)
+        tasks = [pool.submit(f) for f in (patcher, decrypter, decrypt_v5, widget, installer, app)]
+        patch, helper, wrapper, widgets, hook, control = (f.result() for f in tasks)
     libraries, texts = {}, {}
     for system in SYSTEMS:
         compat = OUT / 'ref' / system / 'compat'
@@ -152,6 +165,7 @@ def main():
     files = {
         'usr/bin/encore-patch': (patch, 0o755),
         'usr/libexec/encore-lite/decrypt': (helper, 0o755),
+        'usr/libexec/encore-lite/encore-decrypt': (wrapper, 0o755),
         'usr/libexec/encore-lite/widget-memory': (widgets, 0o755),
         **libraries, **texts,
         TWEAKS + 'EncoreInstaller.dylib': (hook, 0o755),

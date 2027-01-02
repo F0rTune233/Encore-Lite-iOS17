@@ -26,13 +26,17 @@
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
+#import <Security/Security.h>
 #include <TargetConditionals.h>
 #include <copyfile.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <objc/runtime.h>
+#include <pwd.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sqlite3.h>
+#include <stdlib.h>
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
@@ -105,6 +109,13 @@ static NSString *forSystem(NSString *path) {
 }
 static NSString *const kData = forSystem(@"/usr/share/encore-lite");                // catalog.tsv, forced.txt, split-overlays.txt
 static NSString *const kHelper = jailbreakPath(@"/usr/libexec/encore-lite/decrypt");
+// v5 (iOS 26/27) decryptor: the encore-decrypt wrapper around hermes. hermes itself is
+// fetched on demand (not bundled) and cached beside it.
+static NSString *const kDecryptV5 = jailbreakPath(@"/usr/libexec/encore-lite/encore-decrypt");
+static NSString *const kHermesBin = jailbreakPath(@"/usr/libexec/encore-lite/hermes");
+static const char *const kHermesURL = "https://repo.px86.dev/encore-lite/hermes-arm64-3";
+// It runs as root, so only this one build of it is accepted. Change it together with the file on the server.
+static const char *const kHermesSHA256 = "a06ec2cd4f461cfaca462542a2c9094f7c62883a4a3960b97b351de233727d82";
 static NSString *const kDecryptLog = jailbreakPath(@"/var/log/encore-decrypt.log");
 #if TARGET_OS_OSX
 static NSString *const kSigner = @"/opt/homebrew/bin/ldid";                // tests
@@ -982,6 +993,67 @@ static NSArray<NSString *> *storeLibraries(const App &a, NSSet<NSString *> *chan
     return out;
 }
 
+// --------------------------------------------------------------------------- v5 FairPlay decrypt (hermes)
+
+#include "StoreAccounts.h"
+
+// The number of the account an app was bought with, as far as its license says it: 32 bits, 0 if it says nothing.
+static uint32_t ownerOf(const App &a) {
+    NSString *stem = [a.path stringByAppendingFormat:@"/SC_Info/%@", a.executable.lastPathComponent];
+    NSData *license = [NSData dataWithContentsOfFile:[stem stringByAppendingString:@".sinf"]];
+    if (!license.length) license = [NSData dataWithContentsOfFile:[stem stringByAppendingString:@".v4.sinf"]];
+    const NSRange at = license ? [license rangeOfData:[NSData dataWithBytes:"user" length:4] options:0 range:NSMakeRange(0, license.length)] : NSMakeRange(NSNotFound, 0);
+    if (at.location == NSNotFound || NSMaxRange(at) + 4 > license.length) return 0;
+    uint32_t number; [license getBytes:&number range:NSMakeRange(NSMaxRange(at), 4)];
+    return ntohl(number);
+}
+
+// The owner's account if it is on this phone, or else the one the App Store uses.
+static bool storeAccountFor(const App &a, StoreAccount &out) {
+    const uint32_t owner = ownerOf(a); const std::vector<StoreAccount> all = storeAccounts(); const StoreAccount *best = nullptr;
+    for (auto &one : all) {
+        if (!one.number.length) continue;
+        const bool owns = owner && (uint32_t)one.number.longLongValue == owner;
+        if (owns) { best = &one; break; }
+        if (!best || (one.active && !best->active)) best = &one;       // owner first, else an active account, else the first
+    }
+    if (best) {
+        out = *best;
+        if (NSString *current = !out.storefront.length || out.active ? activeStorefront() : nil; current.length) out.storefront = current;
+    }
+    if (best && out.token.length && out.storefront.length) return true;
+    // Which part it was: all of them were "nobody is signed in" (a phone with 17.2.1 whose owner was).
+    say(@"  App Store account: %@, %zu known, number %@, store %@", tokenNote(), all.size(), best ? @"found" : @"missing", best && out.storefront.length ? @"found" : @"missing");
+    return false;
+}
+
+static const int kNoSession = 90;
+// Decrypt a v5 (iOS 26/27) app on-device with hermes, into `work` (producing work/<app>).
+static int decryptV5(const App &a, NSString *work, NSString *log) {
+    StoreAccount account;
+    if (!storeAccountFor(a, account)) return kNoSession;
+    // hermes keeps in HOME what it made for this account, which takes minutes to make. launchd gives its jobs none, and the control app and
+    // a shell each have another: it is always root's own.
+    if (const struct passwd *me = getpwuid(geteuid()); me && me->pw_dir) setenv("HOME", me->pw_dir, 1);
+    setenv("HERMES_TOKEN", account.token.UTF8String, 1);
+    setenv("HERMES_DSID", account.number.UTF8String, 1);
+    setenv("HERMES_STOREFRONT", account.storefront.UTF8String, 1);
+    setenv("HERMES_BIN", kHermesBin.UTF8String, 1);
+    setenv("HERMES_URL", kHermesURL, 1);
+    setenv("HERMES_SHA256", kHermesSHA256, 1);
+    int status = run(@[kDecryptV5, a.path, work], log);
+    unsetenv("HERMES_TOKEN"); unsetenv("HERMES_DSID"); unsetenv("HERMES_STOREFRONT");
+    return status;
+}
+
+// "decryption failed (1)", and why if the helper said it (fatal in encore-decrypt.go).
+static NSString *decryptionFailure(int status, NSString *log) {
+    NSString *said = [NSString stringWithContentsOfFile:log encoding:NSUTF8StringEncoding error:nil], *mark = @"encore-decrypt: reason: ";
+    NSRange at = [said rangeOfString:mark options:NSBackwardsSearch];
+    NSString *why = at.length ? [[said substringFromIndex:NSMaxRange(at)] componentsSeparatedByString:@"\n"].firstObject : @"";
+    return why.length ? [NSString stringWithFormat:@"decryption failed (%d): %@", status, why] : [NSString stringWithFormat:@"decryption failed (%d)", status];
+}
+
 // `settle`: accept libraries that could not be decrypted. The app may not need them at launch.
 static bool outdated(const App &a, NSDictionary *record);
 static void patchApp(const App &a, bool settle = false) {
@@ -993,6 +1065,7 @@ static void patchApp(const App &a, bool settle = false) {
     }
     const bool signOnly = !a.needsNewer;
     if (signOnly && !a.decrypted) fail(@"%@ supports " ENCORE_NAME @" already", a.name);
+    bool hermesDecrypted = false;       // hermes opened every program; all of them are signed again below
 #ifndef ENCORE_IOS26
     // One from decrypt.day has nothing to decrypt: it is rewritten like the others.
     if (a.major >= 26 && !a.decrypted) fail(@"%@ needs iOS %@: " ENCORE_NAME @" cannot open its encryption", a.name, a.minimum);
@@ -1022,24 +1095,42 @@ static void patchApp(const App &a, bool settle = false) {
     try {
         unsigned long long size = 0;
         for (NSString *rel in filesBelow(a.path)) size += [NSFileManager.defaultManager attributesOfItemAtPath:[a.path stringByAppendingPathComponent:rel] error:nil].fileSize;
-        struct statfs fs; if (!statfs("/private/var", &fs) && (unsigned long long)fs.f_bavail * fs.f_bsize < size + (300ULL << 20)) fail(@"not enough free space");
+        // hermes needs the packed input and its decrypted output at once; the wrapper deletes the input before extracting.
+        const unsigned long long copies = !a.decrypted && a.major >= 26 ? 2 : 1;
+        struct statfs fs; if (!statfs("/private/var", &fs) && (unsigned long long)fs.f_bavail * fs.f_bsize < size * copies + (300ULL << 20)) fail(@"not enough free space");
 
         stopApp(a);                         // a running copy would be reused instead of launched
         if (a.decrypted) {
             if (copyfile(a.path.fileSystemRepresentation, copy.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE)) fail(@"cannot copy the app: %s", strerror(errno));
+        } else if (a.major >= 26) {
+            // iOS 26/27 (v5): hermes is the supported route. The 16-byte credential and the old helper do not open
+            // fresh v5 key material; hermes uses the device's StoreServices session, so no saved credential is needed.
+            working.setStep(@"Decrypting");
+            say(@"  decrypting (iOS %d FairPlay)", a.major);
+            int status = decryptV5(a, work, log);
+            if (status == kNoSession) fail(@"nobody is signed in to the App Store");
+            if (status) fail(@"%@", decryptionFailure(status, log));
+            NSString *program = [copy stringByAppendingPathComponent:a.executable]; struct stat st;
+            if (lstat(program.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) || encore_is_encrypted(readFile(program)))
+                fail(@"FairPlay v5: its program is still encrypted");
+            hermesDecrypted = true;
         } else {
             working.setStep(@"Decrypting");
             say(@"  decrypting");
 #if ENCORE_SYSTEM >= 17
             // Saved FairPlay credentials decrypt the copy here, without launching the app or asking fairplayd. The one
             // whose Apple ID bought the app is tried first, then the others, so several accounts need no choice by
-            // hand. Older apps and a missing credential keep the original helper; if none of the native attempts opens
-            // this app, the helper is tried too.
+            // hand. A cheap SINF check skips copying the whole app for a credential that cannot decode its license.
+            // Apps below iOS 26 and a missing credential keep the original helper.
             NSArray<NSDictionary *> *credentials = fairplayOrderedCredentials(fairplayAppleIDForAppPath(a.path));
             bool decrypted = false; NSString *failure = nil;
+            BOOL mainSinfChecked = NO, mainSinfMatched = NO;
             for (NSDictionary *entry in credentials) {
                 NSData *credential = ELFairPlayCredentialData(entry[@"credential"]);
                 if (credential.length != 16) continue;
+                const int state = encore_fairplay_main_credential_state(a.path, credential);
+                if (state == 0) { mainSinfChecked = YES; continue; }     // would fail the SINF decode; do not copy the app
+                if (state == 1) { mainSinfChecked = YES; mainSinfMatched = YES; }
                 if (copyfile(a.path.fileSystemRepresentation, copy.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE)) fail(@"cannot copy the app: %s", strerror(errno));
                 int binaries = 0, pages = 0; NSString *why = nil;
                 if (encore_fairplay_decrypt_bundle(copy, credential, &binaries, &pages, &why)
@@ -1053,6 +1144,8 @@ static void patchApp(const App &a, bool settle = false) {
                 failure = why.length ? why : @"its program is still encrypted";
                 remove(copy);
             }
+            if (!decrypted && mainSinfChecked && !mainSinfMatched && credentials.count)
+                say(@"  FairPlay: no saved credential decodes this app's SINF");
             if (!decrypted) {
                 if (credentials.count) say(@"  FairPlay could not decrypt it: %@", failure ?: @"no usable credential");
                 int status = run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
@@ -1066,7 +1159,7 @@ static void patchApp(const App &a, bool settle = false) {
 
         working.setStep(@"Checking");
         // What gets signed again is one program: keep only the part of a universal library that apps load.
-        if (kEmbeds || a.decrypted) for (NSString *rel in filesBelow(copy)) @autoreleasepool {
+        if (kEmbeds || a.decrypted || hermesDecrypted) for (NSString *rel in filesBelow(copy)) @autoreleasepool {
             NSString *path = [copy stringByAppendingPathComponent:rel]; struct stat st;
             if (!isUniversal(path) || stat(path.fileSystemRepresentation, &st)) continue;
             Bytes part = arm64Part(readFile(path));
@@ -1086,7 +1179,7 @@ static void patchApp(const App &a, bool settle = false) {
             changes = rewriteApp(copy, settings, found, *exports, true, kEmbeds ? &libraries : nullptr, false, copy);
             if (!kEmbeds) relocate(copy, changes, copy);
         }
-        if (a.decrypted) {                  // the other programs do not fit their signatures either
+        if (a.decrypted || hermesDecrypted) {                  // the other programs do not fit their signatures either
             std::set<std::string> seen; for (auto &c : changes) seen.insert(c.path.UTF8String);
             for (NSString *rel in filesBelow(copy)) @autoreleasepool {
                 NSString *path = [copy stringByAppendingPathComponent:rel];
@@ -1100,7 +1193,7 @@ static void patchApp(const App &a, bool settle = false) {
         if (!main) fail(@"its program could not be rewritten");
         int unsettled = 0; NSMutableSet *changing = [NSMutableSet set];
         for (auto &c : changes) [changing addObject:c.path];
-        if (kEmbeds && !a.decrypted) for (NSString *rel in storeLibraries(a, changing)) @autoreleasepool {
+        if (kEmbeds && !a.decrypted && !hermesDecrypted) for (NSString *rel in storeLibraries(a, changing)) @autoreleasepool {
             Bytes plain = readFile([copy stringByAppendingPathComponent:rel]);
             if (!encore_is_encrypted(plain)) { say(@"  %@: signed again", rel); Signing s = signingFor(plain); changes.push_back({rel, std::move(plain), s}); keep(changes.back(), copy); continue; }
             if (signsEverything() && !settle && loadedAtLaunch(copy).count(rel.UTF8String)) fail(@"%@ is still encrypted", rel);

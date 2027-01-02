@@ -28,6 +28,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Go for the v5 decryptor wrapper
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          cache: false              # tweak/decrypt is one stdlib-only file: no go.mod or go.sum to cache
+
       - name: Install build tools (ldid, numpy) & select newest Xcode
         run: |
           set -euo pipefail
@@ -55,6 +61,7 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
           xcrun --sdk iphoneos --show-sdk-version
           xcrun swiftc --version
+          go version
 
       - name: Test SVG transforms on the iOS 17 baseline
         run: |

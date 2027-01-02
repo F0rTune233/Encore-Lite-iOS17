@@ -126,6 +126,7 @@ def verify_package(path, contains):
         'Applications/EncoreLite.app/EncoreLite',
         'Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib',
         'usr/bin/encore-patch', 'usr/libexec/encore-lite/widget-memory',
+        'usr/libexec/encore-lite/encore-decrypt',
         'usr/libexec/encore-lite/decrypt', 'usr/lib/encore-lite/17.0/EncoreApps16.dylib',
     }
     overlays = {f'usr/lib/encore-lite/17.0/libswift_{name}.dylib'

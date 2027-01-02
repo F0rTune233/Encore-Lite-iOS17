@@ -31,6 +31,16 @@ bool encore_fairplay_decrypt_bundle(
     int *outPages,
     NSString *__strong *outError);
 
+// Read-only preflight for a saved 16-byte credential: tries to derive the working key from the bundle's main app
+// SINF (bundlePath/SC_Info/<app-stem>.sinf or .v4.sinf) without copying or decrypting the app. Extension SC_Info
+// directories are never consulted. This is for deciding whether copying the app for a credential is worthwhile.
+// 1: credential decodes the bundle's main SINF; 0: main SINF found but credential does not decode it;
+// -1: no readable main SINF (caller should not use this as a mismatch).
+// Missing/nil bundlePath, a non-.app/unreadable bundle, an absent/empty/unreadable main SINF and a malformed or
+// unsupported SINF (unknown atom/priv format, AES failure) all return -1. Once the main SINF is readable, a nil or
+// non-16-byte credential returns 0, as does a SINF whose priv record does not decode with the credential.
+int encore_fairplay_main_credential_state(NSString *bundlePath, NSData *credential);
+
 // Extracts an .ipa into a temporary directory, decrypts Payload/*.app offline,
 // and writes the decrypted IPA to outIpaPath via encore_write_ipa.
 bool encore_fairplay_decrypt_ipa(

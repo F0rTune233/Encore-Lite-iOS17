@@ -1,12 +1,13 @@
 # Encore Lite for iOS 17.0 (Dopamine-RootHide)
 
 Encore Lite for iOS 17.0 runs App Store apps that require iOS 17.1–18 on a jailbroken iPhone or iPad with iOS 17.0.
-With a saved credential, the experimental iOS 26+ path also downloads, decrypts and adapts apps that require iOS 26
-or later. The source is GPL-3.0; no Apple closed-source binaries are included.
+The experimental iOS 26+ path also downloads, decrypts and adapts apps that require iOS 26 or later; it needs a
+signed-in App Store account and network access on first use. The source is GPL-3.0; no Apple closed-source binaries
+are included.
 
 ## Current build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.63** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.64** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. Page coverage is relative to the window safe area. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
@@ -18,7 +19,7 @@ system alarm on 17.0 and reports this explicitly.
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.60](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.60) is
+[v0.5.7-ios17.0-ios26.64](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.64) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 The companion AppSync Unified RootHide package is
@@ -26,6 +27,19 @@ The companion AppSync Unified RootHide package is
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.64
+
+- **iOS 26/27 v5 FairPlay with hermes.** Apps whose minimum is iOS 26 or later now decrypt through the upstream hermes
+  v5 path (`encore-decrypt`). Fresh versions such as Pure Writer 1.0.39 and Unsplash 2026.09.1, which the old 16-byte
+  credential path reported as a credential mismatch, no longer use that path. Apps below iOS 26 keep the native offline
+  decryptor.
+- **Performance.** The hermes wrapper downloads the first-run binary while it packs the app; older apps preflight their
+  main SINF so a credential that cannot decode the license no longer copies the whole app before failing.
+- First iOS 26+ decryption needs network: hermes (about 18.7 MB, SHA-256 pinned) is downloaded on first use, and hermes
+  prepares its account cache (upstream reports about 7 minutes for the first app and about 1 minute for later ones). It
+  also needs an App Store account signed in to the phone. See
+  [v5 FairPlay via hermes](docs/IOS17.md#v5-fairplay-via-hermes-in-ios2664).
 
 ## What changed in ios26.60
 

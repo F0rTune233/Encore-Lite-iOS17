@@ -162,6 +162,11 @@ static bool arm64_encryption_infos(const uint8_t *data, size_t len,
 
 struct AtomSpan { const uint8_t *ptr; size_t len; };
 
+// derive_work16 uses this exact error only after AES succeeded and the decrypted record did not carry the expected
+// "itun", "key " and "iviv" markers; the credential preflight below relies on it to tell a credential mismatch from
+// a SINF it cannot parse. Keep both uses in sync through this constant.
+static const char kFairplayCredentialMismatchError[] = "credential does not match this app's Apple ID";
+
 static bool find_child_atom(const uint8_t *data, size_t start, size_t end,
                             const char tag[4], AtomSpan &out, std::string &err) {
     size_t off = start;
@@ -230,7 +235,7 @@ static bool derive_work16(const uint8_t credential[16], const uint8_t *sinf, siz
     if (std::memcmp(clear, "itun", 4) != 0 ||
         std::memcmp(clear + 20, "key ", 4) != 0 ||
         std::memcmp(clear + 44, "iviv", 4) != 0) {
-        err = "credential does not match this app's Apple ID";
+        err = kFairplayCredentialMismatchError;
         return false;
     }
     std::memcpy(outWork, clear + 24, 16);
@@ -818,6 +823,30 @@ static NSString *find_enclosing_sinf(NSString *bundleRoot, NSString *subBundle) 
         cur = parent;
     }
     return nil;
+}
+
+int encore_fairplay_main_credential_state(NSString *bundlePath, NSData *credential) {
+    // Read-only: only the main app's SINF is read. The app is never copied, its Mach-O files are never opened and no
+    // binary is decrypted. Starting find_enclosing_sinf at bundlePath itself (rather than at an extension/framework
+    // sub-bundle) and requiring an .app root means only <bundlePath>/SC_Info is ever considered, never an extension's.
+    if (!bundlePath.length) return -1;
+    NSString *sinfPath = find_enclosing_sinf(bundlePath, bundlePath);
+    if (!sinfPath) return -1;
+    NSData *sinfData = [NSData dataWithContentsOfFile:sinfPath];
+    if (!sinfData.length) return -1;    // missing, empty or unreadable main SINF: do not report a mismatch
+    // The main SINF is readable, so anything that cannot decode it gets 0. A nil or non-16-byte credential can never
+    // decode it, hence 0 (not the indeterminate -1 used when no readable SINF was found).
+    if (!credential || credential.length != 16) return 0;
+    uint8_t work[16];
+    std::string err;
+    if (!derive_work16((const uint8_t *)credential.bytes, (const uint8_t *)sinfData.bytes, (size_t)sinfData.length,
+                       work, err)) {
+        // Only derive_work16's explicit credential mismatch means the credential itself cannot decode this SINF. A
+        // SINF whose atoms/priv record the existing code cannot parse (a new/unknown profile) or an AES engine failure
+        // is indeterminate: return -1 so the caller still tries (and does not report a credential mismatch).
+        return err == kFairplayCredentialMismatchError ? 0 : -1;
+    }
+    return 1;
 }
 
 bool encore_fairplay_decrypt_bundle(
