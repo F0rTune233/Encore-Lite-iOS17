@@ -227,3 +227,20 @@ public func encoreResolverAppend<R: Resolver>(_ accumulated: UnsafePointer<Encor
                                               _ next: UnsafePointer<R>) -> EncoreResolverSpecification {
     EncoreResolverSpecification(resolvers: accumulated.pointee.resolvers + [next.pointee])
 }
+
+// MARK: - Snippet Intents (iOS 26)
+
+public protocol SnippetIntent: AppIntent {}
+
+extension EncoreAppIntentsAdditions::SnippetIntent {
+    public static func reload() {}
+}
+
+public protocol ShowsSnippetIntent: IntentResult {}
+
+public struct EmptySnippetIntent: EncoreAppIntentsAdditions::SnippetIntent {
+    public static var title: LocalizedStringResource = ""
+    public static var isDiscoverable: Bool { false }
+    public init() {}
+    public func perform() async throws -> some IntentResult { .result() }
+}

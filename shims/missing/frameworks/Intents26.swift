@@ -16,10 +16,7 @@ public struct IntentModes: OptionSet, Hashable, Sendable {
     public static func foreground(_ mode: EncoreIntents26::IntentModes.ForegroundMode) -> Self { Self(rawValue: mode.number) }
 }
 extension AppIntent {
-    public static var encoreSupportedModes: EncoreIntents26::IntentModes {
-        @_silgen_name("$s10AppIntents0A6IntentPAAE14supportedModesAA0cE0VvgZ")
-        get { .background }
-    }
+    public static var supportedModes: EncoreIntents26::IntentModes { .background }
 }
 // Where an intent runs now. On older systems an extension's intents run in the extension, and those of the app where the system started it.
 extension EncoreIntents26::IntentModes {
@@ -95,19 +92,4 @@ public protocol UndoableIntent: AppIntent {}
 
 extension EncoreIntents26::UndoableIntent {
     public var undoManager: UndoManager? { nil }
-}
-
-public protocol SnippetIntent: AppIntent {}
-
-extension EncoreIntents26::SnippetIntent {
-    public static func reload() {}
-}
-
-public protocol ShowsSnippetIntent: IntentResult {}
-
-public struct EmptySnippetIntent: EncoreIntents26::SnippetIntent {
-    public static var title: LocalizedStringResource { "" }
-    public static var isDiscoverable: Bool { false }
-    public init() {}
-    public func perform() async throws -> some IntentResult { .result() }
 }

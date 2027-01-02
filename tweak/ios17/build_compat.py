@@ -68,7 +68,7 @@ MODULES = [
     ('EncoreIntentFiles', ['intents/Files.swift'], None, []),
     ('EncoreIntentDisplay', ['intents/Display.swift'], None, []),
     ('EncoreShortcuts', ['intents/Shortcuts.swift'], None, []),
-    ('EncoreAppIntentsAdditions', ['missing/frameworks/AppIntents.swift'], 'AppIntents', []),
+    ('EncoreAppIntentsAdditions', ['missing/frameworks/AppIntents.swift'], 'AppIntents', ['-enable-experimental-feature', 'ModuleSelector']),
     ('EncoreAppShortcuts', ['missing/frameworks/AppShortcuts.swift'], 'AppIntents', []),
     ('EncoreCameraCapture', ['missing/frameworks/CameraCapture.swift'], '_AVKit_SwiftUI', []),
     ('EncoreExportStates', ['missing/frameworks/ExportStates.swift'], 'AVFoundation', []),
@@ -1067,7 +1067,7 @@ def main():
             if s in provided: clash.append((s, provided[s], name))
             if ' private external ' in line: continue
             provided.setdefault(s, name)
-            if s.endswith(('QOMQ', 'lF')) and s not in sdk:
+            if s.endswith(('QOMQ', 'lF', 'tF')) and s not in sdk:
                 given = [v for k, v in opaque.items() if k in s and s.endswith('QOMQ')] + [v + 'QOMQ' * s.endswith('QOMQ') for k, v in mapped.items() if k in s]
                 if len(given) == 1 and given[0] in sdk and given[0] not in have17: provided.setdefault(given[0], name); alias[s] = given[0]
             if s in aliases: provided.setdefault(aliases[s], name); alias[s] = aliases[s]
