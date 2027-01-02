@@ -1088,9 +1088,23 @@ def main():
     (OUT / 'exports').write_text('\n'.join(have + [s for s in [*FORCED, *REPLACED.values(), *OWN, *STANDINS] if s not in have]) + '\n')
     (OUT / 'aliases').write_text(''.join('%s %s\n' % (a, b) for a, b in [*alias.items(), *((m, s) for s, m in thunks.items())] if b in have or b in REPLACED.values() or b in FORCED))
     frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI _StoreKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit _PhotosUI_SwiftUI GameKit GameController NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio MusicKit DataDetection'.split()
+    speech_link = []
+    if IOS26:
+        # The iOS 26 SDK removed the dispatch thunks when AnalysisContext
+        # became final. Link Speech against the actual 17.0 exports from the
+        # same cache as have17. Never allow undefined symbols globally.
+        speech_tbd = REF / 'tbds/Speech.tbd'
+        if not speech_tbd.exists():
+            speech_tbd = ROOT / 'build/ios17_tbds/Speech.tbd'
+        speech_text = speech_tbd.read_text()
+        if '/System/Library/Frameworks/Speech.framework/Speech' not in speech_text or any(
+                entry + 'Tj' not in speech_text for entry in speech_context):
+            sys.exit('Speech.tbd does not expose the iOS 17.0 AnalysisContext dispatch thunks')
+        frameworks.remove('Speech')
+        speech_link = ['-Xlinker', '-weak_library', '-Xlinker', speech_tbd]
     link = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-emit-library', '-o', OUT / 'EncoreApps17.dylib', *[objects[n] for n in sorted(use)],
             '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
-            '-Xlinker', '-dead_strip', '-Xlinker', '-dead_strip_dylibs', '-lc++', '-licucore', *(f for n in frameworks for f in ('-Xlinker', '-weak_framework', '-Xlinker', n))]
+            '-Xlinker', '-dead_strip', '-Xlinker', '-dead_strip_dylibs', '-lc++', '-licucore', *speech_link, *(f for n in frameworks for f in ('-Xlinker', '-weak_framework', '-Xlinker', n))]
     if IOS26:
         link.extend(['-lsqlite3', '-framework', 'CoreTelephony', '-framework', 'OSLog'])
     _, code, error = run('link', link)
