@@ -15,10 +15,13 @@ def source(real_swiftui):
     rows = rows[rows.index('private typealias Part'):rows.index('extension Group: EncoreExpandable')]
     values = (SHIMS / 'subviews/SubviewCollections.swift').read_text(encoding='utf8')
     values = values[values.index('public protocol ContainerValueKey'):values.index('private struct ElementTraits')]
+    scroll = (SHIMS / 'missing/swiftui/Scrolling.swift').read_text(encoding='utf8')
+    start = scroll.index('public struct ScrollTargetBehaviorProperties:')
+    scroll = scroll[start:scroll.index('@available(', start)]
     tests = (HERE / 'ForEach17.swift').read_text(encoding='utf8')
     if not real_swiftui:
         factory = factory.replace('SwiftUI.', '')
-    return '\n'.join([tests, factory, rows, values])
+    return '\n'.join([tests, factory, rows, values, scroll])
 
 
 if __name__ == '__main__':

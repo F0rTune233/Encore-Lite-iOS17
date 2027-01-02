@@ -31,7 +31,7 @@ _$s7SwiftUI12TextRendererP12sizeThatFits8proposal4textSo6CGSizeVAA16ProposedView
 _$s7SwiftUI12TextRendererP14displayPaddingAA10EdgeInsetsVvgTq = 0
 
 // SwiftUI's ScrollTargetBehavior on 17.0 lacks iOS 18.4's properties(context:).
-// The default witness is compiled in Scrolling.swift; keep the requirement NULL.
+// The default witness is compiled in CollectionDefaults17.swift; keep the requirement NULL.
 .globl _$s7SwiftUI20ScrollTargetBehaviorP10properties7contextAA0cdE10PropertiesVAA0cdeH7ContextV_tFTq
 _$s7SwiftUI20ScrollTargetBehaviorP10properties7contextAA0cdE10PropertiesVAA0cdeH7ContextV_tFTq = 0
 

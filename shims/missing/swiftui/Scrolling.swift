@@ -115,7 +115,7 @@ public protocol ScrollTargetBehavior {
 
 @available(iOS 18.4, *)
 public struct ScrollTargetBehaviorProperties: Equatable, Sendable {
-    public var limitsScrolls = true
+    public var limitsScrolls = false
     public init() {}
 }
 @available(iOS 18.4, *)
@@ -124,12 +124,7 @@ public struct ScrollTargetBehaviorPropertiesContext {
     public var axes: Axis.Set
 }
 @available(iOS 18.4, *)
-extension ScrollTargetBehavior {
-    // mapped_name("$s7SwiftUI20ScrollTargetBehaviorPAAE10properties7contextAA0cdE10PropertiesVAA0cdeH7ContextV_tF")
-    public nonisolated func encoreTargetProperties(context: EncoreSwiftUIMissing::ScrollTargetBehaviorPropertiesContext) -> EncoreSwiftUIMissing::ScrollTargetBehaviorProperties {
-        EncoreSwiftUIMissing::ScrollTargetBehaviorProperties()
-    }
-}
+extension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }
 
 @available(iOS 17.0, *)
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {

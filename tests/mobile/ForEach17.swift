@@ -61,6 +61,11 @@ private struct Row17: View {
 
 @main struct CheckRows17 {
     @MainActor static func main() {
+        var properties = ScrollTargetBehaviorProperties()
+        precondition(!properties.limitsScrolls)
+        let defaults = properties
+        properties.limitsScrolls = true
+        precondition(properties != defaults && defaults == ScrollTargetBehaviorProperties())
         var tags = ContainerValues()
         precondition(tags.tag(for: Int.self) == nil)
         tags.storeTag17(90, optional: false)

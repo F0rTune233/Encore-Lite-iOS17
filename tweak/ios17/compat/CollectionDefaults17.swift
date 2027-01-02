@@ -22,3 +22,15 @@ extension View {
         contentMargins(edges, length, for: .scrollContent)
     }
 }
+
+// Compile this default against the SDK's resilient argument and result types.
+// The other overlay provides their iOS 17 storage. A linker alias alone would
+// leave witness callers importing properties(context:) from SwiftUI 18.4.
+extension SwiftUI.ScrollTargetBehavior {
+    @_silgen_name("$s7SwiftUI20ScrollTargetBehaviorPAAE10properties7contextAA0cdE10PropertiesVAA0cdeH7ContextV_tF")
+    public func encoreScrollProperties17(
+        context: SwiftUI.ScrollTargetBehaviorPropertiesContext
+    ) -> SwiftUI.ScrollTargetBehaviorProperties {
+        SwiftUI.ScrollTargetBehaviorProperties()
+    }
+}

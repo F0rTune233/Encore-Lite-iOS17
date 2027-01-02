@@ -528,6 +528,11 @@ if IOS26:
                for owner in ('Image', 'Bar')
                for family in ('Clear', 'AddDiscrete', 'AddIndefinite', 'AddDiscreteIndefinite',
                               'RemoveDiscrete', 'RemoveIndefinite', 'RemoveDiscreteIndefinite'))
+    # Keep SDK-typed protocol defaults separate from the local storage types.
+    # The implementation is compiled in EncoreCollectionDefaults17.
+    EDITS['missing/swiftui/Scrolling.swift'].append((
+        re.escape('@available(iOS 18.4, *)\nextension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }'),
+        ''))
     # 17.0 owns ScrollTarget but lacks the SDK's Equatable conformance
     # and hashValue. Don't let its Hashable witness reference either one.
     EDITS['missing/swiftui/MoreAPI.swift'].append((
@@ -1179,6 +1184,9 @@ def main():
             # Verify the fallback actually calls an overload present on the
             # target system. An SDK-only overload would fail at presentation.
             imports = subprocess.check_output(['nm', '-u', OUT / 'EncoreApps17.dylib'], text=True, timeout=60).split()
+            scroll_default = '_$s7SwiftUI20ScrollTargetBehaviorPAAE10properties7contextAA0cdE10PropertiesVAA0cdeH7ContextV_tF'
+            if scroll_default not in real or scroll_default in imports:
+                sys.exit('ScrollTargetBehavior.properties must resolve directly inside the compatibility library')
             native_tips = {s for s in imports if 'P6TipKitE07popover' in s}
             print('Native TipKit fallback:', sorted(native_tips))
             if not native_tips or native_tips - have17:
