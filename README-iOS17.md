@@ -19,7 +19,7 @@ system alarm on 17.0 and reports this explicitly.
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.69](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.69) is
+[v0.5.7-ios17.0-ios26.70](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.70) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 The companion AppSync Unified RootHide package is
