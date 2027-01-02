@@ -39,19 +39,19 @@ static BOOL encoreResolvesNaturalAlignment17(UITraitCollection *self, SEL _cmd) 
 }
 
 static UITraitCollection *encoreTraitsWithHDRHeadroomUsageLimit17(Class self, SEL _cmd, NSInteger limit) {
-    return [self traitCollectionWithMutations:^(id<UIMutableTraits> mutableTraits) {
+    return [self traitCollectionWithTraits:^(id<UIMutableTraits> mutableTraits) {
         [mutableTraits setNSIntegerValue:limit forTrait:(Class)EncoreTraitHDRHeadroomUsageLimit.class];
     }];
 }
 
 static UITraitCollection *encoreTraitsWithTabAccessoryEnvironment17(Class self, SEL _cmd, NSInteger environment) {
-    return [self traitCollectionWithMutations:^(id<UIMutableTraits> mutableTraits) {
+    return [self traitCollectionWithTraits:^(id<UIMutableTraits> mutableTraits) {
         [mutableTraits setNSIntegerValue:environment forTrait:(Class)EncoreTraitTabAccessoryEnvironment.class];
     }];
 }
 
 static UITraitCollection *encoreTraitsWithResolvesNaturalAlignment17(Class self, SEL _cmd, BOOL resolves) {
-    return [self traitCollectionWithMutations:^(id<UIMutableTraits> mutableTraits) {
+    return [self traitCollectionWithTraits:^(id<UIMutableTraits> mutableTraits) {
         [mutableTraits setObject:@(resolves) forTrait:(Class)EncoreTraitResolvesNaturalAlignmentWithBaseWritingDirection.class];
     }];
 }

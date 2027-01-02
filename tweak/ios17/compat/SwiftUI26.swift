@@ -345,7 +345,7 @@ extension ImageRenderer {
 
 extension AccessibilityCustomContentKey {
     public init(_ label: LocalizedStringResource) {
-        self.init(Text(label))
+        self.init(LocalizedStringKey(String(localized: label)))
     }
 }
 

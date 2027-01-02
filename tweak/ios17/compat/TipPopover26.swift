@@ -20,15 +20,17 @@ extension TipUIPopoverViewController {
 }
 
 extension TipUIView {
+    @MainActor @preconcurrency
     @_silgen_name("$s6TipKit0A6UIViewC_9arrowEdge13actionHandlerACx_7SwiftUI0E0OSgyAA4TipsO6ActionVctcAA0A0RzlufC")
     private convenience init<T: Tip>(ios17Tip tip: T,
                                      arrowEdge: Edge?,
-                                     actionHandler: @escaping (Tips.Action) -> Void)
+                                     actionHandler: @escaping @Sendable (Tips.Action) -> Void)
 
+    @MainActor @preconcurrency
     @_silgen_name("$s6TipKit0A6UIViewC_9arrowEdge13actionHandlerAcA0A0_p_7SwiftUI0E0OSgyAA4TipsO6ActionVctcfC")
     public convenience init(encoreTip tip: any Tip,
                             arrowEdge: Edge? = nil,
-                            actionHandler: @escaping (Tips.Action) -> Void = { _ in }) {
+                            actionHandler: @escaping @Sendable (Tips.Action) -> Void = { _ in }) {
         self.init(ios17Tip: tip, arrowEdge: arrowEdge, actionHandler: actionHandler)
     }
 }

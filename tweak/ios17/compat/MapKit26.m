@@ -722,12 +722,12 @@ static MKMapItem * _Nullable EncoreMapItemFromCLPlacemark(CLPlacemark *placemark
 
     NSString *titleText = EncoreSafeStringProperty(_mapItem, "name");
     MKAddress *address = nil;
-    if (_mapItem && [_mapItem respondsToSelector:sel_registerName("address")]) {
+    if (_mapItem && [(id)_mapItem respondsToSelector:sel_registerName("address")]) {
         id addrObj = ((id (*)(id, SEL))objc_msgSend)(_mapItem, sel_registerName("address"));
         if ([addrObj isKindOfClass:[MKAddress class]]) address = (MKAddress *)addrObj;
     }
     NSString *subtitleText = address.fullAddress;
-    if (!subtitleText.length && _mapItem && [_mapItem respondsToSelector:sel_registerName("placemark")]) {
+    if (!subtitleText.length && _mapItem && [(id)_mapItem respondsToSelector:sel_registerName("placemark")]) {
         id placemark = ((id (*)(id, SEL))objc_msgSend)(_mapItem, sel_registerName("placemark"));
         subtitleText = EncoreSafeStringProperty(placemark, "title");
     }
@@ -774,7 +774,7 @@ static MKMapItem * _Nullable EncoreMapItemFromCLPlacemark(CLPlacemark *placemark
 }
 
 - (void)encoreOpenInMaps {
-    if (_mapItem && [_mapItem respondsToSelector:sel_registerName("openInMapsWithLaunchOptions:")]) {
+    if (_mapItem && [(id)_mapItem respondsToSelector:sel_registerName("openInMapsWithLaunchOptions:")]) {
         ((BOOL (*)(id, SEL, id _Nullable))objc_msgSend)(
             _mapItem, sel_registerName("openInMapsWithLaunchOptions:"), nil);
     }
