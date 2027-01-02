@@ -1,18 +1,16 @@
-// AlarmKit (iOS 26). A widget builds the types of all its widgets at once, so one for an alarm is enough to end it although no alarm is ever set
-// (Claude Duet, issue 298: a null conformance of AlarmAttributes). The types are all there; there are no alarms, and asking for them is answered with "denied".
-//
-// Module AlarmKit (module-abi-name).
-#if targetEnvironment(macCatalyst)
-@_weakLinked import EncoreActivityStub
-#else
-@_weakLinked import ActivityKit
-#endif
+// AlarmKit (iOS 26). Widgets and apps can construct and restore alarm data.
+// iOS 17 has no AlarmKit scheduler. Do not impersonate it with notifications.
 import Foundation
+#if !ENCORE_ALARM_TEST
+import ActivityKit
+import AppIntents
 import SwiftUI
 import UIKit
+#endif
 
 public protocol AlarmMetadata: Decodable, Encodable, Hashable, Sendable {}
 
+#if !ENCORE_ALARM_TEST
 private struct StoredColor: Codable {           // Color itself cannot be written down
     var red = 0.0, green = 0.0, blue = 0.0, alpha = 1.0
     init(_ color: Color) {
@@ -74,6 +72,8 @@ public struct AlarmPresentation: Codable, Sendable {
     public var paused: Paused?
     public init(alert: Alert, countdown: Countdown? = nil, paused: Paused? = nil) { self.alert = alert; self.countdown = countdown; self.paused = paused }
 }
+
+#endif
 
 public struct Alarm: Identifiable, Codable, Sendable {
     public enum Schedule: Codable, Hashable, Sendable {
@@ -139,6 +139,7 @@ public struct AlarmPresentationState: Codable, Sendable, Hashable {
     public init(alarmID: Alarm.ID, mode: Mode) { self.alarmID = alarmID; self.mode = mode }
 }
 
+#if !ENCORE_ALARM_TEST
 public struct AlarmAttributes<Metadata: AlarmMetadata>: ActivityAttributes, Sendable {
     public typealias ContentState = AlarmPresentationState
     public var presentation: AlarmPresentation
@@ -162,14 +163,89 @@ public struct AlarmAttributes<Metadata: AlarmMetadata>: ActivityAttributes, Send
     }
 }
 
+#endif
+
 public class AlarmManager {
+    public struct AlarmConfiguration<Metadata: AlarmMetadata> {
+        let countdownDuration: Alarm.CountdownDuration?
+        let schedule: Alarm.Schedule?
+        let attributes: AlarmAttributes<Metadata>
+        let stopIntent: (any LiveActivityIntent)?
+        let secondaryIntent: (any LiveActivityIntent)?
+        let sound: AlertConfiguration.AlertSound
+
+        public init(countdownDuration: Alarm.CountdownDuration? = nil, schedule: Alarm.Schedule? = nil,
+                    attributes: AlarmAttributes<Metadata>, stopIntent: (any LiveActivityIntent)? = nil,
+                    secondaryIntent: (any LiveActivityIntent)? = nil, sound: AlertConfiguration.AlertSound = .default) {
+            self.countdownDuration = countdownDuration
+            self.schedule = schedule
+            self.attributes = attributes
+            self.stopIntent = stopIntent
+            self.secondaryIntent = secondaryIntent
+            self.sound = sound
+        }
+
+        public static func timer(duration: TimeInterval, attributes: AlarmAttributes<Metadata>,
+                                 stopIntent: (any LiveActivityIntent)? = nil, secondaryIntent: (any LiveActivityIntent)? = nil,
+                                 sound: AlertConfiguration.AlertSound = .default) -> Self {
+            Self(countdownDuration: .init(preAlert: duration, postAlert: nil), attributes: attributes,
+                 stopIntent: stopIntent, secondaryIntent: secondaryIntent, sound: sound)
+        }
+
+        public static func alarm(schedule: Alarm.Schedule? = nil, attributes: AlarmAttributes<Metadata>,
+                                 stopIntent: (any LiveActivityIntent)? = nil, secondaryIntent: (any LiveActivityIntent)? = nil,
+                                 sound: AlertConfiguration.AlertSound = .default) -> Self {
+            Self(schedule: schedule, attributes: attributes, stopIntent: stopIntent,
+                 secondaryIntent: secondaryIntent, sound: sound)
+        }
+    }
+
+    public func schedule<Metadata: AlarmMetadata>(id: Alarm.ID, configuration: AlarmConfiguration<Metadata>) async throws -> Alarm {
+        try Task.checkCancellation()
+        throw CocoaError(.featureUnsupported)
+    }
+
+    // Each subscriber gets the current state once. There is no daemon to
+    // publish subsequent changes, so iteration must finish after the snapshot.
+    public struct AlarmUpdates: AsyncSequence {
+        public typealias Element = [Alarm]
+        let snapshot: Element
+        public func makeAsyncIterator() -> Iterator { Iterator(pending: snapshot) }
+        public struct Iterator: AsyncIteratorProtocol {
+            var pending: [Alarm]?
+            public mutating func next() async -> [Alarm]? {
+                defer { pending = nil }
+                return Task.isCancelled ? nil : pending
+            }
+        }
+    }
+
+    public struct AlarmAuthorizationStateUpdates: AsyncSequence {
+        public typealias Element = AuthorizationState
+        let snapshot: Element
+        public func makeAsyncIterator() -> Iterator { Iterator(pending: snapshot) }
+        public struct Iterator: AsyncIteratorProtocol {
+            var pending: AuthorizationState?
+            public mutating func next() async -> AuthorizationState? {
+                defer { pending = nil }
+                return Task.isCancelled ? nil : pending
+            }
+        }
+    }
+
+    public var alarmUpdates: some AsyncSequence { AlarmUpdates(snapshot: (try? alarms) ?? []) }
+    public var authorizationUpdates: some AsyncSequence { AlarmAuthorizationStateUpdates(snapshot: authorizationState) }
+
     public enum AlarmError: Error, Hashable { case maximumLimitReached }
     public enum AuthorizationState: Codable, Sendable, Hashable { case notDetermined, denied, authorized }
     nonisolated(unsafe) public static let shared = AlarmManager()
     init() {}
     public var alarms: [Alarm] { get throws { [] } }
     public var authorizationState: AuthorizationState { .denied }
-    public func requestAuthorization() async throws -> AuthorizationState { .denied }
+    public func requestAuthorization() async throws -> AuthorizationState {
+        try Task.checkCancellation()
+        return authorizationState
+    }
     // Of an alarm that is not there.
     public func countdown(id: Alarm.ID) throws { throw CocoaError(.featureUnsupported) }
     public func cancel(id: Alarm.ID) throws { throw CocoaError(.featureUnsupported) }

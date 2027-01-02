@@ -1,5 +1,4 @@
-// What a list or a view shows, for Siri and Apple Intelligence (iOS 18.4, module _AppIntents_UIKit). iOS 16 never asks, so nothing has to answer. But a view
-// controller of an app conforms to the protocols, and without them its conformance is one to nothing: Outlook crashed when a mail was opened (issue 323).
+// iOS 18.4 list data sources. Keep identifiers local and preserve weak ownership.
 import AppIntents
 import ObjectiveC
 import UIKit
@@ -24,13 +23,13 @@ private final class WeakSource { weak var source: AnyObject?; init(_ source: Any
 extension UICollectionView {
     @MainActor @preconcurrency weak public var appIntentsDataSource: (any UICollectionViewAppIntentsDataSource)? {
         get { (objc_getAssociatedObject(self, &sourceKey) as? WeakSource)?.source as? any UICollectionViewAppIntentsDataSource }
-        set { objc_setAssociatedObject(self, &sourceKey, WeakSource(newValue), .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+        set { objc_setAssociatedObject(self, &sourceKey, newValue.map { WeakSource($0) }, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 }
 extension UITableView {
     @MainActor @preconcurrency weak public var appIntentsDataSource: (any UITableViewAppIntentsDataSource)? {
         get { (objc_getAssociatedObject(self, &sourceKey) as? WeakSource)?.source as? any UITableViewAppIntentsDataSource }
-        set { objc_setAssociatedObject(self, &sourceKey, WeakSource(newValue), .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+        set { objc_setAssociatedObject(self, &sourceKey, newValue.map { WeakSource($0) }, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 }
 extension UIView {

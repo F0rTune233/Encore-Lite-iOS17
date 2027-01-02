@@ -10,44 +10,7 @@
 @interface UIVisualEffect : NSObject <NSCopying, NSSecureCoding>
 @end
 
-__attribute__((visibility("default")))
-@interface UIGlassEffect : UIVisualEffect
-@property (nonatomic, getter=isInteractive) BOOL interactive;
-@property (nonatomic, copy, nullable) id tintColor;
-@property (nonatomic) NSInteger style;
-@property (nonatomic) BOOL encoreProminent;
-@property (nonatomic, strong) id encoreTransition;
-+ (instancetype)effectWithStyle:(NSInteger)style;
-@end
-
-@implementation UIGlassEffect
-+ (instancetype)effectWithStyle:(NSInteger)style {
-    UIGlassEffect *e = [[self alloc] init];
-    e.style = style;
-    return e;
-}
-- (id)copyWithZone:(NSZone *)zone {
-    UIGlassEffect *copy = [[[self class] allocWithZone:zone] init];
-    copy.interactive = self.interactive;
-    copy.tintColor = self.tintColor;
-    copy.style = self.style;
-    copy.encoreProminent = self.encoreProminent;
-    copy.encoreTransition = self.encoreTransition;
-    return copy;
-}
-- (BOOL)isEqual:(id)other {
-    if (self == other) return YES;
-    if (![other isKindOfClass:UIGlassEffect.class]) return NO;
-    UIGlassEffect *o = (UIGlassEffect *)other;
-    BOOL tintEq = (self.tintColor == o.tintColor) || [self.tintColor isEqual:o.tintColor];
-    return self.style == o.style && self.isInteractive == o.isInteractive &&
-           self.encoreProminent == o.encoreProminent && self.encoreTransition == o.encoreTransition && tintEq;
-}
-- (NSUInteger)hash {
-    return (NSUInteger)self.style ^ ((NSUInteger)self.isInteractive << 4) ^
-           ((NSUInteger)self.encoreProminent << 5) ^ [self.tintColor hash];
-}
-@end
+#import "GlassEffects17.inc"
 
 // The Swift configuration is a value. Copy its own effect instead of
 // indexing a global table by an unstable address or sharing mutable state.
@@ -69,23 +32,12 @@ void *encoreCopyButtonTransition17(void *effect) {
 
 void *encoreButtonGlassEffect17(BOOL clear, BOOL prominent) {
     UIGlassEffect *e = [UIGlassEffect effectWithStyle:clear ? 1 : 0];
-    e.interactive = NO;
+    // UIKit background views do not receive touches. Observe the owning
+    // button's control events instead of making its background hit-testable.
+    e.encoreButton = YES;
     e.encoreProminent = prominent;
     return (__bridge_retained void *)e;
 }
-
-__attribute__((visibility("default")))
-@interface UIGlassContainerEffect : UIVisualEffect
-@property (nonatomic) CGFloat spacing;
-@end
-
-@implementation UIGlassContainerEffect
-- (id)copyWithZone:(NSZone *)zone {
-    UIGlassContainerEffect *copy = [[[self class] allocWithZone:zone] init];
-    copy.spacing = self.spacing;
-    return copy;
-}
-@end
 
 __attribute__((visibility("default")))
 @interface UIScrollEdgeEffectStyle : NSObject <NSCopying>
@@ -193,7 +145,7 @@ __attribute__((visibility("default")))
 // ---- UIVisualEffectView graceful fallback for UIGlassEffect / UIGlassContainerEffect ------------
 
 extern id encoreGlassBlur(BOOL clear);
-extern void encoreUpdateGlassRim(id host, BOOL enabled, id color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing, BOOL prominent);
+extern void encoreUpdateGlassRim(id host, BOOL enabled, id color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing, BOOL prominent, BOOL button);
 extern void encoreRefreshTabMinimize17(id controller);
 extern int32_t encoreUsesGlass17(void);
 extern void encoreDecorateSheet17(id presentationController);
@@ -213,12 +165,12 @@ static id encoreSanitizeEffect(id effect) {
 static void encoreApplyGlass(id host, id effect) {
     if ([effect isKindOfClass:UIGlassEffect.class]) {
         UIGlassEffect *glass = (UIGlassEffect *)effect;
-        encoreUpdateGlassRim(host, YES, glass.tintColor, glass.style == 1, glass.isInteractive, NO, 0, glass.encoreProminent);
+        encoreUpdateGlassRim(host, YES, glass.tintColor, glass.style == 1, glass.isInteractive, NO, 0, glass.encoreProminent, glass.encoreButton);
     } else if ([effect isKindOfClass:UIGlassContainerEffect.class]) {
         UIGlassContainerEffect *container = (UIGlassContainerEffect *)effect;
-        encoreUpdateGlassRim(host, YES, nil, NO, NO, YES, container.spacing, NO);
+        encoreUpdateGlassRim(host, YES, nil, NO, NO, YES, container.spacing, NO, NO);
     } else {
-        encoreUpdateGlassRim(host, NO, nil, NO, NO, NO, 0, NO);
+        encoreUpdateGlassRim(host, NO, nil, NO, NO, NO, 0, NO, NO);
     }
 }
 

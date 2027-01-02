@@ -40,6 +40,13 @@ static inline BOOL encoreGlassPage17(CGRect frame, CGSize local, CGRect region, 
     return encoreGlassCovers17((CGRect){region.origin, local}, region, scale);
 }
 
+// UIButton labels can extend beyond a plate's frame for dynamic type.
+// A row with no glass behind its center still needs a menu background.
+static inline BOOL encoreGlassContainsRow17(CGRect plate, CGRect row) {
+    return !CGRectIsEmpty(plate) && !CGRectIsEmpty(row) &&
+           CGRectContainsPoint(plate, CGPointMake(CGRectGetMidX(row), CGRectGetMidY(row)));
+}
+
 // Compare in window coordinates. A compact detent, a floating form and a
 // popover may each fill their own container without filling the window.
 static inline BOOL encorePanelHasEdge17(CGRect frame, CGRect window, CGFloat scale) {

@@ -3,7 +3,7 @@
 import Foundation
 
 public final class LockedCameraCaptureManager: Sendable {
-    // The numbers of the cases are in LockedCameraCases.s.
+    // Keep the SDK case order. The iOS 17 build uses Swift’s resilient descriptors.
     public enum SessionContentUpdate: Sendable {
         case initial(urls: [URL])
         case added(url: URL)
@@ -13,10 +13,18 @@ public final class LockedCameraCaptureManager: Sendable {
     init() {}
     public var sessionContentURLs: [URL] { [] }
     public var sessionContentUpdates: some AsyncSequence {
-        // An empty beginning is told as well, and then the sequence stays open.
-        AsyncStream<SessionContentUpdate> { $0.yield(.initial(urls: [])) }
+        // There is no capture extension on 17. Yield the real empty initial
+        // state, then finish instead of suspending a consumer indefinitely.
+        AsyncStream<SessionContentUpdate> { updates in
+            updates.yield(.initial(urls: sessionContentURLs))
+            updates.finish()
+        }
     }
-    public func invalidateSessionContent(at url: URL) async throws {}
+    public func invalidateSessionContent(at url: URL) async throws {
+        try Task.checkCancellation()
+        // Never remove arbitrary files for a URL the service did not vend.
+        throw CocoaError(.fileNoSuchFile)
+    }
     public func beginDelayingAppearance() {}
     public func endDelayingAppearance() {}
 }

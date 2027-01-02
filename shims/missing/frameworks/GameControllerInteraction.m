@@ -1,4 +1,4 @@
-// GCEventInteraction (iOS 18), the UIKit side of handlesGameControllerEvents: it only keeps what it is told.
+// GCEventInteraction (iOS 18), the UIKit side of handlesGameControllerEvents: UIKit owns attachment and detachment.
 #import <UIKit/UIKit.h>
 
 __attribute__((visibility("default")))
@@ -9,6 +9,8 @@ __attribute__((visibility("default")))
 @end
 
 @implementation GCEventInteraction
-- (void)willMoveToView:(UIView *)view {}
+- (void)willMoveToView:(UIView *)view {
+    if (view != self.view) self.view = nil;
+}
 - (void)didMoveToView:(UIView *)view { self.view = view; }
 @end

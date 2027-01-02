@@ -160,21 +160,35 @@ RUNTIME(UIZoomTransitionAlignmentRectContext)
 @implementation EncoreZoomAlignmentContext
 @end
 
-// iOS 16 draws its own modal styles but has no zoom transition: zoom keeps the default presentation.
+// Preserve system presentation styles. Only opt into custom zoom animation for supported modal presentations.
 RUNTIME(UIViewControllerTransition)
 @interface EncoreTransition : NSObject
 @property (nonatomic) NSInteger modalStyle;          // UIModalTransitionStyle, -1 for zoom
 @property (nonatomic, copy) id zoomOptions, sourceProvider;
 @end
+#if ENCORE_SYSTEM == 17
+@interface EncoreTransition (Zoom17) <UIViewControllerTransitioningDelegate>
+@end
+#import "../../../tweak/ios17/compat/ZoomTransition17.inc"
+#endif
 static const char kPreferredTransition = 0;
 @implementation EncoreTransition
 static EncoreTransition *transition(NSInteger style) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         provide(UIViewController.class, "setPreferredTransition:", ^(UIViewController *self, EncoreTransition *value) {
+#if ENCORE_SYSTEM == 17
+            EncoreTransition *old = objc_getAssociatedObject(self, &kPreferredTransition);
+            if (old && self.transitioningDelegate == old) self.transitioningDelegate = nil;
+            if (!self.transitioningDelegate && [value isKindOfClass:EncoreTransition.class] && value.sourceProvider)
+                self.transitioningDelegate = value;
+#endif
             objc_setAssociatedObject(self, &kPreferredTransition, value, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            if ([value isKindOfClass:EncoreTransition.class] && value.modalStyle >= 0)
-                self.modalTransitionStyle = (UIModalTransitionStyle)value.modalStyle;
+            if ([value isKindOfClass:EncoreTransition.class] && value.modalStyle >= 0) {
+                UIModalTransitionStyle style = (UIModalTransitionStyle)value.modalStyle;
+                self.modalTransitionStyle = style == UIModalTransitionStylePartialCurl &&
+                    self.modalPresentationStyle != UIModalPresentationFullScreen ? UIModalTransitionStyleCoverVertical : style;
+            }
         }, "v@:@");
         provide(UIViewController.class, "preferredTransition", ^id(UIViewController *self) {
             return objc_getAssociatedObject(self, &kPreferredTransition);
@@ -187,8 +201,8 @@ static EncoreTransition *transition(NSInteger style) {
 + (instancetype)coverVerticalTransition { return transition(UIModalTransitionStyleCoverVertical); }
 + (instancetype)flipHorizontalTransition { return transition(UIModalTransitionStyleFlipHorizontal); }
 + (instancetype)crossDissolveTransition { return transition(UIModalTransitionStyleCrossDissolve); }
-// Partial curl raises for most presentations; keep the default instead.
-+ (instancetype)partialCurlTransition { return transition(-1); }
+// UIKit requires full-screen presentation for partial curl.
++ (instancetype)partialCurlTransition { return transition(UIModalTransitionStylePartialCurl); }
 + (instancetype)zoomWithOptions:(id)options sourceViewProvider:(id)provider {
     EncoreTransition *made = transition(-1);
     made.zoomOptions = options;

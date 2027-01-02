@@ -99,6 +99,8 @@ __attribute__((objc_runtime_name("UIShape")))
 + (instancetype)configurationWithPreview:(nullable UITextItemMenuPreview *)preview menu:(UIMenu *)menu
     NS_SWIFT_NAME(init(encorePreview:menu:));
 @end
+@interface UIBarButtonItem : NSObject
+@end
 @interface UIZoomTransitionSourceViewProviderContext : NSObject
 @end
 @interface UIZoomTransitionAlignmentRectContext : NSObject
@@ -108,6 +110,12 @@ __attribute__((objc_runtime_name("UIShape")))
 @end
 @interface UIViewControllerTransition : NSObject
 + (instancetype)crossDissolveTransition NS_SWIFT_NAME(encoreCrossDissolve());
++ (instancetype)coverVerticalTransition NS_SWIFT_NAME(encoreCoverVertical());
++ (instancetype)flipHorizontalTransition NS_SWIFT_NAME(encoreFlipHorizontal());
++ (instancetype)partialCurlTransition NS_SWIFT_NAME(encorePartialCurl());
++ (instancetype)zoomWithOptions:(nullable UIZoomTransitionOptions *)options
+             sourceBarButtonItemProvider:(UIBarButtonItem *_Nullable (^)(UIZoomTransitionSourceViewProviderContext *))provider
+    NS_SWIFT_NAME(encoreZoomBar(_:provider:));
 + (instancetype)zoomWithOptions:(nullable UIZoomTransitionOptions *)options
              sourceViewProvider:(UIView *_Nullable (^)(UIZoomTransitionSourceViewProviderContext *))provider
     NS_SWIFT_NAME(encoreZoom(_:provider:));

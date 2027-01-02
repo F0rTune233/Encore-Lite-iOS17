@@ -133,6 +133,19 @@ jobs:
           "$RUNNER_TEMP/check-motion"
           xcrun clang -fobjc-arc -fblocks -framework Foundation -framework CoreGraphics -framework ImageIO tests/mobile/Glyph17.m -o "$RUNNER_TEMP/check-glyph"
           "$RUNNER_TEMP/check-glyph"
+          xcrun clang -fobjc-arc -fblocks -framework Foundation -framework CoreGraphics -framework CoreImage tests/mobile/ImageHeadroom17.m -o "$RUNNER_TEMP/check-hdr"
+          "$RUNNER_TEMP/check-hdr"
+          xcrun clang -Wall -Werror -framework CoreGraphics tests/mobile/ZoomGeometry17.c -o "$RUNNER_TEMP/check-zoom"
+          "$RUNNER_TEMP/check-zoom"
+          xcrun swiftc -parse-as-library -DENCORE_STORE_PRESENTATION_TEST shims/missing/storeui/StoreContent.swift tests/mobile/StorePresentation17.swift -o "$RUNNER_TEMP/check-store"
+          "$RUNNER_TEMP/check-store"
+          xcrun swiftc -parse-as-library -DENCORE_ALARM_TEST shims/missing/frameworks/AlarmKit.swift tests/mobile/AlarmTests17.swift -o "$RUNNER_TEMP/check-alarm"
+          "$RUNNER_TEMP/check-alarm"
+          xcrun swiftc -parse-as-library -DENCORE_ALBUM_TEST tweak/ios17/compat/SharedAlbums17.swift tests/mobile/CheckAlbums17.swift -o "$RUNNER_TEMP/check-album"
+          "$RUNNER_TEMP/check-album"
+          xcrun swiftc -parse-as-library -O shims/missing/runtime/StringSpan.swift tests/mobile/CheckStringSpan17.swift -o "$RUNNER_TEMP/check-span"
+          "$RUNNER_TEMP/check-span"
+          python3 tests/mobile/CheckSpeech17.py
 
       - name: Test OS version routing, recurrence rules and AppSync Mach-O bounds
         timeout-minutes: 5

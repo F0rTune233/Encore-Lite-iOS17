@@ -293,6 +293,17 @@ extension UITextItemMenuConfiguration {
 // MARK: - UIViewController transitions
 
 extension UIViewControllerTransition {
+    #if ENCORE_IOS26
+    public static var coverVertical: Self { encoreCoverVertical() }
+    public static var flipHorizontal: Self { encoreFlipHorizontal() }
+    public static var partialCurl: Self { encorePartialCurl() }
+    public static func zoom(
+        options: UIZoomTransitionOptions? = nil,
+        sourceBarButtonItemProvider: @escaping (UIZoomTransitionSourceViewProviderContext) -> UIBarButtonItem?
+    ) -> Self {
+        encoreZoomBar(options, provider: sourceBarButtonItemProvider)
+    }
+    #endif
     public static var crossDissolve: Self { encoreCrossDissolve() }
 
     public static func zoom(
@@ -305,7 +316,14 @@ extension UIViewControllerTransition {
 
 extension UIZoomTransitionOptions {
     public var alignmentRectProvider: ((UIZoomTransitionAlignmentRectContext) -> CGRect?)? {
-        get { encoreAlignmentRect.map { provider in { provider($0) } } }
+        get {
+            encoreAlignmentRect.map { provider in
+                { context in
+                    let rect = provider(context)
+                    return rect.isNull ? nil : rect
+                }
+            }
+        }
         set { encoreAlignmentRect = newValue.map { provider in { ($0 as? UIZoomTransitionAlignmentRectContext).flatMap(provider) ?? .null } } }
     }
 }

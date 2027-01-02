@@ -2,8 +2,59 @@
 #include <assert.h>
 #include <stdio.h>
 
+// The command-line test links Foundation and CoreGraphics on macOS.
+// Exercise the actual effect implementations with a minimal superclass.
+@interface UIVisualEffect : NSObject <NSCopying, NSSecureCoding>
+@end
+@implementation UIVisualEffect
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithCoder:(NSCoder *)coder { return [super init]; }
+- (void)encodeWithCoder:(NSCoder *)coder {}
+- (id)copyWithZone:(NSZone *)zone { return [[[self class] allocWithZone:zone] init]; }
+@end
+@interface UIColor : UIVisualEffect
+@end
+@implementation UIColor
+@end
+#import "../../tweak/ios17/compat/GlassEffects17.inc"
+
+static id archivedGlass(UIVisualEffect *effect) {
+    NSError *error = nil;
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:effect requiringSecureCoding:YES error:&error];
+    assert(data && !error);
+    id result = [NSKeyedUnarchiver unarchivedObjectOfClass:effect.class fromData:data error:&error];
+    assert(result && !error);
+    return result;
+}
+
+static void checkGlassValues(void) {
+    UIGlassEffect *effect = [UIGlassEffect effectWithStyle:1];
+    effect.interactive = YES;
+    effect.encoreProminent = YES;
+    effect.encoreButton = YES;
+    UIGlassEffect *copied = [effect copy];
+    assert(copied != effect && [effect isEqual:copied] && effect.hash == copied.hash);
+    copied.interactive = NO;
+    assert(![copied isEqual:effect] && effect.isInteractive);
+    effect.tintColor = [UIColor new];
+    UIGlassEffect *restored = archivedGlass(effect);
+    assert(restored.style == 1 && restored.isInteractive && restored.encoreButton && restored.encoreProminent);
+    assert([restored.tintColor isKindOfClass:UIColor.class]);
+    UIGlassContainerEffect *container = [UIGlassContainerEffect new];
+    assert(container.spacing > 0);
+    container.spacing = 13.125;
+    UIGlassContainerEffect *group = archivedGlass(container);
+    assert([group isEqual:container] && [group isEqual:[container copy]] && group.hash == container.hash);
+    group.spacing = NAN;
+    assert(![group isEqual:container] && group.spacing == 0);
+    group.spacing = -1;
+    assert(group.spacing == 0);
+    puts("Verified glass copy, secure archive and independent configuration values");
+}
+
 int main(void) {
     @autoreleasepool {
+        checkGlassValues();
         for (NSString *v in @[@"17.0", @"17.6.1", @"18.7", @"", @"26.x", @"26fake", @"26.", @"26.0.0.1", @"999999999999999999999", @"26.\uFF10"]) {
             assert(!encoreWantsGlass17((@{@"MinimumOSVersion":@"17.0",
                 @"EncoreMinimumOSVersion":v, @"DTSDKName":@"iphoneos27.3"})));
@@ -47,6 +98,12 @@ int main(void) {
         assert(encoreReflection17(20,NAN,10).scale == 1);
         assert(encoreReflection17(INFINITY,10,10).scale == 1);
         puts("Verified mirrored extension alignment and coverage across both axes");
+        CGRect action = CGRectMake(14, 12, 58, 32);
+        assert(encoreGlassContainsRow17(action, CGRectMake(20,20,22,16)));
+        assert(encoreGlassContainsRow17(action, CGRectInset(action,-8,-2)));
+        assert(!encoreGlassContainsRow17(action, CGRectMake(4,42,170,44)));
+        assert(!encoreGlassContainsRow17(action, CGRectNull));
+        assert(!encoreGlassContainsRow17(CGRectZero, action));
         assert(encoreSheetNeedsBacking17(NO,YES,NO));
         assert(!encoreSheetNeedsBacking17(YES,YES,NO));
         assert(!encoreSheetNeedsBacking17(NO,YES,YES));

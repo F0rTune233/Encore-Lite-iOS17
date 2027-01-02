@@ -59,8 +59,8 @@ MODULES = [
     ('EncoreStoreAdditions', ['missing/uikit/StoreKitAdditions.swift'], None, []),
     ('EncoreLockedCamera', ['missing/frameworks/LockedCamera.swift'], 'LockedCameraCapture', []),
     ('EncoreGameControllerEvents', ['missing/frameworks/GameControllerEvents.swift'], '_GameController_SwiftUI', []),
-    ('EncoreAlarmKit', ['older16/AlarmKit.swift'], 'AlarmKit', []),
-    ('EncoreIntentLists', ['older16/IntentLists.swift'], '_AppIntents_UIKit', []),
+    ('EncoreAlarmKit', ['missing/frameworks/AlarmKit.swift'], 'AlarmKit', []),
+    ('EncoreIntentLists', ['missing/frameworks/IntentLists.swift'], '_AppIntents_UIKit', []),
     ('EncoreStringSpan', ['missing/runtime/StringSpan.swift'], None, []),
     ('EncoreParameterDefaults', ['intents/ParameterDefaults.swift'], None, []),
     ('EncoreParameters', ['intents/Parameters.swift'], None, []),
@@ -189,7 +189,7 @@ CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/SymbolNames.m', 'mobile/ImageAss
 CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m',
                  '../tweak/ios17/compat/TabGroup17.m', 'missing/swiftui/UIKitGaps.m',
                  '../tweak/ios17/compat/TextAttachment17.c',
-                 'missing/frameworks/LockedCameraCases.s', 'missing/frameworks/GameControllerInteraction.m',
+                 'missing/frameworks/GameControllerInteraction.m',
                  'missing/runtime/StringSpan.c', 'mobile/KernelGuards.c',
                  'runtime/CrashNote.c', 'mobile/ExceptionNote.m'])
 # Linked whatever is wanted: they work by themselves.
@@ -198,7 +198,7 @@ ALWAYS = ['TypeNames17', '../tweak/ios17/compat/Traits17.m', '../tweak/ios17/com
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
           'mobile/HealthTypes.m', 'mobile/KernelGuards.c',
-          'runtime/CrashNote.c', 'mobile/ExceptionNote.m', 'missing/runtime/StringSpan.c', 'missing/frameworks/LockedCameraCases.s',
+          'runtime/CrashNote.c', 'mobile/ExceptionNote.m', 'missing/runtime/StringSpan.c',
           '../tweak/ios17/compat/Period17.c',
           '../tweak/ios17/compat/Encore17.c']
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
@@ -266,7 +266,30 @@ UTF8SPAN_INTERNAL = (
 TIP_POPOVER = ('_$s7SwiftUI4ViewP6TipKitE07popoverD0_11isPresented16attachmentAnchor9arrowEdge6action'
                'QrAD0D0_pSg_AA7BindingVySbGSgAA017PopoverAttachmentJ0OAA0L0OSgyAD4TipsO6ActionVctF')
 SUBTITLE = '_$s7SwiftUI4ViewPAAE18navigationSubtitleyQrAA4TextVF'
+# Xcode's resilient Swift enum emits the case descriptors. Older assembly
+# constants would define each name a second time at link time.
+CAMERA_CASES = {'_$s19LockedCameraCapture0abC7ManagerC20SessionContentUpdateO' + name for name in (
+    '7initialyAESay10Foundation3URLVG_tcAEmFWC', '5addedyAE10Foundation3URLV_tcAEmFWC',
+    '7removedyAE10Foundation3URLV_tcAEmFWC')}
 REQUIRED_UI = {
+    *CAMERA_CASES,
+    # Post-17 native bridges, including opaque SwiftUI result descriptors.
+    '_$s7SwiftUI4ViewP016_GameController_aB0E07handlesdE6Events8matching11withOptionsQrSo14GCUIEventTypesV_AD0de13EventHandlingJ0VSgtF',
+    '_$s7SwiftUI4ViewP016_GameController_aB0E07handlesdE6Events8matching11withOptionsQrSo14GCUIEventTypesV_AD0de13EventHandlingJ0VSgtFQOMQ',
+    '_$s7SwiftUI4ViewP016_GameController_aB0E07handlesdE6Events8matchingQrSo14GCUIEventTypesV_tF',
+    '_$s7SwiftUI4ViewP016_GameController_aB0E07handlesdE6Events8matchingQrSo14GCUIEventTypesV_tFQOMQ',
+    '_$s7SwiftUI4ViewP07_Photosb1_aB0E06postToD16SharedAlbumSheet11isPresented5items12photoLibrary07defaultH10Identifier10completionQrAA7BindingVySbG_Say0dB014PHPickerResultVGSo07PHPhotoN0CSSSgys0T0Oyyts5Error_pGcSgtF',
+    '_$s7SwiftUI4ViewP07_Photosb1_aB0E06postToD16SharedAlbumSheet11isPresented5items12photoLibrary07defaultH10Identifier10completionQrAA7BindingVySbG_Say0dB014PHPickerResultVGSo07PHPhotoN0CSSSgys0T0Oyyts5Error_pGcSgtFQOMQ',
+    '_$s7SwiftUI4ViewP07_Photosb1_aB0E06postToD16SharedAlbumSheet11isPresented5items12photoLibrary07defaultH10Identifier10completionQrAA7BindingVySbG_SayAD0D10PickerItemVGSo07PHPhotoN0CSSSgys6ResultOyyts5Error_pGcSgtF',
+    '_$s7SwiftUI4ViewP07_Photosb1_aB0E06postToD16SharedAlbumSheet11isPresented5items12photoLibrary07defaultH10Identifier10completionQrAA7BindingVySbG_SayAD0D10PickerItemVGSo07PHPhotoN0CSSSgys6ResultOyyts5Error_pGcSgtFQOMQ',
+    '_$s8AlarmKit0A7ManagerC0A13ConfigurationV5alarm8schedule10attributes10stopIntent09secondaryI05soundAEy_xGAA0A0V8ScheduleOSg_AA0A10AttributesVyxG10AppIntents012LiveActivityI0_pSgAW0qB005AlertD0V0R5SoundVtFZ',
+    '_$s8AlarmKit0A7ManagerC0A13ConfigurationV5timer8duration10attributes10stopIntent09secondaryI05soundAEy_xGSd_AA0A10AttributesVyxG10AppIntents012LiveActivityI0_pSgAR0pB005AlertD0V0Q5SoundVtFZ',
+    '_$s8AlarmKit0A7ManagerC12alarmUpdatesQrvgTj',
+    '_$s8AlarmKit0A7ManagerC20authorizationUpdatesQrvgTj',
+    '_$s8AlarmKit0A7ManagerC8schedule2id13configurationAA0A0V10Foundation4UUIDV_AC0A13ConfigurationVy_xGtYaKAA0A8MetadataRzlFTj',
+    '_OBJC_CLASS_$_UIZoomTransitionSourceViewProviderContext',
+    '_OBJC_METACLASS_$_UIZoomTransitionSourceViewProviderContext',
+    '_$sSo26UIViewControllerTransitionC5UIKitE4zoom7options18sourceViewProviderABXDSo06UIZoomC7OptionsCSg_So0A0CSgSo0jc6SourcehI7ContextCctFZ',
     '_$s7SwiftUI12TextRendererP12sizeThatFits8proposal4textSo6CGSizeVAA16ProposedViewSizeV_AA0C5ProxyVtFTq',
     '_$s7SwiftUI12TextRendererP14displayPaddingAA10EdgeInsetsVvgTq',
     '_$s7SwiftUI12TextRendererP12sizeThatFits8proposal4textSo6CGSizeVAA16ProposedViewSizeV_AA0C5ProxyVtFTj',
@@ -463,6 +486,20 @@ if IOS26:
         hasher.combine(anchor)
         return hasher.finalize()
     }'''))
+    # 17 ships a different (pre-public) analyzer with a few identically
+    # named actor operations. Route only public SpeechModule clients as a
+    # family (rewrite.cpp). AnalyzerInput and AnalysisContext stay native.
+    analyzer = '_$s6Speech0A8AnalyzerC'
+    FORCED.extend(analyzer + suffix for suffix in (
+        'Mn', 'Ma', 'N', '14cancelAnalysis6beforeySo6CMTimea_tF', '13volatileRangeSo06CMTimeD0aSgvg'))
+    FORCED.extend(analyzer + name + suffix for name in (
+        '34finalizeAndFinishThroughEndOfInputyyYaKF', '8finalize7throughySo6CMTimeaSg_tYaKF',
+        '10setContextyyAA08AnalysisD0CYaKF', '7contextAA15AnalysisContextCvg') for suffix in ('', 'Tu'))
+    REQUIRED_UI.update((analyzer + '7modules7optionsACSayAA0A6Module_pG_AC7OptionsVSgtcfC',
+                        analyzer + '5start13inputSequenceyx_tYaKs8SendableRzSciRzAA0B5InputV7ElementRtzlF',
+                        analyzer + '18cancelAndFinishNowyyYaFTu',
+                        '_$s6Speech13AnalyzerInputV6bufferACSo16AVAudioPCMBufferC_tcfC',
+                        '_CGImageCalculateContentHeadroom'))
     # Older SQLite lacks octet_length. Route open_v2 to a per-connection
     # adapter rather than a process-global SQLite auto-extension.
     FORCED.extend(['_sqlite3_open', '_sqlite3_open16', '_sqlite3_open_v2'])
@@ -484,6 +521,7 @@ if IOS26:
         ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
         ('EncoreBarBadge26', ['../tweak/ios17/compat/BarBadge26.swift'], 'UIKit', []),
         ('EncoreTabTrait26', ['../tweak/ios17/compat/TabTrait26.swift'], 'UIKit', []),
+        ('EncorePhotoSharing17', ['../tweak/ios17/compat/SharedAlbums17.swift'], '_PhotosUI_SwiftUI', []),
         ('EncorePickerActions17', ['../tweak/ios17/compat/PickerActions17.swift'], 'PhotosUI', []),
         ('EncoreGlassAccessories', ['../tweak/ios17/compat/GlassGeometry17.swift',
                                 '../tweak/ios17/compat/PropertyUpdates17.swift',
@@ -838,7 +876,7 @@ def main():
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     required_failures = []
     for name, error in failed:
-        if name in ('TypeNames17', 'E17Scroll', 'EncoreContactAccess', 'EncoreTranslationTask', 'EncoreTranslationSeam', 'EncoreLockFlags', 'EncoreEntityIndex17', '../tweak/ios17/compat/Glyph17.m', 'mobile/NewerInitializers.m', 'EncoreUIKitMore', 'EncoreTraits17', 'EncoreSidebar17', '../tweak/ios17/compat/TabGroup17.m', 'missing/uikit/UIKitClasses.m', 'EncoreStoreContent17', 'EncoreNativeTag17', 'EncoreMobileModifiers', 'EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
+        if name in ('TypeNames17', 'E17Scroll', 'EncoreContactAccess', 'EncoreTranslationTask', 'EncoreTranslationSeam', 'EncoreLockFlags', 'EncoreEntityIndex17', '../tweak/ios17/compat/Glyph17.m', 'mobile/NewerInitializers.m', 'EncoreUIKitMore', 'EncoreTraits17', 'EncoreSidebar17', '../tweak/ios17/compat/TabGroup17.m', 'missing/uikit/UIKitClasses.m', 'EncoreStoreContent17', 'EncoreNativeTag17', 'EncoreMobileModifiers', 'EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncorePhotoSharing17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
@@ -1040,7 +1078,7 @@ def main():
     print('not needed:', ' '.join(sorted(n for n in idle if n in objects)))
     (OUT / 'exports').write_text('\n'.join(have + [s for s in [*FORCED, *REPLACED.values(), *OWN, *STANDINS] if s not in have]) + '\n')
     (OUT / 'aliases').write_text(''.join('%s %s\n' % (a, b) for a, b in [*alias.items(), *((m, s) for s, m in thunks.items())] if b in have or b in REPLACED.values() or b in FORCED))
-    frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI _StoreKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit GameKit GameController NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio MusicKit DataDetection'.split()
+    frameworks = 'CoreLocation Foundation Combine UIKit CoreGraphics StoreKit AppIntents WidgetKit SwiftUI HealthKit AuthenticationServices Contacts CryptoKit AVFoundation CoreMedia ImageIO IOSurface VideoToolbox Metal QuartzCore Charts Translation AVKit Accessibility PencilKit PassKit Symbols Accelerate ExtensionFoundation CoreSpotlight Network Security _AppIntents_SwiftUI _AVKit_SwiftUI _AuthenticationServices_SwiftUI _MapKit_SwiftUI _StoreKit_SwiftUI MapKit VisionKit Vision CoreML LocalAuthentication UniformTypeIdentifiers CoreTransferable WebKit ShazamKit Photos JavaScriptCore SwiftData CoreData TipKit CoreText ActivityKit Intents MediaPlayer AudioToolbox CoreAudio CoreVideo QuickLook PhotosUI ContactsUI EventKit UserNotifications BackgroundTasks CoreBluetooth SpriteKit SceneKit ARKit RealityKit _PhotosUI_SwiftUI GameKit GameController NaturalLanguage Speech CloudKit CoreMotion CoreImage AVFAudio MusicKit DataDetection'.split()
     link = ['xcrun', 'swiftc', '-sdk', SDK, '-target', TARGET, '-emit-library', '-o', OUT / 'EncoreApps17.dylib', *[objects[n] for n in sorted(use)],
             '-Xlinker', '-install_name', '-Xlinker', '/usr/lib/EncoreApps16.dylib', '-Xlinker', '-exported_symbols_list', '-Xlinker', OUT / 'exports', '-Xlinker', '-alias_list', '-Xlinker', OUT / 'aliases',
             '-Xlinker', '-dead_strip', '-Xlinker', '-dead_strip_dylibs', '-lc++', '-licucore', *(f for n in frameworks for f in ('-Xlinker', '-weak_framework', '-Xlinker', n))]

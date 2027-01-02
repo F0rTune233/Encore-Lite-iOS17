@@ -20,7 +20,11 @@ NATIVE = {
     '_$s' + module + str(len(name)) + name + suffix
     for module, kinds in PLATFORM.items()
     for suffix, names in kinds.items() for name in names.split()
-} | {'_$s17_StoreKit_SwiftUI012SubscriptionA4ViewVMn',
+} | {
+     # The selected-image / subtitle command constructor is native on 17.0.
+     # Recreating it as a method gives the wrong ownership convention.
+     '_$sSo9UICommandC5UIKitE5title8subtitle5image13selectedImage6action12propertyList10alternates20discoverabilityTitle10attributes5stateABSS_SSSgSo7UIImageCSgAQ10ObjectiveC8SelectorVypSgSaySo0A9AlternateCGANSo23UIMenuElementAttributesVSo0tU5StateVtcfC',
+     '_$s17_StoreKit_SwiftUI012SubscriptionA4ViewVMn',
      '_$s7SwiftUI4ViewP010_StoreKit_aB0E24productDescriptionHiddenyQrSbF',
      '_$s7SwiftUI4ViewP010_StoreKit_aB0E012subscriptionD20PickerItemBackgroundyQrqd__AA10ShapeStyleRd__lF',
      '_$s7SwiftUI4ViewPAAE21springLoadingBehavioryQrAA06SpringeF0VF',

@@ -499,6 +499,21 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
 
     std::set<std::string> directOverlays;
     std::unordered_set<std::string> forced = S.forced;
+#if ENCORE_SYSTEM == 17 && defined(ENCORE_IOS26)
+    // Early SpeechAnalyzer uses ModuleProtocol. Its object layout differs
+    // from the public SpeechModule actor. Keep existing clients native.
+    const bool publicAnalyzer = std::any_of(info.entries.begin(), info.entries.end(), [&](const Import &e) {
+        if (!eligible(e)) return false;
+        return starts(e.name, "_$s6Speech0A11Transcriber") || starts(e.name, "_$s6Speech0A6Module") ||
+               (starts(e.name, "_$s6Speech0A8AnalyzerC") && inExports(e.name) && !forced.count(e.name));
+    });
+    if (!publicAnalyzer) {
+        for (auto it = forced.begin(); it != forced.end();) {
+            if (starts(*it, "_$s6Speech0A8AnalyzerC")) it = forced.erase(it);
+            else ++it;
+        }
+    }
+#endif
     // Is there data in FinanceKit? Only a program that knows of bank data, new in iOS 17.4, gets the library's answer.
     if (std::none_of(info.entries.begin(), info.entries.end(), [](const Import &e) { return e.name == "_$s10FinanceKit0A5StoreC8DataTypeO09financialD0yA2EmFWC"; }))
         forced.erase("_$s10FinanceKit0A5StoreC15isDataAvailableySbAC0E4TypeOFZ");
@@ -573,6 +588,12 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         const std::string leaf = encore_library_leaf(e.library); const std::string &n = e.name;
         if (kSplitOverlays.count(leaf) && S.splitOverlaySymbols.count(n)) { if (e.weak) setWeak(data, e, false); continue; }
         if (std::string back = returnedTo(e); !back.empty()) { setOrdinal(data, e, overlayLeaf(back).empty() ? ordinalOf.at(back) : overlayOrdinal(back)); continue; }
+#if ENCORE_SYSTEM == 17 && defined(ENCORE_IOS26)
+        // Weak imports must use the same actor as the allocating initializer.
+        if (e.weak && publicAnalyzer && starts(n, "_$s6Speech0A8AnalyzerC") && forced.count(n) && inExports(n)) {
+            setOrdinal(data, e, compat); report.redirected++; continue;
+        }
+#endif
         if (e.weak) {
             if (e.library != S.compatPath && isSystem(e.library) && inExports(n) && !sys.has(e.library, n)) { setOrdinal(data, e, compat); report.redirected++; }
             else { std::string moved = movedProvider(e); if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; } }

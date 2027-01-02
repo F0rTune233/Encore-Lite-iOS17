@@ -73,6 +73,9 @@ EXPORT(void, AXOpenSettingsFeature, NSInteger feature, void (^done)(NSError *)) 
 // MARK: Pictures with more brightness than white: iOS 16 shows them in standard range
 
 EXPORT(bool, CGImageContainsImageSpecificToneMappingMetadata, CGImageRef image) { return false; }
+#if ENCORE_SYSTEM == 17
+#import "../../tweak/ios17/compat/ImageHeadroom17.inc"
+#else
 EXPORT(bool, CGImageShouldToneMap, CGImageRef image) { return false; }
 EXPORT(float, CGImageGetContentHeadroom, CGImageRef image) { return 1; }
 EXPORT(CGImageRef, CGImageCreateCopyWithContentHeadroom, float headroom, CGImageRef image) { return CGImageCreateCopy(image); }
@@ -80,6 +83,7 @@ EXPORT(CGImageRef, CGImageCreateWithContentHeadroom, float headroom, size_t widt
        CGDataProviderRef provider, const CGFloat *decode, bool interpolate, CGColorRenderingIntent intent) {
     return CGImageCreate(width, height, depth, pixel, row, space, info, provider, decode, interpolate, intent);
 }
+#endif
 EXPORT(bool, CGContextSetEDRTargetHeadroom, CGContextRef context, float headroom) { return false; }
 EXPORT(float, CGContextGetEDRTargetHeadroom, CGContextRef context) { return 1; }
 EXPORT(bool, CGContextDrawImageApplyingToneMapping, CGContextRef context, CGRect rect, CGImageRef image, int method, CFDictionaryRef options) {

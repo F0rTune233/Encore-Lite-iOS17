@@ -158,10 +158,46 @@ UIVisualEffect *encoreGlassBlur(BOOL clear) {
 // or change the hit testing of the host or any of its application views.
 static char encoreGlassRimKey;
 
+// A child can move without its effect container receiving layoutSubviews.
+// Observe only explicit members' layer geometry while attached, never a
+// whole window or a display timer. Release registrations on removal/reuse.
+static char encoreGlassMemberContext17;
+@interface EncoreGlassMemberWatch17 : NSObject
+@property(nonatomic, weak) UIView *container;
+@property(nonatomic, strong) CALayer *layer;
+@end
+@implementation EncoreGlassMemberWatch17
+- (instancetype)initWithLayer:(CALayer *)layer container:(UIView *)container {
+    if ((self = [super init])) {
+        _layer = layer;
+        _container = container;
+        for (NSString *key in @[@"position", @"bounds", @"transform", @"hidden", @"opacity"]) {
+            [layer addObserver:self forKeyPath:key options:0 context:&encoreGlassMemberContext17];
+        }
+        [container setNeedsLayout];
+    }
+    return self;
+}
+- (void)observeValueForKeyPath:(NSString *)key ofObject:(id)object change:(NSDictionary *)changes context:(void *)context {
+    if (context == &encoreGlassMemberContext17) [self.container setNeedsLayout];
+    else [super observeValueForKeyPath:key ofObject:object change:changes context:context];
+}
+- (void)dealloc {
+    for (NSString *key in @[@"position", @"bounds", @"transform", @"hidden", @"opacity"]) {
+        [_layer removeObserver:self forKeyPath:key context:&encoreGlassMemberContext17];
+    }
+    [_container setNeedsLayout];
+}
+@end
+
 @interface EncoreGlassRim17 : UIView
+@property(nonatomic, strong) EncoreGlassMemberWatch17 *membership;
 @property (nonatomic, strong) UIColor *wash;
 @property (nonatomic) BOOL clearGlass;
 @property (nonatomic) BOOL prominentGlass;
+@property (nonatomic) BOOL buttonGlass;
+@property (nonatomic, weak) UIButton *button;
+@property (nonatomic, strong) CALayer *tintLayer;
 @property (nonatomic) BOOL isContainer;
 @property (nonatomic) CGFloat containerSpacing;
 @property (nonatomic) BOOL suppressedContainerBlur;
@@ -175,7 +211,7 @@ static char encoreGlassRimKey;
 @property (nonatomic, strong) CALayer *outline;
 @property (nonatomic, strong) CAGradientLayer *highlight;
 @property (nonatomic, strong) CAGradientLayer *reflection;
-@property (nonatomic, strong) CAShapeLayer *bridges;
+@property (nonatomic, strong) CAGradientLayer *bridges;
 @property (nonatomic) BOOL retriedCorner;
 @property (nonatomic) BOOL accessoriesPending;
 @property (nonatomic, strong) UIGestureRecognizer *observer;
@@ -229,7 +265,10 @@ static char encoreGlassRimKey;
 }
 @end
 
-static void encoreGlassRects(UIView *container, UIView *root, NSMutableArray<NSValue *> *rects) {
+// A menu may contain glass actions and ordinary rows at the same time.
+// Only a pure group of glass controls should lose its panel backing.
+static BOOL encoreGlassRects(UIView *container, UIView *root, NSMutableArray<NSValue *> *rects) {
+    NSMutableArray<NSValue *> *plain = [NSMutableArray array];
     NSMutableArray<UIView *> *pending = [container.subviews mutableCopy];
     while (pending.count) {
         UIView *sub = pending.lastObject;
@@ -239,10 +278,26 @@ static void encoreGlassRects(UIView *container, UIView *root, NSMutableArray<NSV
             CGRect rect = [sub convertRect:sub.bounds toView:root];
             if (!CGRectIsEmpty(rect) && CGRectIntersectsRect(rect, root.bounds))
                 [rects addObject:[NSValue valueWithCGRect:rect]];
-        } else if (![sub isKindOfClass:UIScrollView.class]) {
-            [pending addObjectsFromArray:sub.subviews];
+        } else {
+            BOOL scroll = [sub isKindOfClass:UIScrollView.class];
+            if (scroll || [sub isKindOfClass:UILabel.class] || [sub isKindOfClass:UIControl.class]) {
+                CGRect rect = CGRectIntersection([sub convertRect:sub.bounds toView:root],root.bounds);
+                if (!CGRectIsEmpty(rect)) [plain addObject:[NSValue valueWithCGRect:rect]];
+            }
+            if (!scroll) [pending addObjectsFromArray:sub.subviews];
         }
     }
+    for (NSValue *row in plain) {
+        BOOL covered = NO;
+        for (NSValue *surface in rects) {
+            if (encoreGlassContainsRow17(surface.CGRectValue,row.CGRectValue)) {
+                covered = YES;
+                break;
+            }
+        }
+        if (!covered) return YES;
+    }
+    return NO;
 }
 
 // The spacing specifies a merge distance. Keep the actual controls and
@@ -395,6 +450,41 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
 #endif
 }
 
+// Observe UIKit's own button press lifecycle. The effect view remains
+// noninteractive, and no app target, handler, transform or tint is replaced.
+- (void)buttonPress:(UIButton *)sender {
+    if (sender != self.button || !sender.enabled || !self.window) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:UIAccessibilityIsReduceMotionEnabled() || !UIView.areAnimationsEnabled];
+    [CATransaction setAnimationDuration:0.08];
+    self.highlight.opacity = self.prominentGlass ? 0.28 : 0.18;
+    [CATransaction commit];
+}
+- (void)buttonRelease:(UIButton *)sender {
+    if (sender != self.button) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:UIAccessibilityIsReduceMotionEnabled() || !UIView.areAnimationsEnabled];
+    [CATransaction setAnimationDuration:0.20];
+    self.highlight.opacity = 0;
+    [CATransaction commit];
+}
+- (void)attachButton:(UIButton *)button {
+    if (self.button == button) return;
+    UIControlEvents down = UIControlEventTouchDown | UIControlEventTouchDragEnter;
+    UIControlEvents up = UIControlEventTouchUpInside | UIControlEventTouchUpOutside |
+                         UIControlEventTouchCancel | UIControlEventTouchDragExit;
+    [self.button removeTarget:self action:@selector(buttonPress:) forControlEvents:down];
+    [self.button removeTarget:self action:@selector(buttonRelease:) forControlEvents:up];
+    self.button = button;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [self.highlight removeAnimationForKey:@"opacity"];
+    self.highlight.opacity = 0;
+    [CATransaction commit];
+    [button addTarget:self action:@selector(buttonPress:) forControlEvents:down];
+    [button addTarget:self action:@selector(buttonRelease:) forControlEvents:up];
+}
+
 - (void)scheduleAccessories {
     if (self.accessoriesPending || !self.host || !encoreUsesGlass17()) return;
     self.accessoriesPending = YES;
@@ -408,8 +498,24 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
         }
     });
 }
+- (void)refreshMembership {
+    EncoreGlassRim17 *group = nil;
+    if (self.window && encoreUsesGlass17()) {
+        for (UIView *v = self.host.superview; v && ![v isKindOfClass:UIScrollView.class]; v = v.superview) {
+            if (![v isKindOfClass:UIVisualEffectView.class]) continue;
+            EncoreGlassRim17 *outer = objc_getAssociatedObject(v, &encoreGlassRimKey);
+            if (outer.isContainer) group = outer;
+            if (outer) break;
+        }
+    }
+    if (!group) self.membership = nil;
+    else if (self.membership.container != group)
+        self.membership = [[EncoreGlassMemberWatch17 alloc] initWithLayer:self.host.layer container:group];
+}
 - (void)didMoveToWindow {
     [super didMoveToWindow];
+    [self refreshMembership];
+    if (!self.window) [self attachButton:nil];
     [self setNeedsLayout];
     [self scheduleAccessories];
 }
@@ -441,13 +547,21 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
         return;
     }
     [self scheduleAccessories];
+    [self refreshMembership];
+    if (self.buttonGlass) {
+        UIView *owner = window && !coversPage ? host.superview : nil;
+        while (owner && ![owner isKindOfClass:UIButton.class]) owner = owner.superview;
+        [self attachButton:(UIButton *)owner];
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.tintLayer.hidden = YES;
     self.bridges.hidden = YES;
+    [CATransaction commit];
     if (self.isContainer && host) {
-        // A container only merges its children. Page-sized member effects
-        // supply their own backing, while distant controls leave gaps clear.
         NSMutableArray<NSValue *> *children = [NSMutableArray array];
-        encoreGlassRects(host.contentView, self, children);
-        if (children.count) {
+        BOOL hasRows = encoreGlassRects(host.contentView, self, children);
+        if (children.count && !hasRows) {
             if (!self.suppressedContainerBlur) {
                 self.suppressedContainerBlur = YES;
                 encoreSetVisualEffectRaw17(host, nil);
@@ -460,15 +574,32 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
             wash.colors = nil;
             self.edge.hidden = self.highlight.hidden = self.reflection.hidden = YES;
             if (children.count > 1 && self.containerSpacing > 0) {
-                if (!self.bridges) {
-                    self.bridges = [CAShapeLayer layer];
-                    [self.layer addSublayer:self.bridges];
+                UIBezierPath *path = encoreGlassBridges(children, self.containerSpacing);
+                CGRect span = path.bounds;
+                if (!CGRectIsEmpty(span) && !CGRectIsInfinite(span)) {
+                    if (!self.bridges) {
+                        self.bridges = [CAGradientLayer layer];
+                        self.bridges.mask = [CAShapeLayer layer];
+                        self.bridges.locations = @[@0, @0.46, @1];
+                        [self.layer addSublayer:self.bridges];
+                    }
+                    // Confine the mask to the actual joins. Distant controls
+                    // keep the uncovered part of a container transparent.
+                    [path applyTransform:CGAffineTransformMakeTranslation(-span.origin.x, -span.origin.y)];
+                    self.bridges.frame = span;
+                    CAShapeLayer *shape = (CAShapeLayer *)self.bridges.mask;
+                    shape.frame = self.bridges.bounds;
+                    shape.path = path.CGPath;
+                    BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+                    BOOL high = self.traitCollection.accessibilityContrast == UIAccessibilityContrastHigh;
+                    BOOL reduced = UIAccessibilityIsReduceTransparencyEnabled();
+                    EncoreSheetPalette17 paint = encoreSheetPalette17(dark,high,reduced);
+                    CGFloat alpha = reduced ? 1 : (high ? 0.88 : 0.68);
+                    self.bridges.colors = @[(id)[UIColor colorWithWhite:paint.top alpha:alpha].CGColor,
+                        (id)[UIColor colorWithWhite:paint.center alpha:alpha].CGColor,
+                        (id)[UIColor colorWithWhite:paint.bottom alpha:alpha].CGColor];
+                    self.bridges.hidden = NO;
                 }
-                self.bridges.frame = self.bounds;
-                self.bridges.path = encoreGlassBridges(children, self.containerSpacing).CGPath;
-                self.bridges.fillColor = [UIColor.secondarySystemBackgroundColor colorWithAlphaComponent:
-                    UIAccessibilityIsReduceTransparencyEnabled() ? 1 : 0.7].CGColor;
-                self.bridges.hidden = NO;
             }
             [CATransaction commit];
             encoreMaybeDumpGlassTree17(self);
@@ -489,11 +620,11 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     UIColor *ink = (dark || self.prominentGlass) ? UIColor.whiteColor : UIColor.blackColor;
     UIColor *base = [UIColor colorWithWhite:dark ? (panel ? 0.14 : 0.16) : 0.96 alpha:1];
     UIColor *tint = [self.wash resolvedColorWithTraitCollection:self.traitCollection];
-    CGFloat amount = self.clearGlass ? 0.14 : 0.24;
     CAGradientLayer *wash = (CAGradientLayer *)self.layer;
     // Inside UIButton's _UISystemBackgroundView, UIKit owns the exact cornerStyle
     // (.capsule, .large, .medium). Never override host.layer.cornerRadius there.
-    BOOL inSystemBg = host.superview && [NSStringFromClass(host.superview.class) containsString:@"Background"];
+    BOOL inSystemBg = self.button != nil ||
+        (host.superview && [NSStringFromClass(host.superview.class) containsString:@"Background"]);
     if (cover || inSystemBg || host.layer.mask ||
         (self.appliedDefaultCorner && host.layer.cornerRadius != self.appliedCornerRadius)) {
         [self restoreHostGeometry];
@@ -558,10 +689,12 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     self.edge.frame = self.frame;
     self.outline.frame = self.edge.bounds;
     self.highlight.frame = self.bounds;
-    self.outline.borderWidth = high ? 1.5 : 0.85;
+    // Give standalone menus the same fine edge as a presented sheet.
+    // A constant point width looked heavy on a 3x display.
+    self.outline.borderWidth = panel ? (high ? 1 : pixel) : (high ? 1.5 : 0.85);
     self.reflection.frame = self.bounds;
     self.reflection.hidden = cover || reduceTransparency;
-    self.reflection.colors = @[(id)[UIColor.whiteColor colorWithAlphaComponent:self.clearGlass ? 0.12 : 0.19].CGColor,
+    self.reflection.colors = @[(id)[UIColor.whiteColor colorWithAlphaComponent:panel ? 0.055 : (self.clearGlass ? 0.12 : 0.19)].CGColor,
         (id)[UIColor.whiteColor colorWithAlphaComponent:0.0].CGColor];
     wash.startPoint = CGPointMake(0.5, 0);
     wash.endPoint = CGPointMake(0.5, 1);
@@ -572,9 +705,21 @@ static void encoreMaybeDumpGlassTree17(UIView *anchor) {
     wash.backgroundColor = [base colorWithAlphaComponent:baseAlpha].CGColor;
     CGFloat topSpec = self.prominentGlass ? 0.19 : (panel ? (dark ? 0.06 : 0.12) : (self.clearGlass ? 0.06 : 0.10));
     CGFloat botCaustic = self.prominentGlass ? 0.22 : (panel ? (dark ? 0.06 : 0.10) : (dark ? 0.10 : 0.16));
+    // Tint the whole material, not just the first gradient stop. Keep
+    // dynamic colors alive across contrast and transparency changes.
+    if (tint && !cover) {
+        if (!self.tintLayer) {
+            self.tintLayer = [CALayer layer];
+            [wash insertSublayer:self.tintLayer atIndex:0];
+        }
+        self.tintLayer.hidden = NO;
+        self.tintLayer.frame = self.bounds;
+        self.tintLayer.backgroundColor = tint.CGColor;
+        self.tintLayer.opacity = self.clearGlass ? 0.15 : 0.25;
+    }
     wash.locations = @[@0, @0.23, @0.78, @1];
     wash.colors = (cover || reduceTransparency) ? nil : @[(id)[UIColor.whiteColor colorWithAlphaComponent:topSpec].CGColor,
-                    (id)[tint ?: UIColor.whiteColor colorWithAlphaComponent:tint ? amount * CGColorGetAlpha(tint.CGColor) : 0.04].CGColor,
+                    (id)[UIColor.whiteColor colorWithAlphaComponent:self.clearGlass ? 0.01 : 0.04].CGColor,
                     (id)[UIColor.blackColor colorWithAlphaComponent:dark ? 0.10 : 0.04].CGColor,
                     (id)[UIColor.whiteColor colorWithAlphaComponent:botCaustic].CGColor];
     id glint = (id)[UIColor.whiteColor colorWithAlphaComponent:self.prominentGlass ? 0.85 : (dark ? 0.64 : 0.88)].CGColor;
@@ -606,7 +751,7 @@ void encoreNudgeGlassRim17(void *viewPtr) {
     if (rim) [rim setNeedsLayout];
 }
 
-void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing, BOOL prominent) {
+void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color, BOOL clear, BOOL interactive, BOOL container, CGFloat spacing, BOOL prominent, BOOL button) {
     if (!host) return;
     if (enabled && !encoreUsesGlass17()) interactive = NO;
     EncoreGlassRim17 *rim = objc_getAssociatedObject(host, &encoreGlassRimKey);
@@ -617,6 +762,8 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
     }
     if (!enabled) {
         if (rim) {
+            rim.membership = nil;
+            [rim attachButton:nil];
             [rim restoreHostGeometry];
             if (encoreUsesGlass17()) encoreGlassAccessories17(host, NO);
             [rim.edge removeFromSuperlayer];
@@ -645,8 +792,13 @@ void encoreUpdateGlassRim(UIVisualEffectView *host, BOOL enabled, UIColor *color
         rim.observer = press;
     }
     rim.wash = [color isKindOfClass:UIColor.class] ? color : nil;
+    // The public setter has just restored UIKit's real blur. Re-evaluate
+    // suppression even if the previous configuration also had members.
+    rim.suppressedContainerBlur = NO;
     rim.clearGlass = clear;
     rim.prominentGlass = prominent;
+    rim.buttonGlass = button && encoreUsesGlass17();
+    if (!rim.buttonGlass) [rim attachButton:nil];
     rim.isContainer = container;
     rim.containerSpacing = spacing;
     [rim setNeedsLayout];
@@ -832,9 +984,13 @@ void encoreDecorateSheet17(id controllerObj) {
     rim.isPopover = popover || style == UIModalPresentationPopover ||
         CGRectGetMaxY(rect) < CGRectGetMaxY(window.bounds) - 1.0 / window.screen.scale;
     rim.sheetCornerRadius = rounded ? host.layer.cornerRadius : preferred;
+    // An empty effect view can hold just the header controls. In that
+    // state it contributes no material to the rest of a standard sheet.
+    BOOL ownsMaterial = [host isKindOfClass:UIVisualEffectView.class] &&
+        ((UIVisualEffectView *)host).effect != nil;
     rim.paintsBacking = encoreSheetNeedsBacking17(style == UIModalPresentationCustom,
         sheet || popover || style == UIModalPresentationPageSheet || style == UIModalPresentationFormSheet ||
-        style == UIModalPresentationPopover, [host isKindOfClass:UIVisualEffectView.class]);
+        style == UIModalPresentationPopover, ownsMaterial);
     rim.content = content;
     rim.hidden = NO;
     if (rim.superview != host) {
@@ -1158,7 +1314,7 @@ static void encoreLayoutBar17(UIView *bar) {
         if (i == plates.count) {
             EncoreBarPlate17 *plate = [[EncoreBarPlate17 alloc] initWithEffect:encoreGlassBlur(NO)];
             [plates addObject:plate];
-            encoreUpdateGlassRim(plate, YES, nil, NO, NO, NO, 0, NO);
+            encoreUpdateGlassRim(plate, YES, nil, NO, NO, NO, 0, NO, NO);
             EncoreGlassRim17 *rim = objc_getAssociatedObject(plate, &encoreGlassRimKey);
             rim.externalStroke = YES;
         }
@@ -1606,7 +1762,7 @@ static void encoreEnableTabBarLayoutHook17(void) {
     glass.clipsToBounds = YES;
     glass.layer.cornerCurve = kCACornerCurveContinuous;
     glass.layer.cornerRadius = 22;
-    encoreUpdateGlassRim(glass, YES, nil, NO, NO, NO, 0, NO);
+    encoreUpdateGlassRim(glass, YES, nil, NO, NO, NO, 0, NO, NO);
     self.translatesAutoresizingMaskIntoConstraints = NO;
     encoreMarkTabShelf17(self);
     [root addSubview:self];

@@ -82,8 +82,20 @@ import UIKit
     let glass = UIGlassEffect(style: .regular)
     glass.isInteractive = true
     glass.tintColor = .systemBlue
-    let host = UIVisualEffectView(effect: UIGlassContainerEffect())
-    host.contentView.addSubview(UIVisualEffectView(effect: glass))
+    let group = UIGlassContainerEffect()
+    group.spacing = 12
+    let host = UIVisualEffectView(effect: group)
+    host.frame = CGRect(x: 0, y: 0, width: 196, height: 126)
+    let member = UIVisualEffectView(effect: glass)
+    member.frame = CGRect(x: 10, y: 8, width: 52, height: 32)
+    host.contentView.addSubview(member)
+    let action = UIButton(configuration: .prominentClearGlass(), primaryAction: nil)
+    action.frame = CGRect(x: 70, y: 8, width: 84, height: 32)
+    action.setTitle("Details", for: .normal)
+    host.contentView.addSubview(action)
+    let row = UILabel(frame: CGRect(x: 12, y: 58, width: 168, height: 40))
+    row.text = "Menu content"
+    host.contentView.addSubview(row)
     return host
 }
 

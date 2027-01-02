@@ -1,5 +1,5 @@
 // What SwiftData gained with iOS 18, for the SwiftData iOS 17 has: Schema.Index and Unique, history, the author of changes and
-// containers made from any configuration. The history types are those of shims/swiftdata/Newer.swift; there is no history to read.
+// containers made from any configuration. The history types are those of shims/swiftdata/Newer.swift; 17.0 has no public history driver.
 // Stores an app writes itself are not here: iOS 17.0 has a DataStore of its own, with other requirements.
 import Foundation
 import ObjectiveC
@@ -163,8 +163,14 @@ extension ModelContext {
         }
         set { objc_setAssociatedObject(self, &editingKey, Box(newValue), .OBJC_ASSOCIATION_RETAIN) }
     }
-    public func fetchHistory<T>(_ descriptor: HistoryDescriptor<T>) throws -> [T] where T: HistoryTransaction { [] }
-    public func deleteHistory<T>(_ descriptor: HistoryDescriptor<T>) throws where T: HistoryTransaction {}
+    // Empty history is a meaningful result to sync clients. Never mark a
+    // fetch or purge successful when 17 cannot open the transaction log.
+    public func fetchHistory<T>(_ descriptor: HistoryDescriptor<T>) throws -> [T] where T: HistoryTransaction {
+        throw DataStoreError.unsupportedFeature
+    }
+    public func deleteHistory<T>(_ descriptor: HistoryDescriptor<T>) throws where T: HistoryTransaction {
+        throw DataStoreError.unsupportedFeature
+    }
 }
 
 public protocol EncoreDataStore: AnyObject {}
@@ -189,7 +195,11 @@ extension ModelConfiguration: DataStoreConfiguration {
 
 extension ModelContainer {
     private static func known(_ configurations: [any DataStoreConfiguration]) throws -> [ModelConfiguration] {
-        try configurations.map { guard let one = $0 as? ModelConfiguration else { throw DataStoreError.unsupportedFeature }; return one }
+        try configurations.map {
+            guard let one = $0 as? ModelConfiguration else { throw DataStoreError.unsupportedFeature }
+            try one.validate()
+            return one
+        }
     }
     public convenience init(for forTypes: any PersistentModel.Type..., configurations: any DataStoreConfiguration...) throws {
         try self.init(for: Schema(forTypes), migrationPlan: nil, configurations: Self.known(configurations))
