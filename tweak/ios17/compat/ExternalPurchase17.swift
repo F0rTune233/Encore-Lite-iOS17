@@ -178,28 +178,36 @@ private func encoreStoreKitJSON17(_ data: Data) -> [String: Any] {
 extension AppTransaction {
     // Returning an empty Swift String instead of falling through to a zero stand-in
     // prevents NULL-pointer String dereferences when callers compare appTransactionID.
-    @_silgen_name("$s8StoreKit14AppTransactionV03appD2IDSSvg")
     public var encoreAppTransactionID17: String {
-        (encoreStoreKitJSON17(jsonRepresentation)["appTransactionId"] as? String) ?? ""
+        @_silgen_name("$s8StoreKit14AppTransactionV03appD2IDSSvg")
+        get {
+            (encoreStoreKitJSON17(jsonRepresentation)["appTransactionId"] as? String) ?? ""
+        }
     }
 }
 
 extension Transaction {
-    @_silgen_name("$s8StoreKit11TransactionV12priceStorageSo9NSDecimalaSgvg")
     public var encorePriceStorage17: Decimal? {
-        guard let number = encoreStoreKitJSON17(jsonRepresentation)["price"] as? NSNumber else { return nil }
-        return number.decimalValue / 1000
+        @_silgen_name("$s8StoreKit11TransactionV12priceStorageSo9NSDecimalaSgvg")
+        get {
+            guard let number = encoreStoreKitJSON17(jsonRepresentation)["price"] as? NSNumber else { return nil }
+            return number.decimalValue / 1000
+        }
     }
 
-    @_silgen_name("$s8StoreKit11TransactionV15currencyStorage10Foundation6LocaleV8CurrencyVSgvg")
     public var encoreCurrencyStorage17: Locale.Currency? {
-        (encoreStoreKitJSON17(jsonRepresentation)["currency"] as? String).map { Locale.Currency($0) }
+        @_silgen_name("$s8StoreKit11TransactionV15currencyStorage10Foundation6LocaleV8CurrencyVSgvg")
+        get {
+            (encoreStoreKitJSON17(jsonRepresentation)["currency"] as? String).map { Locale.Currency($0) }
+        }
     }
 
-    @_silgen_name("$s8StoreKit11TransactionV15billingPlanTypeAA7ProductV16SubscriptionInfoV07BillingeF0VSgvg")
     public var encoreBillingPlanType17: Product.SubscriptionInfo.EncoreExternalPurchase17::BillingPlanType? {
-        (encoreStoreKitJSON17(jsonRepresentation)["billingPlanType"] as? String).map {
-            Product.SubscriptionInfo.EncoreExternalPurchase17::BillingPlanType(rawValue: $0)
+        @_silgen_name("$s8StoreKit11TransactionV15billingPlanTypeAA7ProductV16SubscriptionInfoV07BillingeF0VSgvg")
+        get {
+            (encoreStoreKitJSON17(jsonRepresentation)["billingPlanType"] as? String).map {
+                Product.SubscriptionInfo.EncoreExternalPurchase17::BillingPlanType(rawValue: $0)
+            }
         }
     }
 }

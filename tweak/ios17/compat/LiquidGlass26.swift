@@ -927,8 +927,6 @@ extension EnvironmentValues {
         set { self[VerticalBarEdge17.self] = newValue }
     }
     public var toolbarVerticalEdge: HorizontalEdge? { encoreVerticalBarEdge }
-    @_silgen_name("$s7SwiftUI17EnvironmentValuesVAAE19toolbarVerticalEdgeAA010HorizontalG0OSgvg")
-    public var encoreToolbarVerticalEdgeExt17: HorizontalEdge? { encoreVerticalBarEdge }
 }
 
 // Flatten only our own modifiers. Applying sharedBackgroundVisibility,

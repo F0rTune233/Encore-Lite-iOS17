@@ -14,8 +14,10 @@ extension PreferenceKey {
 
 // Returning Optional<Int>.none prevents a zero stand-in from being misread as .some(0).
 extension DynamicProperty {
-    @_silgen_name("$s7SwiftUI15DynamicPropertyPAAE20_propertyStorageSizeSiSgvgZ")
-    public static var encorePropertyStorageSize17: Int? { nil }
+    public static var encorePropertyStorageSize17: Int? {
+        @_silgen_name("$s7SwiftUI15DynamicPropertyPAAE20_propertyStorageSizeSiSgvgZ")
+        get { nil }
+    }
 }
 
 extension ToolbarItemPlacement {
