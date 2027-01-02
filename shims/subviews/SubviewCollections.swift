@@ -98,7 +98,25 @@ public protocol ContainerValueKey {
     static var defaultValue: Value { get }
 }
 
+private enum RowTag17<T: Hashable> {}
 public struct ContainerValues {
+    // A tag can itself be Optional.none. Preserve the distinction between
+    // an explicit nil tag and no tag of this type.
+    public func tag<V: Hashable>(for type: V.Type) -> V? {
+        guard let stored = storage[ObjectIdentifier(RowTag17<V>.self)] else { return nil }
+        return stored as? V
+    }
+    public func hasTag<V: Hashable>(_ tag: V) -> Bool {
+        guard let stored = self.tag(for: V.self) else { return false }
+        return stored == tag
+    }
+    mutating func storeTag17<V: Hashable>(_ tag: V, optional: Bool) {
+        storage[ObjectIdentifier(RowTag17<V>.self)] = tag as Any
+        if optional {
+            storage[ObjectIdentifier(RowTag17<V?>.self)] = Optional.some(tag) as Any
+        }
+    }
+
     private var storage = [ObjectIdentifier: Any]()
     public subscript<Key: ContainerValueKey>(key: Key.Type) -> Key.Value {
         get { storage[ObjectIdentifier(key)] as? Key.Value ?? Key.defaultValue }
@@ -109,6 +127,28 @@ public struct ContainerValues {
 private struct ElementTraits: _ViewTraitKey {
     static var defaultValue: ContainerValues { ContainerValues() }
 }
+
+#if ENCORE_IOS26
+private struct TagRoot17<Value: Hashable>: _VariadicView_MultiViewRoot {
+    let tag: Value
+    let optional: Bool
+    private func tagged(_ child: _VariadicView.Children.Element) -> some View {
+        var values = child[ElementTraits.self]
+        values.storeTag17(tag, optional: optional)
+        return child._trait(ElementTraits.self, values)
+    }
+    func body(children: _VariadicView.Children) -> some View {
+        ForEach(children) { child in tagged(child) }
+    }
+}
+
+@_silgen_name("encoreContainerTag17")
+@MainActor public func containerTag17<Content: View, Value: Hashable>(
+    _ content: Content, _ value: Value, _ includeOptional: Bool
+) -> AnyView {
+    AnyView(_VariadicView.Tree(TagRoot17(tag: value, optional: includeOptional)) { content })
+}
+#endif
 
 private struct MergeContainerValueRoot<Value>: _VariadicView_MultiViewRoot {
     let keyPath: WritableKeyPath<ContainerValues, Value>

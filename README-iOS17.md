@@ -7,7 +7,7 @@ are included.
 
 ## Current build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.64** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.65** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. Page coverage is relative to the window safe area. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
@@ -19,7 +19,7 @@ system alarm on 17.0 and reports this explicitly.
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.64](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.64) is
+[v0.5.7-ios17.0-ios26.65](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.65) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 The companion AppSync Unified RootHide package is
@@ -27,6 +27,18 @@ The companion AppSync Unified RootHide package is
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.65
+
+- Construct SwiftUI rows and collapsible sections with their actual view types. Defer leaf builders
+  until SwiftUI requests their bodies. This targets a launch crash while enumerating subviews.
+- Provide typed container tags, Equatable preference comparisons, the principal toolbar position and
+  a real result type for list margins. On 17.0, margins use the scroll container and can affect adjacent sections.
+- Decline wildcard-only continued processing registrations before reaching the iOS 17 scheduler.
+  Ordinary tasks and explicitly listed identifiers still use the system scheduler.
+- Adopt UIInteraction for the capture bridge. iOS 17.0 has no native capture button event source.
+
+Reapply compatibility to previously adapted apps and their extensions to replace old placeholder bindings.
 
 ## What changed in ios26.64
 

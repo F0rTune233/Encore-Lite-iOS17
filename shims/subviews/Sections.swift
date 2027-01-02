@@ -6,7 +6,13 @@ import SwiftUI
 
 private typealias Part = (view: any View, values: ContainerValues)
 
-private protocol EncoreExpandable { @MainActor func encoreParts(_ values: ContainerValues) -> [Part] }
+private protocol EncoreExpandable {
+    static var needsStructure17: Bool { get }
+    @MainActor func encoreParts(_ values: ContainerValues) -> [Part]
+}
+extension EncoreExpandable {
+    fileprivate static var needsStructure17: Bool { true }
+}
 private protocol EncoreValueWriter { func encoreWrite(_ values: inout ContainerValues) }
 
 @MainActor private func parts(_ view: Any, _ values: ContainerValues) -> [Part] {
@@ -22,9 +28,26 @@ extension TupleView: EncoreExpandable {
         return parts(value, values)
     }
 }
+// Evaluate leaf rows during SwiftUI's body pass, not while the parent is
+// constructing its subview collection. Structural builders still have to
+// expose their rows, section boundaries and container value writers.
+private struct DeferredRow17<Element, Row: View>: View {
+    let element: Element
+    let builder: (Element) -> Row
+    var body: Row { builder(element) }
+}
+
 extension ForEach: EncoreExpandable where Content: View {
     @MainActor fileprivate func encoreParts(_ values: ContainerValues) -> [Part] {
-        data.flatMap { element in parts(content(element), values) }
+        if Content.self == EmptyView.self { return [] }
+        let build = content
+        let structural = (Content.self as? any EncoreExpandable.Type)?.needsStructure17 ?? false
+        if structural || Content.self is any SectionSource.Type {
+            return data.flatMap { element in parts(build(element), values) }
+        }
+        return data.map { element in
+            (view: DeferredRow17(element: element, builder: build), values: values)
+        }
     }
 }
 extension Group: EncoreExpandable where Content: View {
@@ -51,7 +74,26 @@ extension _ContainerValueWritingModifier: EncoreValueWriter {
     fileprivate func encoreWrite(_ values: inout ContainerValues) { values[keyPath: keyPath] = value }
 }
 extension ModifiedContent: EncoreExpandable where Content: View, Modifier: ViewModifier {
+    private static var writesTag17: Bool {
+        let kind = String(reflecting: Modifier.self)
+        return kind.contains("._TagTraitWritingModifier<") ||
+            (kind.contains("._TraitWritingModifier<") && kind.contains(".TagValueTraitKey<"))
+    }
+    fileprivate static var needsStructure17: Bool { Modifier.self is any EncoreValueWriter.Type || writesTag17 }
     @MainActor fileprivate func encoreParts(_ values: ContainerValues) -> [Part] {
+        if Self.writesTag17 {
+            // ForEach(subviews:) runs before the variadic tree is resolved.
+            // Read only the typed tag fields and retain the original modifier
+            // so native selection still sees the same value.
+            var tagged = values
+            let mirror = Mirror(reflecting: modifier)
+            if let value = mirror.descendant("tag") as? any Hashable {
+                tagged.storeTag17(value, optional: mirror.descendant("includeOptional") as? Bool ?? false)
+            } else if let value = mirror.descendant("value", "tagged") as? any Hashable {
+                tagged.storeTag17(value, optional: false)
+            }
+            return [(self, tagged)]
+        }
         guard let writer = modifier as? any EncoreValueWriter else { return [(self, values)] }
         var values = values
         writer.encoreWrite(&values)

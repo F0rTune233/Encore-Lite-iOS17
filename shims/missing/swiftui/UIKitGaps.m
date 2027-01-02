@@ -34,24 +34,45 @@ __attribute__((visibility("default")))
 #endif
 
 // MARK: - AVCaptureEventInteraction
-// iOS 16 and 17.0/17.1 deliver no capture button events: the interaction attaches to its view and never calls its handlers.
+// UIView checks formal UIInteraction conformance before sending any
+// callbacks. Merely implementing the two movement selectors is insufficient.
+#if !defined(ENCORE_CAPTURE_TEST)
+#import <UIKit/UIInteraction.h>
+#endif
+typedef void (^EncoreCaptureHandler)(id);
+static BOOL captureSoundDisabled17;
 
 RUNTIME(AVCaptureEventInteraction)
-@interface EncoreCaptureEventInteraction : NSObject
-@property (nonatomic, weak, readonly) id view;
+@interface EncoreCaptureEventInteraction : NSObject <UIInteraction>
+@property (nonatomic, weak, readonly) UIView *view;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
+@property (nonatomic, copy) EncoreCaptureHandler primaryHandler;
+@property (nonatomic, copy) EncoreCaptureHandler secondaryHandler;
 @end
 
 @implementation EncoreCaptureEventInteraction
-- (instancetype)initWithEventHandler:(id)handler {
-    if ((self = [super init])) _enabled = YES;
++ (BOOL)defaultCaptureSoundDisabled {
+    @synchronized (self) { return captureSoundDisabled17; }
+}
++ (void)setDefaultCaptureSoundDisabled:(BOOL)disabled {
+    @synchronized (self) { captureSoundDisabled17 = disabled; }
+}
+- (instancetype)init { return [self initWithPrimaryEventHandler:nil secondaryEventHandler:nil]; }
+- (instancetype)initWithEventHandler:(EncoreCaptureHandler)handler {
+    return [self initWithPrimaryEventHandler:handler secondaryEventHandler:handler];
+}
+- (instancetype)initWithPrimaryEventHandler:(EncoreCaptureHandler)primary secondaryEventHandler:(EncoreCaptureHandler)secondary {
+    if ((self = [super init])) {
+        _enabled = YES;
+        _primaryHandler = [primary copy];
+        _secondaryHandler = [secondary copy];
+    }
     return self;
 }
-- (instancetype)initWithPrimaryEventHandler:(id)primary secondaryEventHandler:(id)secondary {
-    return [self initWithEventHandler:primary];
+- (void)willMoveToView:(UIView *)view {
+    if (_view != view) _view = nil;
 }
-- (void)willMoveToView:(id)view {}
-- (void)didMoveToView:(id)view { _view = view; }
+- (void)didMoveToView:(UIView *)view { _view = view; }
 @end
 
 // MARK: - Methods on classes defined elsewhere

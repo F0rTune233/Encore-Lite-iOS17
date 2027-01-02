@@ -116,6 +116,16 @@ jobs:
           xcrun swiftc -parse-as-library "$RUNNER_TEMP/TabSettings.swift" -o "$RUNNER_TEMP/check-settings"
           "$RUNNER_TEMP/check-settings"
 
+      - name: Test SwiftUI row lifetimes, background registration and capture interactions
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          python3 tests/mobile/CheckCollectionFactories17.py
+          xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation tests/mobile/ContinuedTask17.m -o "$RUNNER_TEMP/check-continued"
+          "$RUNNER_TEMP/check-continued"
+          xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation tests/mobile/CaptureInteraction17.m -o "$RUNNER_TEMP/check-capture"
+          "$RUNNER_TEMP/check-capture"
+
       - name: Test iOS 17 catalog, mesh, glyphs, entity indexing and inventory
         timeout-minutes: 6
         run: |

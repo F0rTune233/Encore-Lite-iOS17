@@ -273,6 +273,24 @@ CAMERA_CASES = {'_$s19LockedCameraCapture0abC7ManagerC20SessionContentUpdateO' +
     '7removedyAE10Foundation3URLV_tcAEmFWC')}
 REQUIRED_UI = {
     *CAMERA_CASES,
+    '_$s7SwiftUI4ViewP07_AVKit_aB0E20onCameraCaptureEvent9isEnabled13primaryAction09secondaryL0QrSb_ySo09AVCaptureH0CcyAJctF',
+    '_$s7SwiftUI4ViewP07_AVKit_aB0E20onCameraCaptureEvent9isEnabled13primaryAction09secondaryL0QrSb_ySo09AVCaptureH0CcyAJctFQOMQ',
+    '_$s7SwiftUI4ViewP07_AVKit_aB0E20onCameraCaptureEvent9isEnabled6actionQrSb_ySo09AVCaptureH0CctF',
+    '_$s7SwiftUI4ViewP07_AVKit_aB0E20onCameraCaptureEvent9isEnabled6actionQrSb_ySo09AVCaptureH0CctFQOMQ',
+    '_$s7SwiftUI7ForEachVAASnySiGRszSiRs_rlE6create_7contentACyADSiq0_GAD_q0_SictFZ',
+    '_$s7SwiftUI7SectionV6create10isExpanded7content6header6footerACyxq_q0_GAA7BindingVySbGSg_q_xq0_tFZ',
+    '_OBJC_CLASS_$_AVCaptureEventInteraction',
+    '_OBJC_METACLASS_$_AVCaptureEventInteraction',
+    # Generic result placeholders corrupt parent view storage. Verify the
+    # row factories and the opaque type as well as the modifier function.
+    '_$s7SwiftUI7ForEachVAA7Element_2IDQZRs_s12IdentifiableADRpzrlE6create_7contentACyxq_q0_Gx_q0_AHctFZ',
+    '_$s7SwiftUI7ForEachVAAE6create_2id7contentACyxq_q0_Gx_s7KeyPathCy7ElementQzq_Gq0_AKctFZ',
+    '_$s7SwiftUI7ForEachV8subviews7contentACyAA0cD17SubviewCollectionVyq0_GAA0G0V2IDVq0_Gqd___q0_AJctcAHRszALRs_AA4ViewR0_AaNRd__lufC',
+    '_$s7SwiftUI13PreferenceKeyPAASQ5ValueRpzrlE22_preferenceValuesEqualySbAE_AEtFZ',
+    '_$s7SwiftUI15ContainerValuesV3tag3forxSgxm_tSHRzlF',
+    '_$s7SwiftUI20ToolbarItemPlacementV6_titleACvgZ',
+    '_$s7SwiftUI4ViewPAAE18listSectionMarginsyQrAA4EdgeO3SetV_12CoreGraphics7CGFloatVSgtF',
+    '_$s7SwiftUI4ViewPAAE18listSectionMarginsyQrAA4EdgeO3SetV_12CoreGraphics7CGFloatVSgtFQOMQ',
     # Post-17 native bridges, including opaque SwiftUI result descriptors.
     '_$s7SwiftUI4ViewP016_GameController_aB0E07handlesdE6Events8matching11withOptionsQrSo14GCUIEventTypesV_AD0de13EventHandlingJ0VSgtF',
     '_$s7SwiftUI4ViewP016_GameController_aB0E07handlesdE6Events8matching11withOptionsQrSo14GCUIEventTypesV_AD0de13EventHandlingJ0VSgtFQOMQ',
@@ -526,6 +544,7 @@ if IOS26:
         ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
         ('EncoreBarBadge26', ['../tweak/ios17/compat/BarBadge26.swift'], 'UIKit', []),
         ('EncoreTabTrait26', ['../tweak/ios17/compat/TabTrait26.swift'], 'UIKit', []),
+        ('EncoreCollectionDefaults17', ['../tweak/ios17/compat/CollectionDefaults17.swift'], 'SwiftUI', []),
         ('EncorePhotoSharing17', ['../tweak/ios17/compat/SharedAlbums17.swift'], '_PhotosUI_SwiftUI', []),
         ('EncorePickerActions17', ['../tweak/ios17/compat/PickerActions17.swift'], 'PhotosUI', []),
         ('EncoreGlassAccessories', ['../tweak/ios17/compat/GlassGeometry17.swift',
@@ -881,7 +900,7 @@ def main():
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     required_failures = []
     for name, error in failed:
-        if name in ('TypeNames17', 'E17Scroll', 'EncoreContactAccess', 'EncoreTranslationTask', 'EncoreTranslationSeam', 'EncoreLockFlags', 'EncoreEntityIndex17', '../tweak/ios17/compat/Glyph17.m', 'mobile/NewerInitializers.m', 'EncoreUIKitMore', 'EncoreTraits17', 'EncoreSidebar17', '../tweak/ios17/compat/TabGroup17.m', 'missing/uikit/UIKitClasses.m', 'EncoreStoreContent17', 'EncoreNativeTag17', 'EncoreMobileModifiers', 'EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncorePhotoSharing17', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
+        if name in ('TypeNames17', 'E17Scroll', 'EncoreContactAccess', 'EncoreTranslationTask', 'EncoreTranslationSeam', 'EncoreLockFlags', 'EncoreEntityIndex17', '../tweak/ios17/compat/Glyph17.m', 'mobile/NewerInitializers.m', 'EncoreUIKitMore', 'EncoreTraits17', 'EncoreSidebar17', '../tweak/ios17/compat/TabGroup17.m', 'missing/uikit/UIKitClasses.m', 'EncoreStoreContent17', 'EncoreNativeTag17', 'EncoreMobileModifiers', 'EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncorePhotoSharing17', 'EncoreCollectionDefaults17', 'EncoreCameraCapture', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',

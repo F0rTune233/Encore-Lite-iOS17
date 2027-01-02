@@ -1,36 +1,9 @@
-// BackgroundTasks added BGContinuedProcessingTaskRequest and BGContinuedProcessingTask in iOS 26.
-// Pure Writer (com.drakeet.writer 1.0.34, minimum iOS 26) imports both classes. The patcher would
-// make them weak imports; the project's MissingClasses/MissingData placeholders would then bind a
-// zero-answer NSObject, whose request initializer returns nil and whose class makes an
-// NSClassFromString check say the feature exists.
-//
-// This exports the real class names as subclasses of the iOS 13 API that does exist: the request
-// is a BGProcessingTaskRequest and the task is a BGProcessingTask adopting NSProgressReporting.
-// Constructing a request works and preserves the properties the app sets. Submitting it is still
-// left to the system scheduler.
-//
-// What Pure Writer 1.0.34 (iOS 27.3 SDK, minimum iOS 26) actually does with them, from its binary:
-//   * There is no `#available` check here. The whole binary has one __availability_version_check
-//     call, and it is not in the cloud-sync code. There is also no NSClassFromString on either
-//     class; all 31 of its NSClassFromString calls are elsewhere.
-//   * The only xrefs to these two class objects are in CloudSyncContinuedProcessing: one function
-//     allocates BGContinuedProcessingTaskRequest(identifier:title:subtitle:) and sets strategy
-//     before submitTaskRequest:error:; another dynamically casts a launched BGTask to
-//     BGContinuedProcessingTask and, on failure, calls setTaskCompletedWithSuccess:NO.
-//   * The submission function is called only after registerForTaskWithIdentifier:usingQueue:
-//     launchHandler: returns YES. Pure Writer registers an identifier built from
-//     "com.drakeet.writer.cloud-sync.continued." (its Info.plist lists only the iOS 26 wildcard
-//     form "com.drakeet.writer.cloud-sync.continued.*"). iOS 17 does not parse that wildcard, so
-//     registration is expected to fail and the code takes its failure branch without submitting.
-//   * If registration does succeed, the submission error is checked and handled; if iOS 17 were
-//     to deliver a plain BGProcessingTask instead, the cast fails and the handler completes it
-//     unsuccessfully rather than crashing.
-// The system cannot deliver a BGContinuedProcessingTask here; its methods exist for type identity
-// and bookkeeping, not to emulate the iOS 26 live-activity flow.
-//
-// The declarations are local because the iOS 26 SDK already declares these classes. The runtime
-// superclasses are the system's BackgroundTasks classes, which iOS 17 does have.
+// iOS 17 can store a continued-processing request but cannot deliver one.
+// In particular it asserts on late registration, even for a wildcard
+// identifier that would otherwise fail the permitted-identifier check.
 #import <Foundation/Foundation.h>
+#import <objc/runtime.h>
+#import "ContinuedTaskPolicy17.h"
 
 @interface BGTaskRequest : NSObject <NSCopying>
 @property (readonly, copy) NSString *identifier;
@@ -121,3 +94,46 @@ typedef NS_OPTIONS(NSInteger, BGContinuedProcessingTaskRequestResources) {
     _subtitle = [subtitle copy] ?: @"";
 }
 @end
+
+extern NSErrorDomain const BGTaskSchedulerErrorDomain;
+typedef void (^EncoreLaunchTask17)(BGTask *);
+typedef BOOL (*EncoreRegister17)(id, SEL, NSString *, dispatch_queue_t, EncoreLaunchTask17);
+typedef BOOL (*EncoreSubmit17)(id, SEL, BGTaskRequest *, NSError *__autoreleasing *);
+static EncoreRegister17 nativeRegister17;
+static EncoreSubmit17 nativeSubmit17;
+static NSArray *permitted17;
+
+static BOOL registerTask17(id scheduler, SEL selector, NSString *identifier, dispatch_queue_t queue,
+                           EncoreLaunchTask17 handler) {
+    if (encoreContinuedOnly17(identifier, permitted17)) return NO;
+    return nativeRegister17(scheduler, selector, identifier, queue, handler);
+}
+
+static BOOL submitTask17(id scheduler, SEL selector, BGTaskRequest *request, NSError *__autoreleasing *error) {
+    if (![request isKindOfClass:BGContinuedProcessingTaskRequest.class])
+        return nativeSubmit17(scheduler, selector, request, error);
+    // BGTaskSchedulerErrorCodeUnavailable. Never enqueue a plain processing
+    // task under a handler that expects an iOS 26 continued-processing task.
+    if (error) *error = [NSError errorWithDomain:BGTaskSchedulerErrorDomain code:1 userInfo:nil];
+    return NO;
+}
+
+__attribute__((constructor)) static void installContinuedTasks17(void) {
+    @autoreleasepool {
+        Class scheduler = NSClassFromString(@"BGTaskScheduler");
+        if (!scheduler) return;
+        id identifiers = [NSBundle.mainBundle objectForInfoDictionaryKey:@"BGTaskSchedulerPermittedIdentifiers"];
+        if ([identifiers isKindOfClass:NSArray.class]) permitted17 = [identifiers copy];
+        Method registration = class_getInstanceMethod(scheduler,
+            NSSelectorFromString(@"registerForTaskWithIdentifier:usingQueue:launchHandler:"));
+        Method submit = class_getInstanceMethod(scheduler, NSSelectorFromString(@"submitTaskRequest:error:"));
+        if (registration && permitted17.count && method_getNumberOfArguments(registration) == 5) {
+            nativeRegister17 = (EncoreRegister17)method_getImplementation(registration);
+            method_setImplementation(registration, (IMP)registerTask17);
+        }
+        if (submit && method_getNumberOfArguments(submit) == 4) {
+            nativeSubmit17 = (EncoreSubmit17)method_getImplementation(submit);
+            method_setImplementation(submit, (IMP)submitTask17);
+        }
+    }
+}

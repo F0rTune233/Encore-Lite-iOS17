@@ -225,6 +225,7 @@ extension View {
     }
 }
 
+#if !ENCORE_IOS26
 // A collapsible section. iOS 16's Section has no place for the state, so its rows are always shown.
 extension Section where Parent: View, Content: View, Footer == EmptyView {
     @available(iOS 17.0, *)
@@ -233,34 +234,88 @@ extension Section where Parent: View, Content: View, Footer == EmptyView {
     }
 }
 
+#endif
+
 // MARK: - Builders of the iOS 27 SDK
 
-// Its initializers of ForEach and Section are inlined and call these; the content may be anything a builder takes, not only
-// views. iOS 16's initializers want views, so the value is made of views with the same layout.
-private struct EncoreAnything<Content>: View {
-    let content: Content
-    var body: Never { fatalError() }
+// The newer SDK calls this unconstrained factory even for ordinary
+// SwiftUI views. Recover the View conformance on the concrete ForEach and
+// build that exact type. A wrapper's closure has a different indirect result
+// convention and must never be invoked as (Data.Element) -> Content.
+private struct RowInputs17<D: RandomAccessCollection, I: Hashable, C> {
+    let data: D
+    let key: KeyPath<D.Element, I>
+    let builder: (D.Element) -> C
+}
+private protocol NativeRows17 {
+    static func nativeRows17(_ inputs: Any) -> Any?
+}
+extension SwiftUI.ForEach: NativeRows17 where Content: View {
+    fileprivate static func nativeRows17(_ inputs: Any) -> Any? {
+        guard let args = inputs as? RowInputs17<Data, ID, Content> else { return nil }
+        return Self(args.data, id: args.key, content: args.builder)
+    }
 }
 extension ForEach {
-    fileprivate static func made(_ data: Data, _ id: KeyPath<Data.Element, ID>, _ content: @escaping (Data.Element) -> Content) -> Self {
-        let made = ForEach<Data, ID, EncoreAnything<Content>>(data, id: id) { EncoreAnything(content: content($0)) }
-        return withUnsafePointer(to: made) { UnsafeRawPointer($0).assumingMemoryBound(to: Self.self).pointee }
+    static func encoreRows17(_ data: Data, _ id: KeyPath<Data.Element, ID>,
+                             _ content: @escaping (Data.Element) -> Content) -> Self {
+        if let factory = Self.self as? any NativeRows17.Type,
+           let rows = factory.nativeRows17(RowInputs17(data: data, key: id, builder: content)) as? Self {
+            return rows
+        }
+        // TabContent and other non-View DSLs have no native initializer on
+        // 17. Only borrow the data/identity storage. Replace the placeholder
+        // through the native, typed setter before any row can be evaluated.
+        let seed = ForEach<Data, ID, EmptyView>(data, id: id) { _ in EmptyView() }
+        var rows = unsafeBitCast(seed, to: Self.self)
+        rows.content = content
+        return rows
     }
     public static func create(_ data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) -> ForEach<Data, ID, Content> {
-        made(data, id, content)
+        encoreRows17(data, id, content)
     }
 }
 extension ForEach where ID == Data.Element.ID, Data.Element: Identifiable {
-    public static func create(_ data: Data, content: @escaping (Data.Element) -> Content) -> ForEach<Data, ID, Content> { made(data, \.id, content) }
+    public static func create(_ data: Data, content: @escaping (Data.Element) -> Content) -> ForEach<Data, ID, Content> { encoreRows17(data, \.id, content) }
 }
 extension ForEach where Data == Range<Int>, ID == Int {
-    public static func create(_ data: Range<Int>, content: @escaping (Int) -> Content) -> ForEach<Data, ID, Content> { made(data, \.self, content) }
+    public static func create(_ data: Range<Int>, content: @escaping (Int) -> Content) -> ForEach<Data, ID, Content> { encoreRows17(data, \.self, content) }
+}
+private protocol NativeSection17 {
+    static func nativeSection17(_ fields: Any) -> Any?
+}
+private protocol NativeDisclosure17 {
+    static func nativeDisclosure17(_ fields: Any, expanded: Binding<Bool>) -> Any?
+}
+extension SwiftUI.Section: NativeSection17 where Parent: View, Content: View, Footer: View {
+    fileprivate static func nativeSection17(_ fields: Any) -> Any? {
+        guard let values = fields as? (Parent, Content, Footer) else { return nil }
+        return Self(content: { values.1 }, header: { values.0 }, footer: { values.2 })
+    }
+}
+#if ENCORE_IOS26
+extension SwiftUI.Section: NativeDisclosure17 where Parent: View, Content: View, Footer == EmptyView {
+    fileprivate static func nativeDisclosure17(_ fields: Any, expanded: Binding<Bool>) -> Any? {
+        guard let values = fields as? (Parent, Content, Footer) else { return nil }
+        return Self(isExpanded: expanded, content: { values.1 }, header: { values.0 })
+    }
+}
+#endif
+private struct EncoreAnything<Content>: View {
+    let content: Content
+    var body: EmptyView { EmptyView() }
 }
 extension SwiftUI.Section {
     public static func create(isExpanded: Binding<Bool>? = nil, content: Content, header: Parent, footer: Footer) -> SwiftUI.Section<Parent, Content, Footer> {
+        let fields = (header, content, footer)
+        if let isExpanded, let factory = Self.self as? any NativeDisclosure17.Type,
+           let section = factory.nativeDisclosure17(fields, expanded: isExpanded) as? Self { return section }
+        if let factory = Self.self as? any NativeSection17.Type,
+           let section = factory.nativeSection17(fields) as? Self { return section }
+        // Non-View builder content is outside the native Section constraints.
         let made = SwiftUI.Section<EncoreAnything<Parent>, EncoreAnything<Content>, EncoreAnything<Footer>>(
             content: { EncoreAnything(content: content) }, header: { EncoreAnything(content: header) }, footer: { EncoreAnything(content: footer) })
-        return withUnsafePointer(to: made) { UnsafeRawPointer($0).assumingMemoryBound(to: SwiftUI.Section<Parent, Content, Footer>.self).pointee }
+        return unsafeBitCast(made, to: Self.self)
     }
 }
 

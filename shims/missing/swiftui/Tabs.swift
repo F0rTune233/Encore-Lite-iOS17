@@ -339,16 +339,11 @@ extension _ConditionalContent: EncoreSwiftUIMissing::TabContent
     }
     @MainActor public var body: _ConditionalContent<TrueContent, FalseContent> { self }
 }
-// ForEach over tabs. ForEach's own initializers want views, so one is made of a view with the same layout as the content.
-private struct EncoreLifted<Content>: View {
-    let content: Content
-    var body: Never { fatalError() }
-}
+// Use the shared factory so a tab builder always returns its real result type.
 @available(iOS 17.0, *)
 extension ForEach where Content: EncoreSwiftUIMissing::TabContent {
     init(encoreTabs data: Data, id: KeyPath<Data.Element, ID>, content: @escaping (Data.Element) -> Content) {
-        let made = ForEach<Data, ID, EncoreLifted<Content>>(data, id: id) { EncoreLifted(content: content($0)) }
-        self = withUnsafePointer(to: made) { UnsafeRawPointer($0).assumingMemoryBound(to: Self.self).pointee }
+        self = Self.encoreRows17(data, id, content)
     }
     public init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @EncoreSwiftUIMissing::TabContentBuilder<V> content: @escaping (Data.Element) -> Content)
         where V == Content.TabValue { self.init(encoreTabs: data, id: id, content: content) }
