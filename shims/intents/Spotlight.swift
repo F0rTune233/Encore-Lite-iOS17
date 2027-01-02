@@ -92,10 +92,12 @@ extension CSSearchableItemAttributeSet {
         if priority != 0 || rankingHint == nil {
             rankingHint = NSNumber(value: min(100, max(0, priority)))
         }
+#if !ENCORE_INDEX_TEST
         let source = entity.attributeSet
         if title == nil { title = source.title }
         if contentDescription == nil { contentDescription = source.contentDescription }
         if keywords == nil { keywords = source.keywords }
+#endif
     }
 }
 #else
