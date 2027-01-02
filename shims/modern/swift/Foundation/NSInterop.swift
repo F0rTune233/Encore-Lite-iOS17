@@ -46,16 +46,3 @@ extension NSSortDescriptor {
         self.init(key: keyPathString, ascending: ascending, selector: selector)
     }
 }
-
-// iOS 26 Foundation exports concrete Date.<= / Date.>= operators alongside Comparable defaults.
-extension Date {
-    @_silgen_name("$s10Foundation4DateV2leoiySbAC_ACtFZ")
-    public static func encoreLessThanOrEqual17(_ lhs: Date, _ rhs: Date) -> Bool {
-        lhs.timeIntervalSinceReferenceDate <= rhs.timeIntervalSinceReferenceDate
-    }
-
-    @_silgen_name("$s10Foundation4DateV2geoiySbAC_ACtFZ")
-    public static func encoreGreaterThanOrEqual17(_ lhs: Date, _ rhs: Date) -> Bool {
-        lhs.timeIntervalSinceReferenceDate >= rhs.timeIntervalSinceReferenceDate
-    }
-}

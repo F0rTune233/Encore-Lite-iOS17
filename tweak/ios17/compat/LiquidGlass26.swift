@@ -907,6 +907,7 @@ public struct ToolbarItemAxisBehavior: Hashable, Sendable {
 
 public struct ToolbarItemVisibilityPriority: Hashable, Sendable {
     fileprivate let value: UInt8
+    fileprivate init(value: UInt8) { self.value = value }
     public static var `default`: Self { Self(value: 0) }
     public static var automatic: Self { Self(value: 0) }
     public static var high: Self { Self(value: 1) }
