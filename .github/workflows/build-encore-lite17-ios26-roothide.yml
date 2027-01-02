@@ -180,8 +180,7 @@ jobs:
           "$RUNNER_TEMP/check-mapkit26"
           xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation -framework CoreGraphics tests/mobile/UIKit26Safety17.m -o "$RUNNER_TEMP/check-uikit26-safety"
           "$RUNNER_TEMP/check-uikit26-safety"
-          xcrun clang -fobjc-arc -framework Foundation -framework CoreGraphics -framework CoreImage -framework CoreVideo -framework Vision \
-            -c shims/missing/frameworks/VisionBridge.m -o "$RUNNER_TEMP/VisionBridge.o"
+          xcrun clang -fobjc-arc -c shims/missing/frameworks/VisionBridge.m -o "$RUNNER_TEMP/VisionBridge.o"
           xcrun swiftc -parse-as-library -import-objc-header shims/missing/frameworks/VisionBridge.h \
             shims/missing/frameworks/Vision.swift tests/mobile/Vision18Tests.swift "$RUNNER_TEMP/VisionBridge.o" \
             -framework Vision -framework CoreImage -framework CoreGraphics -framework ImageIO \

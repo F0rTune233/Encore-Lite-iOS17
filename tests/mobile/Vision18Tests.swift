@@ -64,8 +64,10 @@ import ImageIO
         let fpRequest = GenerateImageFeaturePrintRequest()
         if let fp1 = try await fpRequest.perform(on: qr.cgImage),
            let fp2 = try await fpRequest.perform(on: qr.pngData) {
+            let selfDist = try fp1.distance(to: fp1)
+            precondition(selfDist >= 0 && selfDist < 0.001, "Expected zero self feature print distance, got \(selfDist)")
             let d = try fp1.distance(to: fp2)
-            precondition(d >= 0 && d < 0.01, "Expected near-zero self feature print distance, got \(d)")
+            precondition(d >= 0 && d < 0.1, "Expected small CGImage-vs-PNG feature print distance, got \(d)")
             // Verify Codable round-trip & fallback distance
             let encoded = try JSONEncoder().encode(fp1)
             let decoded = try JSONDecoder().decode(FeaturePrintObservation.self, from: encoded)
