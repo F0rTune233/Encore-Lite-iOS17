@@ -81,9 +81,22 @@ extension _ConditionalContent: EncoreSliderTicks26::SliderTickContent
     }
 }
 
+private func collectFromTickContent<C: EncoreSliderTicks26::SliderTickContent, V: BinaryFloatingPoint>(
+    _ content: C,
+    as _: V.Type
+) -> [EncoreSliderTicks26::SliderTick<V>] {
+    var result: [EncoreSliderTicks26::SliderTick<V>] = []
+    for tick in content.body {
+        if let typed = tick as? EncoreSliderTicks26::SliderTick<V> {
+            result.append(typed)
+        }
+    }
+    return result
+}
+
 private func extractTupleTicks<V: BinaryFloatingPoint>(_ value: Any) -> [EncoreSliderTicks26::SliderTick<V>] {
     if let single = value as? any EncoreSliderTicks26::SliderTickContent {
-        return Array(single.body).compactMap { $0 as? EncoreSliderTicks26::SliderTick<V> }
+        return collectFromTickContent(single, as: V.self)
     }
     let mirror = Mirror(reflecting: value)
     guard mirror.displayStyle == .tuple else { return [] }
