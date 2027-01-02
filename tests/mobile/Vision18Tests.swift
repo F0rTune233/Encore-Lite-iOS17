@@ -49,6 +49,11 @@ import ImageIO
 
     static func main() async throws {
         try await checkCancellation()
+        let point = NormalizedPoint(normalizedPoint: CGPoint(x: 0.125, y: 0.25))
+        precondition(point.verticallyFlipped().cgPoint == CGPoint(x: 0.125, y: 0.75))
+        precondition(NormalizedPoint.zero.verticallyFlipped().y == 1)
+        let roi = NormalizedRect(x: 0.25, y: 0.125, width: 0.5, height: 0.25)
+        precondition(roi.verticallyFlipped().origin.y == 0.625 && roi.verticallyFlipped().verticallyFlipped() == roi)
         let expected = "https://encore.example/vision18"
         let qr = makeQRCode(payload: expected)
 

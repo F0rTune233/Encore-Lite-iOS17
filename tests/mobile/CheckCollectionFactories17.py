@@ -12,7 +12,7 @@ def source(real_swiftui):
     factory = (SHIMS / 'missing/swiftui/SmallTypes.swift').read_text(encoding='utf8')
     rows = (SHIMS / 'subviews/Sections.swift').read_text(encoding='utf8')
     factory = factory[factory.index('// MARK: - Builders'):factory.index('// MARK: The outline')]
-    rows = rows[rows.index('private typealias Part'):rows.index('extension Group: EncoreExpandable')]
+    rows = rows[rows.index('private typealias Part'):rows.index('@MainActor private func subviews(of')]
     values = (SHIMS / 'subviews/SubviewCollections.swift').read_text(encoding='utf8')
     values = values[values.index('public protocol ContainerValueKey'):values.index('private struct ElementTraits')]
     scroll = (SHIMS / 'missing/swiftui/Scrolling.swift').read_text(encoding='utf8')

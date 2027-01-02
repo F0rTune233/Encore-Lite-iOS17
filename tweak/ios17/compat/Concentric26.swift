@@ -1,7 +1,7 @@
 // iOS 26's .rect(corners:) and ConcentricRectangle are also used as
 // generic glass shapes. Keep their concrete types and Shape witnesses.
-// iOS 17 has no container shape environment. Estimate the concentric
-// radius from the proposed size and honor the caller's explicit minimum.
+// The 17.0 containerShape modifier supports insettable shapes. Only the
+// newer concentric corner calculation needs a size-based approximation.
 import SwiftUI
 
 extension Edge {
@@ -223,5 +223,117 @@ extension RectangleCornerRadii {
             case .bottomTrailing: bottomTrailing = newValue
             }
         }
+    }
+}
+
+// iOS 26 inlines the modifier construction at the call site. Both the
+// rounded shape and its modifier need concrete protocol conformances.
+public protocol RoundedRectangularShape: InsettableShape {
+    typealias Corners = EncoreCorners26::RoundedRectangularShapeCorners
+    nonisolated func corners(in size: CGSize?) -> Corners?
+}
+
+public struct RoundedRectangularShapeCorners: Hashable, Sendable, Animatable {
+    public typealias Style = Edge.EncoreCorners26::Corner.Style
+    public var topLeading, bottomLeading, topTrailing, bottomTrailing: Style
+
+    public init(topLeading: Style = 0, topTrailing: Style = 0,
+                bottomLeading: Style = 0, bottomTrailing: Style = 0) {
+        self.topLeading = topLeading
+        self.topTrailing = topTrailing
+        self.bottomLeading = bottomLeading
+        self.bottomTrailing = bottomTrailing
+    }
+    public init(all: Style) {
+        self.init(topLeading: all, topTrailing: all, bottomLeading: all, bottomTrailing: all)
+    }
+    public static func fixed(_ radius: CGFloat) -> Self { Self(all: .fixed(radius)) }
+    public static var concentric: Self { Self(all: .concentric) }
+    public static func concentric(minimum: Style? = nil) -> Self { Self(all: .concentric(minimum: minimum)) }
+    public subscript(corner: Edge.EncoreCorners26::Corner) -> Style {
+        switch corner {
+        case .topLeading: return topLeading
+        case .topTrailing: return topTrailing
+        case .bottomLeading: return bottomLeading
+        case .bottomTrailing: return bottomTrailing
+        }
+    }
+
+    public struct AnimatableData: VectorArithmetic, Sendable {
+        fileprivate var radii: SIMD4<Double>
+        public static var zero: Self { Self(radii: .zero) }
+        public static func + (lhs: Self, rhs: Self) -> Self { Self(radii: lhs.radii + rhs.radii) }
+        public static func - (lhs: Self, rhs: Self) -> Self { Self(radii: lhs.radii - rhs.radii) }
+        public mutating func scale(by rhs: Double) { radii *= rhs }
+        public var magnitudeSquared: Double { (radii * radii).sum() }
+    }
+
+    public var animatableData: AnimatableData {
+        get {
+            AnimatableData(radii: SIMD4(Double(topLeading.radius), Double(topTrailing.radius),
+                                       Double(bottomLeading.radius), Double(bottomTrailing.radius)))
+        }
+        set {
+            let r = newValue.radii
+            topLeading.animatableData = CGFloat(r[0])
+            topTrailing.animatableData = CGFloat(r[1])
+            bottomLeading.animatableData = CGFloat(r[2])
+            bottomTrailing.animatableData = CGFloat(r[3])
+        }
+    }
+}
+
+private typealias ItemCorners17 = EncoreCorners26::RoundedRectangularShapeCorners
+private func roundEnds17(_ size: CGSize?) -> ItemCorners17? {
+    guard let size, size.width.isFinite, size.height.isFinite else { return nil }
+    return .fixed(min(size.width, size.height) / 2)
+}
+extension Rectangle: EncoreCorners26::RoundedRectangularShape {
+    nonisolated public func corners(in size: CGSize?) -> EncoreCorners26::RoundedRectangularShapeCorners? {
+        .fixed(0)
+    }
+}
+extension RoundedRectangle: EncoreCorners26::RoundedRectangularShape {
+    nonisolated public func corners(in size: CGSize?) -> EncoreCorners26::RoundedRectangularShapeCorners? {
+        let radius = min(cornerSize.width, cornerSize.height)
+        guard let size else { return .fixed(radius) }
+        return .fixed(min(radius, min(size.width, size.height) / 2))
+    }
+}
+extension UnevenRoundedRectangle: EncoreCorners26::RoundedRectangularShape {
+    nonisolated public func corners(in size: CGSize?) -> EncoreCorners26::RoundedRectangularShapeCorners? {
+        .init(topLeading: .fixed(cornerRadii.topLeading), topTrailing: .fixed(cornerRadii.topTrailing),
+              bottomLeading: .fixed(cornerRadii.bottomLeading), bottomTrailing: .fixed(cornerRadii.bottomTrailing))
+    }
+}
+extension Circle: EncoreCorners26::RoundedRectangularShape {
+    nonisolated public func corners(in size: CGSize?) -> EncoreCorners26::RoundedRectangularShapeCorners? {
+        roundEnds17(size)
+    }
+}
+extension Capsule: EncoreCorners26::RoundedRectangularShape {
+    nonisolated public func corners(in size: CGSize?) -> EncoreCorners26::RoundedRectangularShapeCorners? {
+        roundEnds17(size)
+    }
+}
+
+// Project the stored native modifier through a key path. The graph keeps
+// SwiftUI's normal container geometry for animated and nested content.
+nonisolated public struct _ContainerRoundedRectangularShapeModifier<Shape: EncoreCorners26::RoundedRectangularShape>: ViewModifier {
+    public typealias Body = Never
+    private var native: _ContainerShapeModifier<Shape>
+    public var shape: Shape {
+        get { native.shape }
+        set { native.shape = newValue }
+    }
+    public init(shape: Shape) { native = _ContainerShapeModifier(shape: shape) }
+
+    public static func _makeView(modifier: _GraphValue<Self>, inputs: _ViewInputs,
+                                 body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs) -> _ViewOutputs {
+        _ContainerShapeModifier<Shape>._makeView(modifier: modifier[\.native], inputs: inputs, body: body)
+    }
+    public static func _makeViewList(modifier: _GraphValue<Self>, inputs: _ViewListInputs,
+                                     body: @escaping (_Graph, _ViewListInputs) -> _ViewListOutputs) -> _ViewListOutputs {
+        _ContainerShapeModifier<Shape>._makeViewList(modifier: modifier[\.native], inputs: inputs, body: body)
     }
 }

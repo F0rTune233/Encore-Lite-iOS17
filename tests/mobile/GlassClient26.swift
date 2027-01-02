@@ -120,6 +120,8 @@ import UIKit
 @MainActor public func cornerSample() -> some View {
     VStack {
         Text("Card").glassEffect(.regular, in: ConcentricRectangle())
+        Text("Rounded").background(.thinMaterial, in: ContainerRelativeShape())
+            .containerShape(RoundedRectangle(cornerRadius: 13))
         Text("Inset").glassEffect(.clear, in: .rect(corners: .concentric(minimum: .fixed(12))))
         ConcentricRectangle(uniformTopCorners: 16, uniformBottomCorners: 8.5)
     }

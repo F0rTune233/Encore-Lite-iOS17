@@ -5,6 +5,17 @@ import SwiftUI
 // Host model for the constrained iOS 17 constructors.
 public protocol View {}
 public struct EmptyView: View {}
+public protocol ViewModifier {}
+public struct Group<Content: View>: View { let content: Content }
+extension Optional: View where Wrapped: View {}
+public struct _ConditionalContent<TrueContent: View, FalseContent: View>: View {
+    let value: TrueContent
+}
+public struct ModifiedContent<Content: View, Modifier: ViewModifier>: View {
+    let content: Content
+    let modifier: Modifier
+}
+
 public struct TupleView<T>: View {
     let value: T
     init(_ value: T) { self.value = value }
@@ -42,6 +53,21 @@ public struct Section<Parent, Content, Footer> {
 #endif
 
 private protocol SectionSource {}
+private struct Number17: ContainerValueKey { static let defaultValue = -1 }
+private extension ContainerValues {
+    var number17: Int {
+        get { self[Number17.self] }
+        set { self[Number17.self] = newValue }
+    }
+}
+private struct _ContainerValueWritingModifier<Value>: ViewModifier {
+    let keyPath: WritableKeyPath<ContainerValues, Value>
+    let value: Value
+    #if canImport(SwiftUI)
+    func body(content: Content) -> some View { content }
+    #endif
+}
+
 
 private struct Item17: Identifiable {
     let id: Int
@@ -106,6 +132,38 @@ private struct Row17: View {
             TupleView((make($0), make($0)))
         }
         precondition(parts(pairs, ContainerValues()).count == 4)
+        typealias Marked = ModifiedContent<Row17, _ContainerValueWritingModifier<Int>>
+        let marked = ForEach<[Item17], Int, Marked>.create(items, id: \.id) { item in
+            let writer = _ContainerValueWritingModifier(keyPath: \.number17, value: item.id)
+            return ModifiedContent(content: make(item), modifier: writer)
+        }
+        let before = calls
+        let projected = parts(marked, ContainerValues())
+        precondition(calls == before && projected.count == 2)
+        precondition(projected[1].values.resolved17().number17 == 80)
+        precondition(projected[1].values.resolved17().number17 == 80 && calls == before + 1)
+        precondition(projected[0].values.resolved17().number17 == 29 && calls == before + 2)
+        #if canImport(SwiftUI)
+        var renders = 0
+        typealias Choice = _ConditionalContent<Color, Color>
+        let conditional = ForEach<[Item17], Int, Choice>.create(items, id: \.id) { item in
+            renders += 1
+            if item.id == 29 { return ViewBuilder.buildEither(first: Color.red) }
+            return ViewBuilder.buildEither(second: Color.blue)
+        }
+        let choices = parts(conditional, ContainerValues())
+        precondition(choices.count == 2 && renders == 0)
+        let first = choices[0].view
+        let second = choices[1].view
+        let stack = VStack(spacing: 0) {
+            AnyView(first).frame(width: 13, height: 11)
+            AnyView(second).frame(width: 13, height: 19)
+        }
+        let pixels = ImageRenderer(content: stack).cgImage
+        precondition(pixels?.height == 30 && renders >= 2)
+        #endif
+        let optional = ForEach<[Item17], Int, Row17?>.create(items, id: \.id) { $0.id == 29 ? nil : make($0) }
+        precondition(parts(optional, ContainerValues()).count == 1)
         let empty = ForEach<[Item17], Int, EmptyView>.create(items, id: \.id) { _ in EmptyView() }
         precondition(parts(empty, ContainerValues()).isEmpty)
         let row = make(items[0])

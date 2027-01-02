@@ -38,3 +38,12 @@ extension UIView {
         set { objc_setAssociatedObject(self, &identifierKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 }
+
+#if ENCORE_IOS26
+// SwiftUI and UIKit must agree on the association key. Never attach a
+// child's entity to an unrelated hosting controller or its siblings.
+@_silgen_name("encoreSetViewEntity17")
+@MainActor public func setViewEntity17(_ view: UIView, _ entity: EntityIdentifier?) {
+    view.appEntityIdentifier = entity
+}
+#endif

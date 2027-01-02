@@ -11,6 +11,9 @@ public struct NormalizedPoint: Equatable, Hashable, Codable, Sendable {
     public let x: CGFloat
     public let y: CGFloat
     public init(x: CGFloat, y: CGFloat) { self.x = x; self.y = y }
+    public init(normalizedPoint: CGPoint) { self.init(x: normalizedPoint.x, y: normalizedPoint.y) }
+    public static var zero: Self { Self(x: 0, y: 0) }
+    public func verticallyFlipped() -> Self { Self(x: x, y: 1 - y) }
     public var cgPoint: CGPoint { CGPoint(x: x, y: y) }
 }
 
@@ -21,6 +24,10 @@ public struct NormalizedRect: Equatable, Hashable, Codable, Sendable, CustomStri
     }
     public init(normalizedRect: CGRect) { cgRect = normalizedRect }
     public static var fullImage: NormalizedRect { NormalizedRect(x: 0, y: 0, width: 1, height: 1) }
+    public func verticallyFlipped() -> Self {
+        Self(x: cgRect.origin.x, y: 1 - cgRect.origin.y - cgRect.size.height,
+             width: cgRect.size.width, height: cgRect.size.height)
+    }
     public var origin: CGPoint { cgRect.origin }
     public var width: CGFloat { cgRect.width }
     public var height: CGFloat { cgRect.height }

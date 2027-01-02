@@ -8,10 +8,16 @@ private typealias Part = (view: any View, values: ContainerValues)
 
 private protocol EncoreExpandable {
     static var needsStructure17: Bool { get }
+    @MainActor static func projectRow17<Element>(_ element: Element, _ build: @escaping (Element) -> Self,
+                                                 _ values: ContainerValues) -> [Part]
     @MainActor func encoreParts(_ values: ContainerValues) -> [Part]
 }
 extension EncoreExpandable {
     fileprivate static var needsStructure17: Bool { true }
+    @MainActor fileprivate static func projectRow17<Element>(_ element: Element, _ build: @escaping (Element) -> Self,
+                                                              _ values: ContainerValues) -> [Part] {
+        build(element).encoreParts(values)
+    }
 }
 private protocol EncoreValueWriter { func encoreWrite(_ values: inout ContainerValues) }
 
@@ -37,13 +43,40 @@ private struct DeferredRow17<Element, Row: View>: View {
     var body: Row { builder(element) }
 }
 
+// Open the source collection once. Casting a just-built row from Any to
+// EncoreExpandable copies the entire opaque result with its value witnesses.
+// In particular that can retain uninitialized fields of conditional content
+// from a newer SDK. Dispatch structural rows through the generic constraint.
+private protocol StructuralRows17 {
+    @MainActor func projectRows17(_ values: ContainerValues) -> [Part]
+}
+
+private func needsProjection17<T>(_ type: T.Type) -> Bool {
+    if T.self == EmptyView.self || T.self is any SectionSource.Type { return true }
+    return (T.self as? any EncoreExpandable.Type)?.needsStructure17 ?? false
+}
+
+extension ForEach: StructuralRows17 where Content: View & EncoreExpandable {
+    @MainActor fileprivate func projectRows17(_ values: ContainerValues) -> [Part] {
+        let build = content
+        var rows: [Part] = []
+        rows.reserveCapacity(data.count)
+        for element in data {
+            rows.append(contentsOf: Content.projectRow17(element, build, values))
+        }
+        return rows
+    }
+}
+
 extension ForEach: EncoreExpandable where Content: View {
     @MainActor fileprivate func encoreParts(_ values: ContainerValues) -> [Part] {
         if Content.self == EmptyView.self { return [] }
+        if needsProjection17(Content.self), let structural = self as? any StructuralRows17 {
+            return structural.projectRows17(values)
+        }
         let build = content
-        let structural = (Content.self as? any EncoreExpandable.Type)?.needsStructure17 ?? false
-        if structural || Content.self is any SectionSource.Type {
-            return data.flatMap { element in parts(build(element), values) }
+        if Content.self is any SectionSource.Type {
+            return data.map { (view: build($0), values: values) }
         }
         return data.map { element in
             (view: DeferredRow17(element: element, builder: build), values: values)
@@ -51,6 +84,7 @@ extension ForEach: EncoreExpandable where Content: View {
     }
 }
 extension Group: EncoreExpandable where Content: View {
+    fileprivate static var needsStructure17: Bool { needsProjection17(Content.self) }
     @MainActor fileprivate func encoreParts(_ values: ContainerValues) -> [Part] {
         guard let content = Mirror(reflecting: self).children.first?.value else { return [] }
         return parts(content, values)
@@ -63,6 +97,11 @@ extension Optional: EncoreExpandable where Wrapped: View {
     }
 }
 extension _ConditionalContent: EncoreExpandable where TrueContent: View, FalseContent: View {
+    // A one-to-one conditional needs neither a Mirror nor an eager copy.
+    // Leave active-branch selection and view identity to SwiftUI.
+    fileprivate static var needsStructure17: Bool {
+        needsProjection17(TrueContent.self) || needsProjection17(FalseContent.self)
+    }
     @MainActor fileprivate func encoreParts(_ values: ContainerValues) -> [Part] {
         for storage in Mirror(reflecting: self).children {
             for branch in Mirror(reflecting: storage.value).children { return parts(branch.value, values) }
@@ -80,24 +119,37 @@ extension ModifiedContent: EncoreExpandable where Content: View, Modifier: ViewM
             (kind.contains("._TraitWritingModifier<") && kind.contains(".TagValueTraitKey<"))
     }
     fileprivate static var needsStructure17: Bool { Modifier.self is any EncoreValueWriter.Type || writesTag17 }
-    @MainActor fileprivate func encoreParts(_ values: ContainerValues) -> [Part] {
-        if Self.writesTag17 {
-            // ForEach(subviews:) runs before the variadic tree is resolved.
-            // Read only the typed tag fields and retain the original modifier
-            // so native selection still sees the same value.
-            var tagged = values
+    private static func updatedValues17(_ values: ContainerValues, modifier: Modifier) -> ContainerValues {
+        var updated = values
+        if let writer = modifier as? any EncoreValueWriter {
+            writer.encoreWrite(&updated)
+        } else if writesTag17 {
             let mirror = Mirror(reflecting: modifier)
             if let value = mirror.descendant("tag") as? any Hashable {
-                tagged.storeTag17(value, optional: mirror.descendant("includeOptional") as? Bool ?? false)
+                updated.storeTag17(value, optional: mirror.descendant("includeOptional") as? Bool ?? false)
             } else if let value = mirror.descendant("value", "tagged") as? any Hashable {
-                tagged.storeTag17(value, optional: false)
+                updated.storeTag17(value, optional: false)
             }
-            return [(self, tagged)]
         }
-        guard let writer = modifier as? any EncoreValueWriter else { return [(self, values)] }
-        var values = values
-        writer.encoreWrite(&values)
-        return parts(content, values)
+        return updated
+    }
+    @MainActor fileprivate static func projectRow17<Element>(_ element: Element, _ build: @escaping (Element) -> Self,
+                                                              _ values: ContainerValues) -> [Part] {
+        if !writesTag17 && needsProjection17(Content.self) {
+            return build(element).encoreParts(values)
+        }
+        // Extract only the trait. Keep the row in its original generic type
+        // until SwiftUI renders it, including the original selection modifier.
+        let projected = values.projecting17 {
+            updatedValues17(values.resolved17(), modifier: build(element).modifier)
+        }
+        return [(DeferredRow17(element: element, builder: build), projected)]
+    }
+    @MainActor fileprivate func encoreParts(_ values: ContainerValues) -> [Part] {
+        guard Self.needsStructure17 else { return [(self, values)] }
+        let updated = Self.updatedValues17(values.resolved17(), modifier: modifier)
+        if Self.writesTag17 { return [(self, updated)] }
+        return parts(content, updated)
     }
 }
 

@@ -277,7 +277,22 @@ SUBTITLE = '_$s7SwiftUI4ViewPAAE18navigationSubtitleyQrAA4TextVF'
 CAMERA_CASES = {'_$s19LockedCameraCapture0abC7ManagerC20SessionContentUpdateO' + name for name in (
     '7initialyAESay10Foundation3URLVG_tcAEmFWC', '5addedyAE10Foundation3URLV_tcAEmFWC',
     '7removedyAE10Foundation3URLV_tcAEmFWC')}
+GLYPH_SCOPE17 = '_$s10Foundation15AttributeScopesO7SwiftUIE0D12UIAttributesV'
+GLYPH_KEY17 = GLYPH_SCOPE17 + '018AdaptiveImageGlyphB0O'
+GLYPH_ACCESS17 = GLYPH_SCOPE17 + '18adaptiveImageGlyphAF08AdaptivehiB0O'
+ENTITY_VIEW17 = '_$s7SwiftUI4ViewP012_AppIntents_aB0E19appEntityIdentifieryQr0dE00gH0VSgF'
+ROUNDED_MODIFIER17 = '_$s7SwiftUI41_ContainerRoundedRectangularShapeModifierV'
 REQUIRED_UI = {
+    GLYPH_KEY17 + 'AA19AttributedStringKeyADMc', GLYPH_KEY17 + 'Mn', GLYPH_KEY17 + 'N',
+    GLYPH_ACCESS17 + 'vg', GLYPH_ACCESS17 + 'vpMV',
+    ENTITY_VIEW17, ENTITY_VIEW17 + 'QOMQ',
+    ROUNDED_MODIFIER17 + '5shapeACyxGx_tcfC', ROUNDED_MODIFIER17 + 'Mn',
+    ROUNDED_MODIFIER17 + 'yxGAA04ViewG0AAMc',
+    '_$s7SwiftUI16RoundedRectangleVAA0C16RectangularShapeAAMc',
+    '_$s6Vision14NormalizedRectV17verticallyFlippedACyF',
+    '_$s6Vision15NormalizedPointV010normalizedC0ACSo7CGPointV_tcfC',
+    '_$s6Vision15NormalizedPointV17verticallyFlippedACyF',
+    '_$s6Vision15NormalizedPointV4zeroACvgZ',
     *CAMERA_CASES,
     '_$s7SwiftUI4ViewP07_AVKit_aB0E20onCameraCaptureEvent9isEnabled13primaryAction09secondaryL0QrSb_ySo09AVCaptureH0CcyAJctF',
     '_$s7SwiftUI4ViewP07_AVKit_aB0E20onCameraCaptureEvent9isEnabled13primaryAction09secondaryL0QrSb_ySo09AVCaptureH0CcyAJctFQOMQ',
@@ -581,6 +596,7 @@ if IOS26:
         ('EncoreEntityIndex17', ['intents/Spotlight.swift'], 'AppIntents', []),
         ('EncoreText26', ['../tweak/ios17/compat/Text26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
         ('EncoreSearchToolbar26', ['../tweak/ios17/compat/SearchToolbar26.swift'], 'SwiftUI', []),
+        ('EncoreGlyphScope17', ['../tweak/ios17/compat/GlyphScope17.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
         ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
         ('EncoreSwiftUI26', ['../tweak/ios17/compat/SwiftUI26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
         ('EncoreSliderTicks26', ['../tweak/ios17/compat/SliderTicks26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
@@ -943,7 +959,7 @@ def main():
         failed = [(n, e) for n, c, e in (j.result() for j in jobs) if c]
     required_failures = []
     for name, error in failed:
-        if name in ('TypeNames17', 'E17Scroll', 'EncoreContactAccess', 'EncoreTranslationTask', 'EncoreTranslationSeam', 'EncoreLockFlags', 'EncoreEntityIndex17', '../tweak/ios17/compat/Glyph17.m', 'mobile/NewerInitializers.m', 'EncoreUIKitMore', 'EncoreTraits17', 'EncoreSidebar17', '../tweak/ios17/compat/TabGroup17.m', 'missing/uikit/UIKitClasses.m', 'EncoreStoreContent17', 'EncoreNativeTag17', 'EncoreMobileModifiers', 'EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncorePhotoSharing17', 'EncoreCollectionDefaults17', 'EncoreCameraCapture', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
+        if name in ('TypeNames17', 'E17Scroll', 'EncoreContactAccess', 'EncoreTranslationTask', 'EncoreTranslationSeam', 'EncoreLockFlags', 'EncoreEntityIndex17', '../tweak/ios17/compat/Glyph17.m', 'mobile/NewerInitializers.m', 'EncoreUIKitMore', 'EncoreTraits17', 'EncoreSidebar17', '../tweak/ios17/compat/TabGroup17.m', 'missing/uikit/UIKitClasses.m', 'EncoreStoreContent17', 'EncoreNativeTag17', 'EncoreMobileModifiers', 'EncoreWidgetKitMissing', 'PackNames17', 'runtime/compat.c', 'EncoreText26', 'mobile/UIKitSelectors.m', 'EncorePickerActions17', 'EncorePhotoSharing17', 'EncoreCollectionDefaults17', 'EncoreCameraCapture', 'EncoreGlyphScope17', 'EncoreIntentControls', 'EncoreIntentLists', 'EncoreSearchToolbar26', 'EncoreCorners26', 'EncoreBarBadge26', 'EncoreTabTrait26', 'EncoreGlassAccessories',
                     '../tweak/ios17/compat/SQLiteOctets17.c',
                     'EncoreLocalChecks17', '../tweak/ios17/compat/ContainerAccess17.c', '../tweak/ios17/compat/CheckWindow17.m',
                     '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m',
@@ -1075,6 +1091,15 @@ def main():
             if s.endswith(('QOMQ', 'lF', 'tF')) and s not in sdk:
                 given = [v for k, v in opaque.items() if k in s and s.endswith('QOMQ')] + [v + 'QOMQ' * s.endswith('QOMQ') for k, v in mapped.items() if k in s]
                 if len(given) == 1 and given[0] in sdk and given[0] not in have17: provided.setdefault(given[0], name); alias[s] = given[0]
+            # The scope already belongs to SwiftUI. An out-of-module
+            # extension has an extra module substitution in the object file.
+            # Bind only this exact key and its scope accessor to SDK names.
+            if name == 'EncoreGlyphScope17' and s.startswith(GLYPH_SCOPE17):
+                tail = s[len(GLYPH_SCOPE17):]
+                if tail.startswith('ADE018AdaptiveImageGlyphB0O'):
+                    aliases[s] = GLYPH_SCOPE17 + tail[3:]
+                elif tail.startswith('ADE18adaptiveImageGlyph') and s.endswith(('vg', 'vpMV')):
+                    aliases[s] = GLYPH_ACCESS17 + ('vg' if s.endswith('vg') else 'vpMV')
             if s in aliases: provided.setdefault(aliases[s], name); alias[s] = aliases[s]
     for name, path in objects.items():
         for s in defined_names(path): provided.setdefault(s, name) if s.endswith('QOMQ') else None      # the aliases
@@ -1256,7 +1281,7 @@ def main():
             names = subprocess.check_output(['nm', '-u', client], text=True).split()
             features = ('uibackgroundextensionview', 'glass', 'symbolcontenttransition', 'scrolledgeelementcontainerinteraction', 'buttonsizing', 'buttonrole', 'defaultc5label', 'bottomaccessory',
                         'labelreservediconwidth', 'labelicontotitlespacing', 'safeareabar',
-                        'concentric', '4edgeo6corner', 'uicorner', 'cornerconfiguration',
+                        'concentric', 'roundedrectangularshape', '4edgeo6corner', 'uicorner', 'cornerconfiguration',
                         'uitabaccessory', 'uitraittabaccessoryenvironment', 'uibarbuttonitemc5uikite5badge',
                         'scrolledgeeffect', 'tabbarminimize', 'listsectionindex', 'sliderthumb',
                         'toolbarspacer', 'spacersizing', 'searchtoolbar', 'defaulttoolbaritem',

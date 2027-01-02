@@ -8,17 +8,18 @@ public struct Subview: View, Identifiable {
         public static func == (lhs: ID, rhs: ID) -> Bool { lhs.index == rhs.index }
     }
     public let id: ID
-    public let containerValues: ContainerValues
+    private let sourceValues: ContainerValues
+    @MainActor public var containerValues: ContainerValues { sourceValues.resolved17() }
     private let content: AnyView
 
     init(index: Int, content: AnyView, values: ContainerValues) {
-        containerValues = values
+        sourceValues = values
         id = ID(index: index)
         self.content = content
     }
 
     // A second Group(subviews:) reads the trait from the rendered row.
-    public var body: some View { content._trait(ElementTraits.self, containerValues) }
+    public var body: some View { content._trait(ElementTraits.self, sourceValues) }
 }
 
 public struct SubviewsCollection: View, RandomAccessCollection {
@@ -99,7 +100,36 @@ public protocol ContainerValueKey {
 }
 
 private enum RowTag17<T: Hashable> {}
+@MainActor private final class RowValues17 {
+    private var read: (() -> ContainerValues)?
+    private var result: ContainerValues?
+    init(_ read: @escaping () -> ContainerValues) { self.read = read }
+    func resolved(or base: ContainerValues) -> ContainerValues {
+        if let result { return result }
+        guard let read else { return base }
+        self.read = nil
+        let values = read()
+        result = values
+        return values
+    }
+}
+
 public struct ContainerValues {
+    private var projected: RowValues17?
+    // Retain the element and builder, never a type-erased live row. Most
+    // containers do not query metadata. Only resolve it on explicit access.
+    @MainActor func projecting17(_ read: @escaping () -> ContainerValues) -> ContainerValues {
+        var result = self
+        result.projected = RowValues17(read)
+        return result
+    }
+    @MainActor func resolved17() -> ContainerValues {
+        guard let projected else { return self }
+        var value = projected.resolved(or: self)
+        value.projected = nil
+        for (key, stored) in storage where value.storage[key] == nil { value.storage[key] = stored }
+        return value
+    }
     // A tag can itself be Optional.none. Preserve the distinction between
     // an explicit nil tag and no tag of this type.
     public func tag<V: Hashable>(for type: V.Type) -> V? {

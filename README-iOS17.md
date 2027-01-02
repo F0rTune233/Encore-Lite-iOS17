@@ -7,7 +7,7 @@ are included.
 
 ## Current build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.66** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.67** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. Page coverage is relative to the window safe area. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
@@ -19,7 +19,7 @@ system alarm on 17.0 and reports this explicitly.
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.66](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.66) is
+[v0.5.7-ios17.0-ios26.67](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.67) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 The companion AppSync Unified RootHide package is
@@ -27,6 +27,17 @@ The companion AppSync Unified RootHide package is
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.67
+
+- Project structural SwiftUI rows through their concrete type. Defer single-row
+  conditionals and extract tagged row metadata on demand.
+- Bridge rounded containers through the iOS 17 native shape modifier and
+  supply the matching shape and modifier conformances.
+- Carry app entity identifiers on view-local UIKit attachments and supply the
+  adaptive image glyph attribute key. System intent services still depend on iOS.
+- Keep Vision settings on the worker queue, discard results after cancellation,
+  and provide normalized point and rectangle conversions.
 
 ## What changed in ios26.66
 

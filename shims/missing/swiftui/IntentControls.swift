@@ -14,3 +14,31 @@ extension View {
         accessibilityAction(kind) { Task { _ = try? await intent.perform() } }
     }
 }
+
+#if ENCORE_IOS26
+import UIKit
+
+@_silgen_name("encoreSetViewEntity17")
+@MainActor private func setViewEntity17(_ view: UIView, _ entity: EntityIdentifier?)
+
+private struct EntityView17: UIViewRepresentable {
+    let entity: EntityIdentifier?
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {
+        setViewEntity17(view, entity)
+    }
+    static func dismantleUIView(_ view: UIView, coordinator: ()) {
+        setViewEntity17(view, nil)
+    }
+}
+extension View {
+    nonisolated public func appEntityIdentifier(_ identifier: EntityIdentifier?) -> some View {
+        background { EntityView17(entity: identifier).allowsHitTesting(false) }
+    }
+}
+#endif
