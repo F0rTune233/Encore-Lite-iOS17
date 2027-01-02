@@ -78,18 +78,20 @@ void setWeak(Bytes &d, const Import &e, bool weak) {
     else { uint32_t v = load<uint32_t>(d, e.entryOffset); store<uint32_t>(d, e.entryOffset, weak ? v | 1 << 8 : v & ~(1u << 8)); }
 }
 
-// Frameworks absent from the host OS whose every import is therefore missing.
-#ifdef ENCORE_IOS26
-const std::set<std::string> kUnmapped = {"libswiftObservation", "MarketplaceKit", "Symbols", "libswiftSynchronization",
-                                         "libswift_errno", "libswift_stdio", "libswift_signal",
-                                         "libswift_Builtin_float", "libswift_DarwinFoundation1", "libswift_DarwinFoundation2",
-                                         "libswiftsys_time", "libswift_math", "libswift_time", "libswift_unistd",
-                                         "libswiftCompatibilitySpan", "FoundationModels", "GenerativeModels",
-                                         "IntelligenceFlow", "IntelligenceFlowProto", "IntelligencePlatform", "PhotosIntelligence"};
-#else
-const std::set<std::string> kUnmapped = {"libswiftObservation", "MarketplaceKit", "Symbols", "libswiftSynchronization",
-                                         "libswift_errno", "libswift_stdio", "libswift_signal"};
+// Observation and Symbols are system providers on 17. Keep the exact
+// availability checks for later additions in those same libraries.
+const std::set<std::string> kUnmapped = {
+#if ENCORE_SYSTEM < 17
+    "libswiftObservation", "Symbols",
 #endif
+    "MarketplaceKit", "libswiftSynchronization", "libswift_errno", "libswift_stdio", "libswift_signal",
+#ifdef ENCORE_IOS26
+    "libswift_Builtin_float", "libswift_DarwinFoundation1", "libswift_DarwinFoundation2",
+    "libswiftsys_time", "libswift_math", "libswift_time", "libswift_unistd",
+    "libswiftCompatibilitySpan", "FoundationModels", "GenerativeModels",
+    "IntelligenceFlow", "IntelligenceFlowProto", "IntelligencePlatform", "PhotosIntelligence",
+#endif
+};
 const std::set<std::string> kSplitOverlays = {"libswift_errno", "libswift_stdio", "libswift_signal"};
 // The only modules whose missing functions get a zero-returning stand-in: apps guard the others at the feature level.
 #ifdef ENCORE_IOS26
