@@ -85,6 +85,19 @@ extension CSSearchableIndex {
         try await deleteSearchableItems(withDomainIdentifiers: [SpotlightKeys17.domain(type)])
     }
 }
+
+extension CSSearchableItemAttributeSet {
+    @_silgen_name("$sSo28CSSearchableItemAttributeSetC10AppIntentsE09associateE6Entity_8priorityyx_SitAC07IndexedH0RzlF")
+    public func encoreAssociateAppEntity17<T: IndexedEntity>(_ entity: T, priority: Int) {
+        if priority != 0 || rankingHint == nil {
+            rankingHint = NSNumber(value: min(100, max(0, priority)))
+        }
+        let source = entity.attributeSet
+        if title == nil { title = source.title }
+        if contentDescription == nil { contentDescription = source.contentDescription }
+        if keywords == nil { keywords = source.keywords }
+    }
+}
 #else
 // iOS 16 cannot store indexed AppEntity instances. Signal the unavailable
 // feature to the caller rather than claiming that device search was updated.

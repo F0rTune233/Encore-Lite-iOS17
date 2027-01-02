@@ -81,20 +81,34 @@ extension _ConditionalContent: EncoreSliderTicks26::SliderTickContent
     }
 }
 
-public struct TupleSliderTickContent<V: BinaryFloatingPoint, T>: EncoreSliderTicks26::SliderTickContent {
+private func extractTupleTicks<V: BinaryFloatingPoint>(_ value: Any) -> [EncoreSliderTicks26::SliderTick<V>] {
+    if let single = value as? any EncoreSliderTicks26::SliderTickContent {
+        return Array(single.body).compactMap { $0 as? EncoreSliderTicks26::SliderTick<V> }
+    }
+    let mirror = Mirror(reflecting: value)
+    guard mirror.displayStyle == .tuple else { return [] }
+    var result: [EncoreSliderTicks26::SliderTick<V>] = []
+    for child in mirror.children {
+        result.append(contentsOf: extractTupleTicks(child.value))
+    }
+    return result
+}
+
+@frozen public struct TupleSliderTickContent<V: BinaryFloatingPoint, T>: EncoreSliderTicks26::SliderTickContent {
     public typealias Value = V
     public typealias TicksCollection = [EncoreSliderTicks26::SliderTick<V>]
     public typealias Body = [EncoreSliderTicks26::SliderTick<V>]
 
     public var value: T
-    private let ticks: [EncoreSliderTicks26::SliderTick<V>]
 
-    init(_ value: T, ticks: [EncoreSliderTicks26::SliderTick<V>]) {
+    @usableFromInline
+    internal init(_ value: T) {
         self.value = value
-        self.ticks = ticks
     }
 
-    public var body: [EncoreSliderTicks26::SliderTick<V>] { ticks }
+    public var body: [EncoreSliderTicks26::SliderTick<V>] {
+        extractTupleTicks(value)
+    }
 }
 
 public struct SliderTickContentForEach<Data: RandomAccessCollection, ID: Hashable, Content: EncoreSliderTicks26::SliderTickContent>: EncoreSliderTicks26::SliderTickContent {
@@ -177,7 +191,7 @@ public struct SliderTickBuilder<V: BinaryFloatingPoint> {
     }
 
     public static func buildBlock() -> some EncoreSliderTicks26::SliderTickContent<V> {
-        EncoreSliderTicks26::TupleSliderTickContent<V, ()>((), ticks: [])
+        EncoreSliderTicks26::TupleSliderTickContent<V, ()>(())
     }
 
     public static func buildBlock<C0: EncoreSliderTicks26::SliderTickContent>(
@@ -192,10 +206,7 @@ public struct SliderTickBuilder<V: BinaryFloatingPoint> {
     >(
         _ c0: C0, _ c1: C1
     ) -> some EncoreSliderTicks26::SliderTickContent<V> where C0.Value == V, C1.Value == V {
-        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1)>(
-            (c0, c1),
-            ticks: Array(c0.body) + Array(c1.body)
-        )
+        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1)>((c0, c1))
     }
 
     public static func buildBlock<
@@ -205,10 +216,7 @@ public struct SliderTickBuilder<V: BinaryFloatingPoint> {
     >(
         _ c0: C0, _ c1: C1, _ c2: C2
     ) -> some EncoreSliderTicks26::SliderTickContent<V> where C0.Value == V, C1.Value == V, C2.Value == V {
-        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2)>(
-            (c0, c1, c2),
-            ticks: Array(c0.body) + Array(c1.body) + Array(c2.body)
-        )
+        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2)>((c0, c1, c2))
     }
 
     public static func buildBlock<
@@ -220,10 +228,7 @@ public struct SliderTickBuilder<V: BinaryFloatingPoint> {
         _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3
     ) -> some EncoreSliderTicks26::SliderTickContent<V>
         where C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V {
-        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2, C3)>(
-            (c0, c1, c2, c3),
-            ticks: Array(c0.body) + Array(c1.body) + Array(c2.body) + Array(c3.body)
-        )
+        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2, C3)>((c0, c1, c2, c3))
     }
 
     public static func buildBlock<
@@ -236,10 +241,7 @@ public struct SliderTickBuilder<V: BinaryFloatingPoint> {
         _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4
     ) -> some EncoreSliderTicks26::SliderTickContent<V>
         where C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V {
-        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2, C3, C4)>(
-            (c0, c1, c2, c3, c4),
-            ticks: Array(c0.body) + Array(c1.body) + Array(c2.body) + Array(c3.body) + Array(c4.body)
-        )
+        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2, C3, C4)>((c0, c1, c2, c3, c4))
     }
 
     public static func buildBlock<
@@ -253,10 +255,7 @@ public struct SliderTickBuilder<V: BinaryFloatingPoint> {
         _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5
     ) -> some EncoreSliderTicks26::SliderTickContent<V>
         where C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V, C5.Value == V {
-        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2, C3, C4, C5)>(
-            (c0, c1, c2, c3, c4, c5),
-            ticks: Array(c0.body) + Array(c1.body) + Array(c2.body) + Array(c3.body) + Array(c4.body) + Array(c5.body)
-        )
+        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2, C3, C4, C5)>((c0, c1, c2, c3, c4, c5))
     }
 
     public static func buildBlock<
@@ -271,11 +270,7 @@ public struct SliderTickBuilder<V: BinaryFloatingPoint> {
         _ c0: C0, _ c1: C1, _ c2: C2, _ c3: C3, _ c4: C4, _ c5: C5, _ c6: C6
     ) -> some EncoreSliderTicks26::SliderTickContent<V>
         where C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V, C5.Value == V, C6.Value == V {
-        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2, C3, C4, C5, C6)>(
-            (c0, c1, c2, c3, c4, c5, c6),
-            ticks: Array(c0.body) + Array(c1.body) + Array(c2.body) + Array(c3.body) + Array(c4.body) + Array(c5.body)
-                + Array(c6.body)
-        )
+        EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2, C3, C4, C5, C6)>((c0, c1, c2, c3, c4, c5, c6))
     }
 
     public static func buildBlock<
@@ -293,9 +288,7 @@ public struct SliderTickBuilder<V: BinaryFloatingPoint> {
         where C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V, C5.Value == V, C6.Value == V,
               C7.Value == V {
         EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2, C3, C4, C5, C6, C7)>(
-            (c0, c1, c2, c3, c4, c5, c6, c7),
-            ticks: Array(c0.body) + Array(c1.body) + Array(c2.body) + Array(c3.body) + Array(c4.body) + Array(c5.body)
-                + Array(c6.body) + Array(c7.body)
+            (c0, c1, c2, c3, c4, c5, c6, c7)
         )
     }
 
@@ -315,9 +308,7 @@ public struct SliderTickBuilder<V: BinaryFloatingPoint> {
         where C0.Value == V, C1.Value == V, C2.Value == V, C3.Value == V, C4.Value == V, C5.Value == V, C6.Value == V,
               C7.Value == V, C8.Value == V {
         EncoreSliderTicks26::TupleSliderTickContent<V, (C0, C1, C2, C3, C4, C5, C6, C7, C8)>(
-            (c0, c1, c2, c3, c4, c5, c6, c7, c8),
-            ticks: Array(c0.body) + Array(c1.body) + Array(c2.body) + Array(c3.body) + Array(c4.body) + Array(c5.body)
-                + Array(c6.body) + Array(c7.body) + Array(c8.body)
+            (c0, c1, c2, c3, c4, c5, c6, c7, c8)
         )
     }
 }

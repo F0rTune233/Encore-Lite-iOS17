@@ -114,9 +114,22 @@ extension _ContainerValueWritingModifier: EncoreValueWriter {
 }
 extension ModifiedContent: EncoreExpandable where Content: View, Modifier: ViewModifier {
     private static var writesTag17: Bool {
+        // Match only the outermost modifier type. Substring matching would falsely
+        // capture container modifiers (overlay, background, sheet, contextMenu) whose
+        // nested view hierarchy happens to contain `.tag(...)`, forcing eager copies
+        // of large composite SwiftUI modifiers outside the view graph.
         let kind = String(reflecting: Modifier.self)
-        return kind.contains("._TagTraitWritingModifier<") ||
-            (kind.contains("._TraitWritingModifier<") && kind.contains(".TagValueTraitKey<"))
+        guard let open = kind.firstIndex(of: "<") else { return false }
+        let head = kind[..<open]
+        if head == "_TagTraitWritingModifier" || head.hasSuffix("._TagTraitWritingModifier") {
+            return true
+        }
+        guard head == "_TraitWritingModifier" || head.hasSuffix("._TraitWritingModifier") else {
+            return false
+        }
+        let arg = kind[kind.index(after: open)...]
+        let argHead = arg.firstIndex(of: "<").map { arg[..<$0] } ?? arg
+        return argHead == "TagValueTraitKey" || argHead.hasSuffix(".TagValueTraitKey")
     }
     fileprivate static var needsStructure17: Bool { Modifier.self is any EncoreValueWriter.Type || writesTag17 }
     private static func updatedValues17(_ values: ContainerValues, modifier: Modifier) -> ContainerValues {

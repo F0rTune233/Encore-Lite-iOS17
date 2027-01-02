@@ -545,3 +545,54 @@ extension UIMenuBuilder {
         unsafeBitCast(method_getImplementation(method), to: Impl.self)(obj, sel, action, propertyList.map { $0 as AnyObject })
     }
 }
+
+// MARK: - UIView.ReservedRegion & UITraitCollection vertical bar edge traits (iOS 26.x)
+
+extension UIView {
+    public struct ReservedRegion: Equatable, Hashable, Sendable {
+        public struct Kind: Hashable, Sendable {
+            fileprivate let raw: UInt8
+            public static var division: Self { Self(raw: 0) }
+            public static var occlusion: Self { Self(raw: 1) }
+        }
+
+        public struct QueryOptions: OptionSet, Hashable, Sendable {
+            public let rawValue: Int
+            public init(rawValue: Int) { self.rawValue = rawValue }
+            public static var includeInactive: Self { Self(rawValue: 1 << 0) }
+        }
+
+        public let frame: CGRect
+        public let margins: UIEdgeInsets
+        public let isActive: Bool
+
+        public init(frame: CGRect = .zero, margins: UIEdgeInsets = .zero, isActive: Bool = false) {
+            self.frame = frame
+            self.margins = margins
+            self.isActive = isActive
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(frame.origin.x)
+            hasher.combine(frame.origin.y)
+            hasher.combine(frame.size.width)
+            hasher.combine(frame.size.height)
+            hasher.combine(margins.top)
+            hasher.combine(margins.left)
+            hasher.combine(margins.bottom)
+            hasher.combine(margins.right)
+            hasher.combine(isActive)
+        }
+    }
+
+    public func reservedRegions(
+        kind: UIView.EncoreUIKit26::ReservedRegion.Kind,
+        options: UIView.EncoreUIKit26::ReservedRegion.QueryOptions = []
+    ) -> [UIView.EncoreUIKit26::ReservedRegion] {
+        []
+    }
+}
+
+extension UITraitCollection {
+    public static var systemTraitsAffectingVerticalBarEdge: [any UITraitDefinition.Type] { [] }
+}

@@ -111,7 +111,7 @@ extension TextRenderer {
 extension Text {
     @available(iOS 17.0, *)
     public struct Layout: RandomAccessCollection {
-        public struct TypographicBounds: Equatable {
+        @frozen public struct TypographicBounds: Equatable {
             public var origin: CGPoint = .zero
             public var width: CGFloat = 0
             public var ascent: CGFloat = 0
@@ -120,7 +120,7 @@ extension Text {
             public var rect: CGRect { CGRect(x: origin.x, y: origin.y - ascent, width: width, height: ascent + descent) }
         }
 
-        public struct DrawingOptions: OptionSet {
+        @frozen public struct DrawingOptions: OptionSet {
             public let rawValue: UInt32
             public init(rawValue: UInt32) { self.rawValue = rawValue }
             public static var disablesSubpixelQuantization: DrawingOptions { DrawingOptions(rawValue: 1) }

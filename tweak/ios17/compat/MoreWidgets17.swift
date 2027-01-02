@@ -61,6 +61,7 @@ extension EnvironmentValues {
         get { self[EncoreLevelOfDetailKey.self] }
         set { self[EncoreLevelOfDetailKey.self] = newValue }
     }
+    public var isDynamicIslandLimitedInWidth: Bool { false }
 }
 
 public struct WidgetMountingStyle: Hashable, Sendable {

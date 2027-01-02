@@ -54,6 +54,7 @@ void eachCommand(const Bytes &d, const std::function<void(uint32_t cmd, uint32_t
 }
 
 const std::string kSwiftUI = "/System/Library/Frameworks/SwiftUI.framework/SwiftUI";
+const std::string kCoreLocation = "/System/Library/Frameworks/CoreLocation.framework/CoreLocation";
 
 std::string overlayLeaf(const std::string &path) {           // /usr/lib/swift/libswiftNetwork.dylib -> Network
     std::string base = path.substr(path.rfind('/') + 1);
@@ -484,7 +485,9 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         const auto leaf = encore_library_leaf(path);
         if (sys.listed(path) ? sys.has(path, n) : !(known(found.missing, leaf, n) || unavailable(path, leaf, found, sys))) return "";
         // iOS 18 split SwiftUI in two. Xcode links the half through the whole, other tools name it directly.
-        if (encore_library_leaf(path) == "SwiftUICore" && sys.has(kSwiftUI, n)) return kSwiftUI;
+        if (leaf == "SwiftUICore" && sys.has(kSwiftUI, n)) return kSwiftUI;
+        // iOS 18+ split CoreLocationEssentials and re-exported CLLocation through frameworks such as MapKit.
+        if (path != kCoreLocation && sys.has(kCoreLocation, n)) return kCoreLocation;
         if (starts(n, "_$s")) for (auto &o : sys.overlays()) if (sys.has(o, n)) return o;
         return "";
     };
@@ -497,7 +500,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (starts(n, "_$s")) for (auto &o : sys.overlays()) if (sys.has(o, n)) return o;
         return "";
     };
-    bool needsSwiftUI = false;
+    std::set<std::string> movedFrameworks;
 
     std::set<std::string> directOverlays;
     std::unordered_set<std::string> forced = S.forced;
@@ -527,13 +530,16 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         }
         std::string moved = movedProvider(e);
         if (moved.empty() && !overlayLeaf(returnedTo(e)).empty()) moved = returnedTo(e);
-        if (moved == kSwiftUI) needsSwiftUI = true;
-        else if (!moved.empty() && !reexportOverlays.count(overlayLeaf(moved))) directOverlays.insert(overlayLeaf(moved));
+        if (!moved.empty()) {
+            std::string ol = overlayLeaf(moved);
+            if (ol.empty()) movedFrameworks.insert(moved);
+            else if (!reexportOverlays.count(ol)) directOverlays.insert(ol);
+        }
     }
 
     std::vector<std::string> wanted = {S.compatPath}, added;
     for (auto &leaf : directOverlays) wanted.push_back("/usr/lib/swift/libswift" + leaf + ".dylib");
-    if (needsSwiftUI) wanted.push_back(kSwiftUI);
+    for (auto &fw : movedFrameworks) wanted.push_back(fw);
     std::map<std::string, uint32_t> ordinalOf;
     for (size_t i = 0; i < libs.size(); i++) ordinalOf.emplace(libs[i], (uint32_t)i + 1);
     for (auto &path : wanted) if (ordinalOf.emplace(path, (uint32_t)(libs.size() + added.size() + 1)).second) added.push_back(path);
@@ -584,7 +590,10 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (report.collectStandIns && names.size() < 250 && name.size() <= 256 &&
             name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$") == std::string::npos) names.insert(name);
     };
-    auto overlayOrdinal = [&](const std::string &path) { return reexportOverlays.count(overlayLeaf(path)) ? compat : ordinalOf.at(path); };
+    auto overlayOrdinal = [&](const std::string &path) {
+        std::string ol = overlayLeaf(path);
+        return (!ol.empty() && reexportOverlays.count(ol)) ? compat : ordinalOf.at(path);
+    };
     for (auto &e : info.entries) {
         if (!eligible(e)) continue;
         const std::string leaf = encore_library_leaf(e.library); const std::string &n = e.name;

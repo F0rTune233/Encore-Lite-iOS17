@@ -262,6 +262,11 @@ __attribute__((constructor(200)))
 static void installLiquidGlassUIKit26(void) {
     if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26) return;
 
+    Protocol *uiInteractionProto = objc_getProtocol("UIInteraction");
+    if (uiInteractionProto && !class_conformsToProtocol(UIScrollEdgeElementContainerInteraction.class, uiInteractionProto)) {
+        class_addProtocol(UIScrollEdgeElementContainerInteraction.class, uiInteractionProto);
+    }
+
     Class vev = objc_getClass("UIVisualEffectView");
     if (vev) {
         Method mInit = class_getInstanceMethod(vev, sel_registerName("initWithEffect:"));

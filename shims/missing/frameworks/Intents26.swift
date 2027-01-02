@@ -93,3 +93,13 @@ public protocol UndoableIntent: AppIntent {}
 extension EncoreIntents26::UndoableIntent {
     public var undoManager: UndoManager? { nil }
 }
+
+public struct ConfirmationConditions: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static var always: Self { Self(rawValue: 1 << 0) }
+    public static var whenTriggeredByAssistant: Self { Self(rawValue: 1 << 1) }
+    public static var whenTriggeredBySiri: Self { Self(rawValue: 1 << 1) }
+    public static var whenSystemRequiresConfirmation: Self { Self(rawValue: 1 << 2) }
+    public static var immediate: Self { Self(rawValue: 1 << 3) }
+}

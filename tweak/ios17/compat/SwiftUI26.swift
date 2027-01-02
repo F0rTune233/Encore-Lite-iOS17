@@ -177,15 +177,20 @@ extension SensoryFeedback {
 // MARK: - Color HDR
 
 extension Color {
-    public struct ResolvedHDR: Hashable, Sendable, Codable, CustomStringConvertible, ShapeStyle {
+    @frozen public struct ResolvedHDR: Hashable, Sendable, Codable, CustomStringConvertible, ShapeStyle {
         public typealias Resolved = Never
 
-        fileprivate var base: Color.Resolved
-        public var headroom: Float?
+        @usableFromInline internal var base: Color.Resolved
+        @usableFromInline internal var _headroom: Float
+
+        public var headroom: Float? {
+            get { _headroom.isNaN ? nil : _headroom }
+            set { _headroom = newValue ?? .nan }
+        }
 
         public init(_ color: Color.Resolved, headroom: Float? = nil) {
             self.base = color
-            self.headroom = headroom
+            self._headroom = headroom ?? .nan
         }
 
         public var red: Float {
@@ -239,7 +244,7 @@ extension Color {
             let b = try container.decode(Float.self, forKey: .linearBlue)
             let a = try container.decode(Float.self, forKey: .opacity)
             self.base = Color.Resolved(colorSpace: .sRGBLinear, red: r, green: g, blue: b, opacity: a)
-            self.headroom = try container.decodeIfPresent(Float.self, forKey: .headroom)
+            self._headroom = (try container.decodeIfPresent(Float.self, forKey: .headroom)) ?? .nan
         }
 
         public func _apply(to shape: inout _ShapeStyle_Shape) {
@@ -428,5 +433,84 @@ extension LabeledContent where Label == Text, Content == Text {
         format: F
     ) where F.FormatInput: Equatable, F.FormatOutput == String {
         self.init(content: { Text(format.format(value)) }, label: { Text(titleResource) })
+    }
+}
+
+// MARK: - iOS 26.x Toolbar Minimization, Vertical Behavior, Swipe Actions & Reserved Regions
+
+public struct ToolbarMinimizationBehavior: Hashable, Sendable {
+    fileprivate let raw: UInt8
+    public static var automatic: Self { Self(raw: 0) }
+    public static var never: Self { Self(raw: 1) }
+    public static var onScrollDown: Self { Self(raw: 2) }
+    public static var onScrollUp: Self { Self(raw: 3) }
+}
+
+public struct ToolbarVerticalBehavior: Hashable, Sendable {
+    fileprivate let raw: UInt8
+    public static var automatic: Self { Self(raw: 0) }
+    public static var disabled: Self { Self(raw: 1) }
+}
+
+public struct ReservedRegion: Equatable, Hashable, Sendable {
+    public struct Kind: Hashable, Sendable {
+        fileprivate let raw: UInt8
+        public static var division: Self { Self(raw: 0) }
+        public static var occlusion: Self { Self(raw: 1) }
+    }
+
+    public struct QueryOptions: OptionSet, Hashable, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static var includeInactive: Self { Self(rawValue: 1 << 0) }
+    }
+
+    public let frame: CGRect
+    public let isActive: Bool
+
+    public init(frame: CGRect = .zero, isActive: Bool = false) {
+        self.frame = frame
+        self.isActive = isActive
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(frame.origin.x)
+        hasher.combine(frame.origin.y)
+        hasher.combine(frame.size.width)
+        hasher.combine(frame.size.height)
+        hasher.combine(isActive)
+    }
+}
+
+extension GeometryProxy {
+    public func reservedRegions(
+        kind: EncoreSwiftUI26::ReservedRegion.Kind,
+        options: EncoreSwiftUI26::ReservedRegion.QueryOptions = [],
+        layoutDirectionBehavior: LayoutDirectionBehavior = .mirrors
+    ) -> [EncoreSwiftUI26::ReservedRegion] {
+        []
+    }
+}
+
+extension View {
+    nonisolated public func containerCornerOffset(_ edges: Edge.Set, sizeToFit: Bool = false) -> some View {
+        self
+    }
+
+    nonisolated public func swipeActionsContainer() -> some View {
+        self
+    }
+
+    nonisolated public func toolbarMinimizationBehavior(
+        _ behavior: EncoreSwiftUI26::ToolbarMinimizationBehavior,
+        for bars: ToolbarPlacement...
+    ) -> some View {
+        self
+    }
+
+    nonisolated public func toolbarVerticalBehavior(
+        _ behavior: EncoreSwiftUI26::ToolbarVerticalBehavior
+    ) -> some View {
+        self
     }
 }

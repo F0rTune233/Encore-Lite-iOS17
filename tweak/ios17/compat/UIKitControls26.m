@@ -310,6 +310,35 @@ __attribute__((visibility("default")))
 }
 @end
 
+__attribute__((visibility("default")))
+@interface UIMenuDisplayPreferences : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic) NSInteger maximumNumberOfTitleLines;
+@end
+
+@implementation UIMenuDisplayPreferences
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)init {
+    if ((self = [super init])) {
+        _maximumNumberOfTitleLines = 0;
+    }
+    return self;
+}
+- (nullable instancetype)initWithCoder:(NSCoder *)coder {
+    if ((self = [super init])) {
+        _maximumNumberOfTitleLines = [coder decodeIntegerForKey:@"maximumNumberOfTitleLines"];
+    }
+    return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeInteger:_maximumNumberOfTitleLines forKey:@"maximumNumberOfTitleLines"];
+}
+- (id)copyWithZone:(nullable NSZone *)zone {
+    UIMenuDisplayPreferences *copy = [[[self class] allocWithZone:zone] init];
+    copy.maximumNumberOfTitleLines = _maximumNumberOfTitleLines;
+    return copy;
+}
+@end
+
 // ---- Non-null getter crash fixes -----------------------------------------------------------------
 
 static char encorePopRecognizerKey;

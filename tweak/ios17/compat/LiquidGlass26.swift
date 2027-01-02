@@ -908,8 +908,12 @@ public struct ToolbarItemAxisBehavior: Hashable, Sendable {
 public struct ToolbarItemVisibilityPriority: Hashable, Sendable {
     fileprivate let value: UInt8
     public static var `default`: Self { Self(value: 0) }
+    public static var automatic: Self { Self(value: 0) }
     public static var high: Self { Self(value: 1) }
     public static var low: Self { Self(value: 2) }
+    public init(higherThan other: Self) {
+        self.value = other.value == 2 ? 0 : 1
+    }
     fileprivate var layout: Double { value == 1 ? 1 : (value == 2 ? -1 : 0) }
 }
 
@@ -922,6 +926,8 @@ extension EnvironmentValues {
         set { self[VerticalBarEdge17.self] = newValue }
     }
     public var toolbarVerticalEdge: HorizontalEdge? { encoreVerticalBarEdge }
+    @_silgen_name("$s7SwiftUI17EnvironmentValuesVAAE19toolbarVerticalEdgeAA010HorizontalG0OSgvg")
+    public var encoreToolbarVerticalEdgeExt17: HorizontalEdge? { encoreVerticalBarEdge }
 }
 
 // Flatten only our own modifiers. Applying sharedBackgroundVisibility,

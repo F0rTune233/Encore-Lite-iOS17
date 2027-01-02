@@ -68,6 +68,21 @@ private struct _ContainerValueWritingModifier<Value>: ViewModifier {
     #endif
 }
 
+private struct _TagTraitWritingModifier<TagValue: Hashable>: ViewModifier {
+    let tag: TagValue
+    let includeOptional: Bool
+    #if canImport(SwiftUI)
+    func body(content: Content) -> some View { content }
+    #endif
+}
+
+private struct _OverlayLikeWrapperModifier<Nested>: ViewModifier {
+    let nested: Nested
+    #if canImport(SwiftUI)
+    func body(content: Content) -> some View { content }
+    #endif
+}
+
 
 private struct Item17: Identifiable {
     let id: Int
@@ -143,6 +158,30 @@ private struct Row17: View {
         precondition(projected[1].values.resolved17().number17 == 80)
         precondition(projected[1].values.resolved17().number17 == 80 && calls == before + 1)
         precondition(projected[0].values.resolved17().number17 == 29 && calls == before + 2)
+        // A composite modifier whose generic argument contains a nested tag modifier
+        // must NOT trigger writesTag17 or eager modifier extraction.
+        typealias NestedTag = _TagTraitWritingModifier<Int>
+        typealias WrappedOverlay = ModifiedContent<Row17, _OverlayLikeWrapperModifier<NestedTag>>
+        let wrapped = ForEach<[Item17], Int, WrappedOverlay>.create(items, id: \.id) { item in
+            ModifiedContent(
+                content: make(item),
+                modifier: _OverlayLikeWrapperModifier(nested: _TagTraitWritingModifier(tag: item.id, includeOptional: false))
+            )
+        }
+        let beforeWrapped = calls
+        let deferredWrapped = parts(wrapped, ContainerValues())
+        precondition(deferredWrapped.count == 2 && calls == beforeWrapped)
+        precondition(deferredWrapped[0].values.resolved17().tag(for: Int.self) == nil && calls == beforeWrapped)
+        // A direct tag modifier MUST still extract its tag lazily on demand.
+        typealias DirectTagged = ModifiedContent<Row17, NestedTag>
+        let directTagged = ForEach<[Item17], Int, DirectTagged>.create(items, id: \.id) { item in
+            ModifiedContent(content: make(item), modifier: _TagTraitWritingModifier(tag: item.id, includeOptional: true))
+        }
+        let beforeDirect = calls
+        let projectedDirect = parts(directTagged, ContainerValues())
+        precondition(projectedDirect.count == 2 && calls == beforeDirect)
+        precondition(projectedDirect[1].values.resolved17().hasTag(80) && calls == beforeDirect + 1)
+        precondition(projectedDirect[1].values.resolved17().hasTag(Optional.some(80)) && calls == beforeDirect + 1)
         #if canImport(SwiftUI)
         var renders = 0
         typealias Choice = _ConditionalContent<Color, Color>

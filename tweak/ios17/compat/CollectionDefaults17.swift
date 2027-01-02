@@ -7,11 +7,23 @@ extension PreferenceKey where Value: Equatable {
     public static func encoreEqual17(_ lhs: Value, _ rhs: Value) -> Bool { lhs == rhs }
 }
 
+extension PreferenceKey {
+    @_silgen_name("$s7SwiftUI13PreferenceKeyPAAE22_preferenceValuesEqualySb5ValueQz_AFtFZ")
+    public static func encoreEqualDefault17(_ lhs: Value, _ rhs: Value) -> Bool { false }
+}
+
+// Returning Optional<Int>.none prevents a zero stand-in from being misread as .some(0).
+extension DynamicProperty {
+    @_silgen_name("$s7SwiftUI15DynamicPropertyPAAE20_propertyStorageSizeSiSgvgZ")
+    public static var encorePropertyStorageSize17: Int? { nil }
+}
+
 extension ToolbarItemPlacement {
     public static var _title: Self { .principal }
     public static var largeTitle: Self { .principal }
     public static var subtitle: Self { .principal }
     public static var largeSubtitle: Self { .principal }
+    public static var topBarPinnedTrailing: Self { .topBarTrailing }
 }
 
 extension View {

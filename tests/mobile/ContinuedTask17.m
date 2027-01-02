@@ -17,8 +17,14 @@ NSErrorDomain const BGTaskSchedulerErrorDomain = @"BGTaskSchedulerErrorDomain";
 @end
 
 static NSInteger registrations, submissions;
+static BOOL shouldThrowOnRegister;
 static BOOL nativeRegister(id scheduler, SEL sel, NSString *identifier, dispatch_queue_t queue, EncoreLaunchTask17 handler) {
     ++registrations;
+    if (shouldThrowOnRegister) {
+        @throw [NSException exceptionWithName:NSInternalInconsistencyException
+                                       reason:@"All launch handlers must be registered before application finishes launching"
+                                     userInfo:nil];
+    }
     if (handler) handler([BGTask new]);
     return YES;
 }
@@ -47,6 +53,12 @@ int main(void) {
         assert(registerTask17(scheduler, @selector(init), @"sample.refresh", nil, handler));
         assert(registerTask17(scheduler, @selector(init), @"sample.sync.exact", nil, handler));
         assert(invoked == 2 && registrations == 2);
+        shouldThrowOnRegister = YES;
+        assert(!registerTask17(scheduler, @selector(init), @"sample.late", nil, handler));
+        permitted17 = nil;
+        assert(!registerTask17(scheduler, @selector(init), @"sample.empty.late", nil, handler));
+        shouldThrowOnRegister = NO;
+        assert(registrations == 4 && invoked == 2);
         NSError *error = nil;
         BGContinuedProcessingTaskRequest *request = [[BGContinuedProcessingTaskRequest alloc]
             initWithIdentifier:@"sample.sync.123" title:@"Title" subtitle:@"Progress"];
@@ -56,6 +68,6 @@ int main(void) {
         assert(!submissions);
         assert(submitTask17(scheduler, @selector(init), [BGProcessingTaskRequest new], NULL));
         assert(submissions == 1);
-        puts("Verified wildcard isolation and native background task forwarding");
+        puts("Verified wildcard isolation, late-registration safety, and native background task forwarding");
     }
 }

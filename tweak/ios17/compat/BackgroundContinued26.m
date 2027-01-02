@@ -108,7 +108,12 @@ static NSArray * _Nullable permitted17;
 static BOOL registerTask17(id scheduler, SEL selector, NSString *identifier, dispatch_queue_t _Nullable queue,
                            EncoreLaunchTask17 handler) {
     if (encoreContinuedOnly17(identifier, permitted17)) return NO;
-    return nativeRegister17(scheduler, selector, identifier, queue, handler);
+    @try {
+        return nativeRegister17(scheduler, selector, identifier, queue, handler);
+    } @catch (NSException *exception) {
+        (void)exception;
+        return NO;
+    }
 }
 
 static BOOL submitTask17(id scheduler, SEL selector, BGTaskRequest *request, NSError * _Nullable __autoreleasing * _Nullable error) {
@@ -145,7 +150,7 @@ __attribute__((constructor)) static void installContinuedTasks17(void) {
         Method registration = class_getInstanceMethod(scheduler,
             NSSelectorFromString(@"registerForTaskWithIdentifier:usingQueue:launchHandler:"));
         Method submit = class_getInstanceMethod(scheduler, NSSelectorFromString(@"submitTaskRequest:error:"));
-        if (registration && permitted17.count && method_getNumberOfArguments(registration) == 5) {
+        if (registration && method_getNumberOfArguments(registration) == 5) {
             nativeRegister17 = (EncoreRegister17)method_getImplementation(registration);
             method_setImplementation(registration, (IMP)registerTask17);
         }

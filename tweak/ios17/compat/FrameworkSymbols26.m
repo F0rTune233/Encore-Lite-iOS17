@@ -66,6 +66,17 @@ extern const uint32_t c_SKPurchaseErrorPaymentMethodBinding
 __attribute__((visibility("default"), used))
 const uint32_t c_SKPurchaseErrorPaymentMethodBinding = 8;
 
+// StoreKit 18.4 resilient enum case tag for StoreKitError.unsupported.
+// iOS 17.0 defines 2 payload cases + 4 no-payload cases (tags 0..5), so tag 6 never false-matches native cases.
+extern const uint32_t c_SKStoreKitErrorUnsupported
+    __asm__("_$s8StoreKit0aB5ErrorO11unsupportedyA2CmFWC");
+__attribute__((visibility("default"), used))
+const uint32_t c_SKStoreKitErrorUnsupported = 6;
+
+// Accessibility / UIKit 18 Assistive Access query.
+BOOL AXAssistiveAccessEnabled(void);
+__attribute__((visibility("default"))) BOOL AXAssistiveAccessEnabled(void) { return NO; }
+
 // MARK: - QuartzCore CALayer iOS 26 properties
 
 static char encoreLayerPreference;
