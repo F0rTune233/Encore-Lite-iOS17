@@ -18,22 +18,51 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.68_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 68. GitHub Actions artifacts are separate from tagged releases.
+The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.69_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 69. GitHub Actions artifacts are separate from tagged releases.
 
-The latest tagged release is [v0.5.7-ios17.0-ios26.68](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.68).
+The latest tagged release is [v0.5.7-ios17.0-ios26.69](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.69).
 The companion AppSync Unified RootHide release is
 [appsync-v118.0-ios17-roothide2](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/appsync-v118.0-ios17-roothide2).
 
 - The artifact contains `usr/lib/encore-lite/17.0` only and is intended for **iOS 17.0** with RootHide
   (`iphoneos-arm64e`). Other iOS versions are not supported.
-- The previous release, `ios26.67`, remains on the release page for rollback.
+- The previous release, `ios26.68`, remains on the release page for rollback.
 
 ## Extended branch and upstream 0.5.x
 
 This branch retains the separate `dev.px86.encore-lite17` package. The extended workflow builds its library for 17.0.
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
+
+### Real-device crash fixes and iOS 18/26 stand-in eliminations in ios26.69
+
+- **SwiftUI `ForEach` row projection (`shims/subviews/Sections.swift`):** `ModifiedContent.writesTag17` now strips
+  generic parameters before checking whether the outermost modifier is `_TagTraitWritingModifier` or
+  `_TraitWritingModifier`, avoiding false matches on composite modifiers (overlay/background/sheet/contextMenu) wrapping
+  nested `.tag(...)` views that caused a `SIGBUS` crash during row projection in Unsplash (regression test added in
+  `tests/mobile/ForEach17.swift`).
+- **StoreKit `AppTransaction` / `Transaction` (`tweak/ios17/compat/ExternalPurchase17.swift`, `FrameworkSymbols26.m`):**
+  Exports JSON-backed `AppTransaction.appTransactionID` (fixing Countdown's NULL-String crash in
+  `_StringObject.getSharedUTF8Start()`), `Transaction.priceStorage`, `Transaction.currencyStorage`,
+  `Transaction.billingPlanType`, `Product.PurchaseOption.introductoryOfferEligibility(compactJWS:)`, and
+  `StoreKitError.unsupported`.
+- **Moved `CoreLocation` provider redirect (`tweak/patcher/rewrite.cpp`):** Generalized `movedProvider` so
+  `_OBJC_CLASS_$_CLLocation` imported from `MapKit`/`CoreLocationEssentials` redirects to `CoreLocation.framework`
+  (adding `LC_LOAD_DYLIB` if absent; tested by `tests/mobile/NativeProviders17.cpp`).
+- **Background task hardening, UIKit/SwiftUI/AppIntents/Swift 6.2 additions & `@frozen` ABI alignment:** Hardened
+  `BackgroundContinued26.m` (`@try/@catch` + unconditional swizzle; tested in `ContinuedTask17.m`), attached runtime
+  `UIInteraction` protocol on `UIScrollEdgeElementContainerInteraction`, added `AXAssistiveAccessEnabled`,
+  `UIMenuDisplayPreferences`, `Date.<=`/`>=`, `DynamicProperty._propertyStorageSize`,
+  `PreferenceKey._preferenceValuesEqual` default, `EnvironmentValues.toolbarVerticalEdge`,
+  `ToolbarItemPlacement.topBarPinnedTrailing`, `ToolbarItemVisibilityPriority.automatic`/`init(higherThan:)`,
+  `ToolbarMinimizationBehavior`, `ToolbarVerticalBehavior`, SwiftUI & UIKit `ReservedRegion`,
+  `View.containerCornerOffset`/`swipeActionsContainer`, `UITraitCollection.systemTraitsAffectingVerticalBarEdge`,
+  `Task`/`UnsafeCurrentTask.escalatePriority(to:)`, `CSSearchableItemAttributeSet.associateAppEntity(_:priority:)`,
+  `AppIntents.ConfirmationConditions`, and `EnvironmentValues.isDynamicIslandLimitedInWidth`, and aligned `@frozen`
+  layouts for `Color.ResolvedHDR`, `TupleSliderTickContent`, `TypographicBounds`, and `DrawingOptions`.
+- Build metrics: 65/65 overlay groups compiled with 0 compiler omissions, 9,841 linked names (9,866 defined external
+  symbols), 5,149 iOS 17.0 imports checked with 0 absent strong (6 absent weak).
 
 ### Hermes bundled and iOS 26+ credential gate removed in ios26.68
 

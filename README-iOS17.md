@@ -7,7 +7,7 @@ Apple closed-source binaries are included.
 
 ## Current build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.68** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.69** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. Page coverage is relative to the window safe area. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
@@ -19,7 +19,7 @@ system alarm on 17.0 and reports this explicitly.
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.68](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.68) is
+[v0.5.7-ios17.0-ios26.69](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.69) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 The companion AppSync Unified RootHide package is
@@ -27,6 +27,34 @@ The companion AppSync Unified RootHide package is
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.69
+
+- **SwiftUI row-projection crash fix (`ModifiedContent.writesTag17`).** Tightened modifier-name matching to inspect
+  only the outermost modifier type (before `<`), preventing composite modifiers (such as `_OverlayModifier`,
+  `_BackgroundModifier`, `_SheetModifier`, `_ContextMenuModifier`) that wrap nested `.tag(...)` views from being
+  misclassified and corrupting large SwiftUI modifier copies during `ForEach` row projection (fixes Unsplash crash).
+- **StoreKit `AppTransaction` & `Transaction` accessors.** Implemented `AppTransaction.appTransactionID` (JSON-backed,
+  returning `""` instead of a zero stand-in that crashed `_StringObject.getSharedUTF8Start()` at `0x18` in Countdown),
+  plus `Transaction.priceStorage`, `Transaction.currencyStorage`, `Transaction.billingPlanType`,
+  `Product.PurchaseOption.introductoryOfferEligibility(compactJWS:)`, and `StoreKitError.unsupported`.
+- **Moved `CoreLocation` provider redirect (`rewrite.cpp`).** Redirects symbols moved out of `CoreLocation` on
+  iOS 18+/26 (such as `_OBJC_CLASS_$_CLLocation` imported via `MapKit` / `CoreLocationEssentials` in Unsplash and its
+  widgets) back to `/System/Library/Frameworks/CoreLocation.framework/CoreLocation`.
+- **Runtime & UIKit/SwiftUI/AppIntents/Swift 6.2 compatibility.** Hardened `BGTaskScheduler` continued-task
+  registration with unconditional swizzling and `@try/@catch`; added runtime `UIInteraction` protocol attachment on
+  `UIScrollEdgeElementContainerInteraction`; implemented `AXAssistiveAccessEnabled`, `UIMenuDisplayPreferences`,
+  `Date.<=`/`>=`, `DynamicProperty._propertyStorageSize` (`nil`), `PreferenceKey._preferenceValuesEqual` default,
+  `EnvironmentValues.toolbarVerticalEdge` (`nil`), `ToolbarItemPlacement.topBarPinnedTrailing`,
+  `ToolbarItemVisibilityPriority.automatic`/`init(higherThan:)`, `ToolbarMinimizationBehavior`,
+  `ToolbarVerticalBehavior`, `ReservedRegion` (SwiftUI & UIKit), `View.containerCornerOffset`/`swipeActionsContainer`,
+  `UITraitCollection.systemTraitsAffectingVerticalBarEdge`, `Task`/`UnsafeCurrentTask.escalatePriority(to:)`,
+  `CSSearchableItemAttributeSet.associateAppEntity(_:priority:)`, `AppIntents.ConfirmationConditions`, and
+  `EnvironmentValues.isDynamicIslandLimitedInWidth`; aligned `@frozen` layouts for `Color.ResolvedHDR`,
+  `TupleSliderTickContent`, `Text.Layout.TypographicBounds`, and `Text.Layout.DrawingOptions`.
+
+Reapply compatibility to previously adapted apps (especially Unsplash, Countdown, Chrome, OmniFocus, Claude, and
+Gemini) after updating so the patcher picks up the new `CoreLocation` redirect and newly exported symbols.
 
 ## What changed in ios26.68
 
