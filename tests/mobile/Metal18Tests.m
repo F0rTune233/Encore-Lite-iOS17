@@ -20,10 +20,10 @@
 - (id)newResidencySetWithDescriptor:(id)descriptor error:(NSError **)error;
 - (id)newLogStateWithDescriptor:(id)descriptor error:(NSError **)error;
 @end
-@implementation TestMetalDevice
-// Implementations are installed dynamically by encore_install_metal18_device_methods.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+@implementation TestMetalDevice
+// Implementations are installed dynamically by encore_install_metal18_device_methods.
 @end
 #pragma clang diagnostic pop
 
