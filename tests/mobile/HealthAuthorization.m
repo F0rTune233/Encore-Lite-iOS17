@@ -2,12 +2,7 @@
 #import "../../shims/mobile/HealthTypes.m"
 #include <assert.h>
 
-@interface NSObject (TestStateOfMindAPI)
-+ (id)stateOfMindType;
-+ (id)stateOfMindWithDate:(NSDate *)date kind:(NSInteger)kind valence:(double)valence
-                   labels:(NSArray *)labels associations:(NSArray *)associations metadata:(NSDictionary *)metadata;
-+ (id)stateOfMindWithDate:(NSDate *)date kind:(NSInteger)kind valence:(double)valence
-                   labels:(NSArray *)labels associations:(NSArray *)associations;
+@protocol TestStateOfMindAPI
 - (NSString *)identifier;
 - (NSInteger)kind;
 - (double)valence;
@@ -17,6 +12,14 @@
 - (NSDate *)startDate;
 - (NSDictionary *)metadata;
 - (id)sampleType;
+@end
+
+@interface NSObject (TestStateOfMindFactory)
++ (id)stateOfMindType;
++ (id<TestStateOfMindAPI>)stateOfMindWithDate:(NSDate *)date kind:(NSInteger)kind valence:(double)valence
+                                       labels:(NSArray *)labels associations:(NSArray *)associations metadata:(NSDictionary *)metadata;
++ (id<TestStateOfMindAPI>)stateOfMindWithDate:(NSDate *)date kind:(NSInteger)kind valence:(double)valence
+                                       labels:(NSArray *)labels associations:(NSArray *)associations;
 @end
 
 @interface TestHKSample : NSObject @end
@@ -117,10 +120,10 @@ int main(void) {
         gStateOfMindType = subclass("TestHKSampleType", "EncoreTestStateOfMindType");
         assert(gStateOfMindType != Nil);
         class_addMethod(object_getClass(TestHKObjectType.class), sel_registerName("stateOfMindType"), (IMP)stateOfMindType, "@@:");
-        id moodType = [TestHKObjectType stateOfMindType];
+        id<TestStateOfMindAPI> moodType = [TestHKObjectType stateOfMindType];
         id moodType2 = [TestHKObjectType stateOfMindType];
         assert(moodType != nil && moodType == moodType2 && isStandIn(moodType));
-        assert([moodType isKindOfClass:TestHKSampleType.class]);
+        assert([(id)moodType isKindOfClass:TestHKSampleType.class]);
         assert([[moodType identifier] isEqualToString:@"HKDataTypeIdentifierStateOfMind"]);
         assert([store authorizationStatusForType:moodType] == 1);
         assert([store authorizationStatusForType:real] == 2);
@@ -133,19 +136,22 @@ int main(void) {
         assert(class_getSuperclass(moodClass) == TestHKSample.class);
 
         NSDate *now = [NSDate date];
-        id mood = [moodClass stateOfMindWithDate:now kind:2 valence:0.75
-                                          labels:@[@10, @20] associations:@[@5] metadata:@{@"source": @"test"}];
-        assert(mood != nil && [mood isKindOfClass:TestHKSample.class]);
+        NSArray *expectedLabels = @[@10, @20];
+        NSArray *expectedAssocs = @[@5];
+        NSDictionary *expectedMeta = @{@"source": @"test"};
+        id<TestStateOfMindAPI> mood = [moodClass stateOfMindWithDate:now kind:2 valence:0.75
+                                                              labels:expectedLabels associations:expectedAssocs metadata:expectedMeta];
+        assert(mood != nil && [(id)mood isKindOfClass:TestHKSample.class]);
         assert([mood kind] == 2);
         assert(fabs([mood valence] - 0.75) < 1e-9);
         assert([mood valenceClassification] == 7);
-        assert([[mood labels] isEqualToArray:@[@10, @20]]);
-        assert([[mood associations] isEqualToArray:@[@5]]);
+        assert([[mood labels] isEqualToArray:expectedLabels]);
+        assert([[mood associations] isEqualToArray:expectedAssocs]);
         assert([[mood startDate] isEqualToDate:now]);
-        assert([[mood metadata] isEqualToDictionary:@{@"source": @"test"}]);
+        assert([[mood metadata] isEqualToDictionary:expectedMeta]);
         assert([mood sampleType] == moodType);
 
-        id neutralMood = [moodClass stateOfMindWithDate:now kind:1 valence:0.0 labels:nil associations:nil];
+        id<TestStateOfMindAPI> neutralMood = [moodClass stateOfMindWithDate:now kind:1 valence:0.0 labels:nil associations:nil];
         assert(neutralMood != nil);
         assert([neutralMood valenceClassification] == 4);
         assert([[neutralMood labels] count] == 0);
@@ -161,7 +167,8 @@ int main(void) {
         }];
         assert(store.saves == 0 && !dispatch_semaphore_wait(savedOne, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)));
 
-        [store saveObjects:@[real, mood] withCompletion:nil];
+        NSArray *mixedSamples = @[real, mood];
+        [store saveObjects:mixedSamples withCompletion:nil];
         assert(store.saves == 1 && [store.savedObjects isEqualToArray:@[real]]);
 
         puts("Health authorization tests passed");
