@@ -5,8 +5,10 @@
 #import <objc/runtime.h>
 #import "VisionBridge.h"
 
+#if !TARGET_OS_OSX && ENCORE_SYSTEM < 17 && __IPHONE_OS_VERSION_MIN_REQUIRED < 170000
 // iOS 17 symbology. iOS 16 has no MSI Plessey detector.
 NSString *const VNBarcodeSymbologyMSIPlessey = @"VNBarcodeSymbologyMSIPlessey";
+#endif
 
 @implementation EncoreTextCandidate
 @end
@@ -180,9 +182,9 @@ static VNImageRequestHandler *EncoreMakeHandler(CGImageRef image,
             for (NSString *sym in symbologies) {
                 if ([supported containsObject:sym]) [filtered addObject:sym];
             }
-            if (filtered.count > 0) {
-                request.symbologies = filtered;
-            }
+            // Leaving the filter unset would silently detect unrelated codes.
+            if (!filtered.count) return @[];
+            request.symbologies = filtered;
         } else {
             request.symbologies = symbologies;
         }
@@ -450,6 +452,24 @@ static VNImageRequestHandler *EncoreMakeHandler(CGImageRef image,
 
 @implementation EncoreForegroundMaskResult
 
+- (nullable EncoreForegroundMaskResult *)renderSourceWithImage:(nullable CGImageRef)image
+                                                   pixelBuffer:(nullable CVPixelBufferRef)pixelBuffer
+                                                       ciImage:(nullable CIImage *)ciImage
+                                                          data:(nullable NSData *)data
+                                                           url:(nullable NSURL *)url
+                                                   orientation:(uint32_t)orientation
+                                                         error:(NSError **)error {
+    VNImageRequestHandler *handler = EncoreMakeHandler(image, pixelBuffer, ciImage, data, url, orientation, error);
+    if (!handler) return nil;
+    EncoreForegroundMaskResult *copy = [EncoreForegroundMaskResult new];
+    copy.rawObservation = self.rawObservation;
+    copy.rawHandler = handler;
+    copy.uuid = self.uuid;
+    copy.confidence = self.confidence;
+    copy.allInstances = self.allInstances;
+    return copy;
+}
+
 - (nullable CVPixelBufferRef)instanceMaskCF {
     SEL sel = sel_registerName("instanceMask");
     if (!_rawObservation || ![_rawObservation respondsToSelector:sel]) return NULL;
@@ -526,6 +546,8 @@ static VNImageRequestHandler *EncoreMakeHandler(CGImageRef image,
 
 @end
 
+// Keep native barcode and instance-mask implementations intact on iOS 17+.
+#if !TARGET_OS_OSX && ENCORE_SYSTEM < 17 && __IPHONE_OS_VERSION_MIN_REQUIRED < 170000
 // iOS 16 fails a whole barcode request if it names a symbology it does not
 // know. Drop the one added above when other symbologies remain.
 static void (*encoreSetSymbologies)(id, SEL, NSArray *);
@@ -563,3 +585,4 @@ __attribute__((constructor)) static void EncoreInstallVisionMethods(void) {
             (IMP)EncoreMaskedImage, "^{__CVBuffer=}@:@@B^@");
     }
 }
+#endif

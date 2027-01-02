@@ -186,6 +186,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSIndexSet *allInstances;
 @property (nonatomic, strong, nullable) id rawObservation;
 @property (nonatomic, strong, nullable) id rawHandler;
+- (nullable EncoreForegroundMaskResult *)renderSourceWithImage:(nullable CGImageRef)image
+                                                   pixelBuffer:(nullable CVPixelBufferRef)pixelBuffer
+                                                       ciImage:(nullable CIImage *)ciImage
+                                                          data:(nullable NSData *)data
+                                                           url:(nullable NSURL *)url
+                                                   orientation:(uint32_t)orientation
+                                                         error:(NSError **)error
+    NS_SWIFT_NAME(renderSource(image:pixelBuffer:ciImage:data:url:orientation:));
 - (nullable CVPixelBufferRef)instanceMaskCF CF_RETURNS_NOT_RETAINED;
 - (nullable EncorePixelBufferBox *)generateMaskedImageForInstances:(NSIndexSet *)instances
                                           croppedToInstancesExtent:(BOOL)cropped

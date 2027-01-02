@@ -7,6 +7,15 @@ import CoreVideo
 import Foundation
 import ImageIO
 
+public enum VisionError: Error, Sendable {
+    case internalError(String), ioError(String), operationFailed(String), outOfBoundsError(String)
+    case outOfMemory(String), pixelBufferCreationFailed(CVReturn), requestCancelled(String)
+    case timeStampNotFound(String), timeout(String), invalidArgument(String), invalidFormat(String)
+    case invalidImage(String), invalidModel(String), invalidOperation(String), dataUnavailable(String)
+    case unsupportedComputeDevice(String), unsupportedComputeStage(String)
+    case unsupportedRequest(String), unsupportedRevision(String)
+}
+
 public struct NormalizedPoint: Equatable, Hashable, Codable, Sendable {
     public let x: CGFloat
     public let y: CGFloat
@@ -160,13 +169,13 @@ extension ImageProcessingRequest {
 func encoreVisionWorker17<Output: Sendable>(
     _ operation: @escaping @Sendable () throws -> Output
 ) async throws -> Output {
-    try Task.checkCancellation()
+    if Task.isCancelled { throw VisionError.requestCancelled("Image request cancelled") }
     let outcome: Swift.Result<Output, Error> = await withCheckedContinuation { continuation in
         DispatchQueue.global(qos: .userInitiated).async {
             continuation.resume(returning: Swift.Result(catching: operation))
         }
     }
-    try Task.checkCancellation()
+    if Task.isCancelled { throw VisionError.requestCancelled("Image request cancelled") }
     return try outcome.get()
 }
 
@@ -708,7 +717,7 @@ public struct GenerateImageFeaturePrintRequest: ImageProcessingRequest {
 
 // MARK: - Foreground Instance Mask (wraps native iOS 17 VNGenerateForegroundInstanceMaskRequest)
 
-private final class EncoreForegroundMaskBox: @unchecked Sendable {
+fileprivate final class EncoreForegroundMaskBox: @unchecked Sendable {
     let result: EncoreForegroundMaskResult
     init(_ result: EncoreForegroundMaskResult) { self.result = result }
 }
@@ -717,7 +726,7 @@ public struct ForegroundInstanceMaskObservation: VisionObservation {
     public let uuid: UUID
     public let confidence: Float
     public let allInstances: IndexSet
-    private let box: EncoreForegroundMaskBox?
+    fileprivate let box: EncoreForegroundMaskBox?
     public var timeRange: CMTimeRange? { nil }
 
     fileprivate init(_ item: EncoreForegroundMaskResult) {
@@ -784,8 +793,164 @@ public struct ForegroundInstanceMaskObservation: VisionObservation {
     }
 }
 
+// A handler keeps the original source and its EXIF orientation. A second
+// rendering can use a different resolution without changing the observation.
+public final class ImageRequestHandler: Sendable {
+    fileprivate let source: EncoreImageSource
+    fileprivate let orientation: CGImagePropertyOrientation?
+    private init(source: EncoreImageSource, orientation: CGImagePropertyOrientation?) {
+        self.source = source
+        self.orientation = orientation
+    }
+    public convenience init(_ image: CIImage, orientation: CGImagePropertyOrientation? = nil) {
+        self.init(source: EncoreImageSource(ciImage: image), orientation: orientation)
+    }
+    public convenience init(_ image: CGImage, orientation: CGImagePropertyOrientation? = nil) {
+        self.init(source: EncoreImageSource(image: image), orientation: orientation)
+    }
+    public convenience init(_ image: CVPixelBuffer, orientation: CGImagePropertyOrientation? = nil) {
+        self.init(source: EncoreImageSource(pixelBuffer: image), orientation: orientation)
+    }
+    public convenience init(_ image: Data, orientation: CGImagePropertyOrientation? = nil) {
+        self.init(source: EncoreImageSource(data: image), orientation: orientation)
+    }
+    public convenience init(_ image: URL, orientation: CGImagePropertyOrientation? = nil) {
+        self.init(source: EncoreImageSource(url: image), orientation: orientation)
+    }
+
+    public func perform<T: VisionRequest>(_ request: T) async throws -> T.Result {
+        guard let processor = request as? any ImageProcessingRequest else {
+            throw VisionError.unsupportedRequest(request.description)
+        }
+        let result = try await processor._encorePerform(on: source, orientation: orientation)
+        guard let typed = result as? T.Result else {
+            throw VisionError.internalError("Unexpected result for \(request)")
+        }
+        return typed
+    }
+}
+
+// Mask rows are stored top-to-bottom, with padding between rows. Vision
+// normalized coordinates use the lower-left origin and include both edges.
+func encoreMaskLabel17(_ point: NormalizedPoint, width: Int, height: Int,
+                       stride: Int, bytes: UnsafeRawBufferPointer) -> UInt8? {
+    guard width > 0, height > 0, stride >= width, height <= bytes.count / stride,
+          (0...1).contains(point.x), (0...1).contains(point.y) else { return nil }
+    let x = min(Int(point.x * CGFloat(width)), width - 1)
+    let y = min(Int((1 - point.y) * CGFloat(height)), height - 1)
+    return bytes[y * stride + x]
+}
+
+// Preserve the instance labels, not row padding or references to a locked
+// CVPixelBuffer. A decoded observation can still answer hit tests.
+public struct PixelBufferObservation: VisionObservation {
+    public let uuid: UUID
+    public let confidence: Float
+    public var timeRange: CMTimeRange? { nil }
+    public var pixelFormat: OSType { kCVPixelFormatType_OneComponent8 }
+    public var size: CGSize { CGSize(width: width, height: height) }
+    public var description: String { "PixelBufferObservation(\(width)x\(height))" }
+    private let width: Int
+    private let height: Int
+    private let labels: Data
+
+    init(uuid: UUID, confidence: Float, width: Int, height: Int, labels: Data) throws {
+        guard width > 0, height > 0, height <= labels.count / width, width * height == labels.count else {
+            throw VisionError.invalidFormat("Invalid mask dimensions")
+        }
+        self.uuid = uuid
+        self.confidence = confidence
+        self.width = width
+        self.height = height
+        self.labels = labels
+    }
+
+    fileprivate init(_ result: EncoreForegroundMaskResult) throws {
+        guard let buffer = result.instanceMaskCF(),
+              CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_OneComponent8 else {
+            throw VisionError.invalidFormat("Expected an 8-bit instance mask")
+        }
+        guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else {
+            throw VisionError.dataUnavailable("Cannot lock the instance mask")
+        }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        guard let base = CVPixelBufferGetBaseAddress(buffer), w > 0, h > 0,
+              stride >= w, h <= CVPixelBufferGetDataSize(buffer) / stride else {
+            throw VisionError.invalidFormat("Truncated instance mask")
+        }
+        var bytes = Data(capacity: w * h)
+        for y in 0..<h {
+            bytes.append(base.advanced(by: y * stride).assumingMemoryBound(to: UInt8.self), count: w)
+        }
+        try self.init(uuid: result.uuid, confidence: result.confidence, width: w, height: h, labels: bytes)
+    }
+
+    private enum CodingKeys: String, CodingKey { case uuid, confidence, width, height, labels }
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(uuid: values.decode(UUID.self, forKey: .uuid), confidence: values.decode(Float.self, forKey: .confidence),
+                      width: values.decode(Int.self, forKey: .width), height: values.decode(Int.self, forKey: .height),
+                      labels: values.decode(Data.self, forKey: .labels))
+    }
+
+    public func pixel(at point: NormalizedPoint) -> Float {
+        labels.withUnsafeBytes {
+            Float(encoreMaskLabel17(point, width: width, height: height, stride: width, bytes: $0) ?? 0)
+        }
+    }
+    public func withUnsafePointer<R>(_ body: (UnsafeRawPointer) -> R) -> R {
+        // Both initializers validate non-empty storage.
+        labels.withUnsafeBytes { body($0.baseAddress!) }
+    }
+}
+
+public struct InstanceMaskObservation: VisionObservation {
+    private let mask: ForegroundInstanceMaskObservation
+    public var uuid: UUID { mask.uuid }
+    public var confidence: Float { mask.confidence }
+    public var timeRange: CMTimeRange? { mask.timeRange }
+    public var allInstances: IndexSet { mask.allInstances }
+    public var description: String { "InstanceMaskObservation(instances: \(allInstances.count))" }
+
+    public let allInstancesMask: PixelBufferObservation
+    fileprivate init(_ item: EncoreForegroundMaskResult) throws {
+        mask = ForegroundInstanceMaskObservation(item)
+        allInstancesMask = try PixelBufferObservation(item)
+    }
+
+    public func instanceAtPoint(_ point: NormalizedPoint) -> IndexSet {
+        let label = Int(allInstancesMask.pixel(at: point))
+        guard label != 0, allInstances.contains(label) else { return [] }
+        return IndexSet(integer: label)
+    }
+
+    private func result(for handler: ImageRequestHandler) throws -> EncoreForegroundMaskResult {
+        guard let result = mask.box?.result else {
+            throw VisionError.dataUnavailable("Native rescaling needs the original Vision observation")
+        }
+        let source = handler.source
+        return try result.renderSource(image: source.image, pixelBuffer: source.pixelBuffer,
+                                       ciImage: source.ciImage, data: source.data, url: source.url,
+                                       orientation: handler.orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue)
+    }
+
+    public func generateScaledMask(for instances: IndexSet, scaledToImageFrom handler: ImageRequestHandler) throws -> CVPixelBuffer {
+        let output = try result(for: handler).generateScaledMask(forInstances: instances)
+        return output.pixelBufferCF()
+    }
+
+    public func generateMaskedImage(for instances: IndexSet, imageFrom handler: ImageRequestHandler,
+                                    croppedToInstancesExtent: Bool = false) throws -> CVPixelBuffer {
+        let output = try result(for: handler).generateMaskedImage(forInstances: instances,
+                                                                  croppedToInstancesExtent: croppedToInstancesExtent)
+        return output.pixelBufferCF()
+    }
+}
+
 public struct GenerateForegroundInstanceMaskRequest: ImageProcessingRequest {
-    public typealias Result = ForegroundInstanceMaskObservation?
+    public typealias Result = InstanceMaskObservation?
 
     public enum Revision: Int, Comparable, Sendable, Equatable, Codable, Hashable {
         case revision1 = 1
@@ -808,7 +973,7 @@ public struct GenerateForegroundInstanceMaskRequest: ImageProcessingRequest {
                 ciImage: source.ciImage, data: source.data, url: source.url,
                 orientation: raw, regionOfInterest: roi
             )
-            return results.first.map { ForegroundInstanceMaskObservation($0) }
+            return try results.first.map { try InstanceMaskObservation($0) }
         }
     }
 }

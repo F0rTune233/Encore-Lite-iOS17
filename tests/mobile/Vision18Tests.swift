@@ -44,7 +44,7 @@ import ImageIO
         do {
             _ = try await work.value
             preconditionFailure("Delivered a stale result after cancellation")
-        } catch is CancellationError {}
+        } catch VisionError.requestCancelled {}
     }
 
     static func main() async throws {
@@ -54,6 +54,29 @@ import ImageIO
         precondition(NormalizedPoint.zero.verticallyFlipped().y == 1)
         let roi = NormalizedRect(x: 0.25, y: 0.125, width: 0.5, height: 0.25)
         precondition(roi.verticallyFlipped().origin.y == 0.625 && roi.verticallyFlipped().verticallyFlipped() == roi)
+        // A 3x2 mask with one padding byte at the end of each row.
+        let labels: [UInt8] = [1, 0, 3, 255, 4, 5, 6, 255]
+        labels.withUnsafeBytes { bytes in
+            func label(_ x: CGFloat, _ y: CGFloat) -> UInt8? {
+                encoreMaskLabel17(NormalizedPoint(x: x, y: y), width: 3, height: 2, stride: 4, bytes: bytes)
+            }
+            precondition(label(0, 1) == 1 && label(1, 1) == 3)
+            precondition(label(0, 0) == 4 && label(1, 0) == 6)
+            precondition(label(0.5, 0.75) == 0 && label(0.5, 0.25) == 5)
+            precondition(label(-0.01, 0) == nil && label(.nan, 1) == nil && label(1, .infinity) == nil)
+            precondition(encoreMaskLabel17(.zero, width: 3, height: 2, stride: 5, bytes: bytes) == nil)
+        }
+        let pixelMask = try PixelBufferObservation(uuid: UUID(), confidence: 1, width: 3, height: 2,
+                                                  labels: Data([1, 0, 3, 4, 5, 6]))
+        let encodedMask = try JSONEncoder().encode(pixelMask)
+        let decodedMask = try JSONDecoder().decode(PixelBufferObservation.self, from: encodedMask)
+        precondition(decodedMask == pixelMask && decodedMask.pixel(at: .zero) == 4)
+        precondition(decodedMask.pixel(at: NormalizedPoint(x: 0.5, y: 0.75)) == 0)
+        precondition(decodedMask.withUnsafePointer { $0.load(as: UInt8.self) } == 1)
+        do {
+            _ = try PixelBufferObservation(uuid: UUID(), confidence: 1, width: .max, height: 2, labels: Data([1]))
+            preconditionFailure("A truncated mask should not decode")
+        } catch VisionError.invalidFormat {}
         let expected = "https://encore.example/vision18"
         let qr = makeQRCode(payload: expected)
 
@@ -62,11 +85,20 @@ import ImageIO
         precondition(!barcodeRequest.supportedSymbologies.isEmpty)
 
         // 1. perform(on: CIImage)
-        let fromCI = try await barcodeRequest.perform(on: qr.ciImage)
+        let fromCI = try await ImageRequestHandler(qr.ciImage).perform(barcodeRequest)
         precondition(fromCI.count == 1, "Expected 1 barcode from CIImage, got \(fromCI.count)")
         precondition(fromCI[0].symbology == .qr)
         precondition(fromCI[0].payloadString == expected)
         precondition(fromCI[0].boundingBox.width > 0 && fromCI[0].boundingBox.height > 0)
+
+        // Unsupported filters must not silently turn into an all-formats scan.
+        let unsupported = try EncoreBarcodeDetector.barcodes(
+            in: qr.cgImage, pixelBuffer: nil, ciImage: nil, data: nil, url: nil,
+            orientation: CGImagePropertyOrientation.up.rawValue,
+            symbologies: ["EncoreUnknownFormat"], regionOfInterest: NormalizedRect.fullImage.cgRect,
+            coalesceCompositeSymbologies: false)
+        precondition(unsupported.isEmpty)
+        barcodeRequest.symbologies = [.qr, .msiPlessey]
 
         // 2. perform(on: Data)
         let fromData = try await barcodeRequest.perform(on: qr.pngData)
