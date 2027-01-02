@@ -42,6 +42,24 @@ extension ViewAlignedScrollTargetBehavior.LimitBehavior {
     public static var alwaysByFew: ViewAlignedScrollTargetBehavior.LimitBehavior { .always }
 }
 
+extension ViewAlignedScrollTargetBehavior {
+    nonisolated public init(anchor: UnitPoint?) {
+        self.init(limitBehavior: .automatic)
+    }
+    nonisolated public init(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior, anchor: UnitPoint?) {
+        self.init(limitBehavior: limitBehavior)
+    }
+}
+
+extension ScrollTargetBehavior where Self == ViewAlignedScrollTargetBehavior {
+    nonisolated public static func viewAligned(anchor: UnitPoint?) -> ViewAlignedScrollTargetBehavior {
+        ViewAlignedScrollTargetBehavior(limitBehavior: .automatic)
+    }
+    nonisolated public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior, anchor: UnitPoint?) -> ViewAlignedScrollTargetBehavior {
+        ViewAlignedScrollTargetBehavior(limitBehavior: limitBehavior)
+    }
+}
+
 // SwiftUI 17 compiles a native shader when it draws its first sample.
 // Request that first draw offscreen, in the usage mode the caller requested.
 // ImageRenderer does not expose the Metal pipeline or its compilation log.

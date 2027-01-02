@@ -5,13 +5,292 @@
 // encore-patch converts the .metallib files of an app. A game engine keeps its shaders in archives of its own and hands them over
 // in memory (Unreal Engine: Tesla), so those are converted here, by the same code, and get checksums that fit.
 #import <Foundation/Foundation.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#ifndef ENCORE_METAL18_TEST
 #import <Metal/Metal.h>
 #import <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#import <objc/message.h>
-#import <objc/runtime.h>
+#endif
+
+#ifdef ENCORE_METAL18_TEST
+#define RUNTIME(name)
+#else
+#define RUNTIME(name) __attribute__((objc_runtime_name(#name), visibility("default")))
+#endif
+
+// MARK: - Metal 18.0 descriptors, residency sets and log state
+
+RUNTIME(MTLResidencySetDescriptor)
+@interface EncoreResidencySetDescriptor : NSObject <NSCopying> {
+    NSString *_label;
+    NSUInteger _initialCapacity;
+}
+@property (nonatomic, copy) NSString *label;
+@property (nonatomic) NSUInteger initialCapacity;
+@property (nonatomic) NSUInteger allocationCapacity;
+@end
+
+@implementation EncoreResidencySetDescriptor
+@synthesize label = _label, initialCapacity = _initialCapacity;
+
+- (NSUInteger)allocationCapacity { return _initialCapacity; }
+- (void)setAllocationCapacity:(NSUInteger)allocationCapacity { _initialCapacity = allocationCapacity; }
+
+- (id)copyWithZone:(NSZone *)zone {
+    EncoreResidencySetDescriptor *copy = [[[self class] allocWithZone:zone] init];
+    copy.label = _label;
+    copy.initialCapacity = _initialCapacity;
+    return copy;
+}
+
+- (BOOL)isEqual:(id)object {
+    if (self == object) return YES;
+    if (![object isKindOfClass:[self class]]) return NO;
+    EncoreResidencySetDescriptor *other = object;
+    BOOL sameLabel = (_label == other->_label) || [_label isEqualToString:other->_label];
+    return sameLabel && _initialCapacity == other->_initialCapacity;
+}
+
+- (NSUInteger)hash {
+    return _label.hash ^ _initialCapacity;
+}
+@end
+
+RUNTIME(MTLLogStateDescriptor)
+@interface EncoreLogStateDescriptor : NSObject <NSCopying>
+@property (nonatomic) NSInteger level;
+@property (nonatomic) NSInteger bufferSize;
+@end
+
+@implementation EncoreLogStateDescriptor
+- (instancetype)init {
+    if ((self = [super init])) {
+        _level = 2;                     // MTLLogLevelNotice
+        _bufferSize = 1024 * 1024;
+    }
+    return self;
+}
+
+- (id)copyWithZone:(NSZone *)zone {
+    EncoreLogStateDescriptor *copy = [[[self class] allocWithZone:zone] init];
+    copy.level = _level;
+    copy.bufferSize = _bufferSize;
+    return copy;
+}
+
+- (BOOL)isEqual:(id)object {
+    if (self == object) return YES;
+    if (![object isKindOfClass:[self class]]) return NO;
+    EncoreLogStateDescriptor *other = object;
+    return _level == other->_level && _bufferSize == other->_bufferSize;
+}
+
+- (NSUInteger)hash {
+    return (NSUInteger)_level ^ ((NSUInteger)_bufferSize << 4);
+}
+@end
+
+@interface EncoreResidencySet : NSObject {
+    NSString *_label;
+    id _device;
+    NSMutableSet *_pending;
+    NSMutableSet *_committed;
+    uint64_t _allocatedSize;
+    BOOL _resident;
+}
+@property (nonatomic, copy, readonly) NSString *label;
+@property (nonatomic, strong, readonly) id device;
+@property (nonatomic, readonly) NSUInteger allocationCount;
+@property (nonatomic, readonly) uint64_t allocatedSize;
+@property (nonatomic, copy, readonly) NSArray *allAllocations;
+- (instancetype)initWithDevice:(id)device descriptor:(id)descriptor;
+- (void)addAllocation:(id)allocation;
+- (void)addAllocations:(const id __unsafe_unretained *)allocations count:(NSUInteger)count;
+- (void)removeAllocation:(id)allocation;
+- (void)removeAllocations:(const id __unsafe_unretained *)allocations count:(NSUInteger)count;
+- (void)removeAllAllocations;
+- (BOOL)containsAllocation:(id)allocation;
+- (void)commit;
+- (void)requestResidency;
+- (void)endResidency;
+@end
+
+@implementation EncoreResidencySet
+- (instancetype)initWithDevice:(id)device descriptor:(id)descriptor {
+    if ((self = [super init])) {
+        _device = device;
+        SEL labelSel = sel_registerName("label");
+        if (descriptor && [descriptor respondsToSelector:labelSel]) {
+            NSString *label = ((NSString *(*)(id, SEL))objc_msgSend)(descriptor, labelSel);
+            _label = [label copy];
+        }
+        NSUInteger capacity = 0;
+        SEL capSel = sel_registerName("initialCapacity");
+        if (descriptor && [descriptor respondsToSelector:capSel]) {
+            capacity = ((NSUInteger (*)(id, SEL))objc_msgSend)(descriptor, capSel);
+        }
+        _pending = [NSMutableSet setWithCapacity:capacity];
+        _committed = [NSMutableSet setWithCapacity:capacity];
+    }
+    return self;
+}
+
+- (NSString *)label { return _label; }
+- (id)device { return _device; }
+
+- (NSUInteger)allocationCount {
+    @synchronized (self) { return _committed.count; }
+}
+
+- (uint64_t)allocatedSize {
+    @synchronized (self) { return _allocatedSize; }
+}
+
+- (NSArray *)allAllocations {
+    @synchronized (self) { return _committed.allObjects; }
+}
+
+- (void)addAllocation:(id)allocation {
+    if (!allocation) return;
+    @synchronized (self) { [_pending addObject:allocation]; }
+}
+
+- (void)addAllocations:(const id __unsafe_unretained *)allocations count:(NSUInteger)count {
+    if (!allocations || !count) return;
+    @synchronized (self) {
+        for (NSUInteger i = 0; i < count; i++) {
+            if (allocations[i]) [_pending addObject:allocations[i]];
+        }
+    }
+}
+
+- (void)removeAllocation:(id)allocation {
+    if (!allocation) return;
+    @synchronized (self) { [_pending removeObject:allocation]; }
+}
+
+- (void)removeAllocations:(const id __unsafe_unretained *)allocations count:(NSUInteger)count {
+    if (!allocations || !count) return;
+    @synchronized (self) {
+        for (NSUInteger i = 0; i < count; i++) {
+            if (allocations[i]) [_pending removeObject:allocations[i]];
+        }
+    }
+}
+
+- (void)removeAllAllocations {
+    @synchronized (self) { [_pending removeAllObjects]; }
+}
+
+- (BOOL)containsAllocation:(id)allocation {
+    if (!allocation) return NO;
+    @synchronized (self) { return [_committed containsObject:allocation]; }
+}
+
+- (void)commit {
+    SEL sizeSel = sel_registerName("allocatedSize");
+    @synchronized (self) {
+        [_committed setSet:_pending];
+        uint64_t total = 0;
+        for (id allocation in _committed) {
+            if ([allocation respondsToSelector:sizeSel]) {
+                total += ((uint64_t (*)(id, SEL))objc_msgSend)(allocation, sizeSel);
+            }
+        }
+        _allocatedSize = total;
+    }
+}
+
+- (void)requestResidency {
+    @synchronized (self) { _resident = YES; }
+}
+
+- (void)endResidency {
+    @synchronized (self) { _resident = NO; }
+}
+@end
+
+@interface EncoreLogState : NSObject {
+    NSInteger _level;
+    NSInteger _bufferSize;
+    NSMutableArray *_handlers;
+}
+@property (nonatomic, readonly) NSInteger level;
+@property (nonatomic, readonly) NSInteger bufferSize;
+- (instancetype)initWithDescriptor:(id)descriptor;
+- (void)addLogHandler:(void (^)(NSString *subSystem, NSString *category, NSInteger logLevel, NSString *message))block;
+@end
+
+@implementation EncoreLogState
+- (instancetype)initWithDescriptor:(id)descriptor {
+    if ((self = [super init])) {
+        _level = 2;
+        _bufferSize = 1024 * 1024;
+        SEL levelSel = sel_registerName("level");
+        SEL sizeSel = sel_registerName("bufferSize");
+        if (descriptor && [descriptor respondsToSelector:levelSel]) {
+            _level = ((NSInteger (*)(id, SEL))objc_msgSend)(descriptor, levelSel);
+        }
+        if (descriptor && [descriptor respondsToSelector:sizeSel]) {
+            _bufferSize = ((NSInteger (*)(id, SEL))objc_msgSend)(descriptor, sizeSel);
+        }
+        _handlers = [NSMutableArray array];
+    }
+    return self;
+}
+
+- (NSInteger)level { return _level; }
+- (NSInteger)bufferSize { return _bufferSize; }
+
+- (void)addLogHandler:(void (^)(NSString *subSystem, NSString *category, NSInteger logLevel, NSString *message))block {
+    if (!block) return;
+    @synchronized (self) { [_handlers addObject:[block copy]]; }
+}
+@end
+
+// "new..." factory methods return a +1 retained object under Objective-C ownership rules.
+static void *encore_new_residency_set(id self, SEL _cmd, id descriptor, NSError *__autoreleasing *error) {
+    (void)_cmd;
+    if (!descriptor) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"MTLResidencySetErrorDomain" code:1
+                                     userInfo:@{NSLocalizedDescriptionKey: @"Residency set descriptor must not be nil"}];
+        }
+        return NULL;
+    }
+    EncoreResidencySet *set = [[EncoreResidencySet alloc] initWithDevice:self descriptor:descriptor];
+    return (void *)CFBridgingRetain(set);
+}
+
+static void *encore_new_log_state(id self, SEL _cmd, id descriptor, NSError *__autoreleasing *error) {
+    (void)_cmd;
+    if (!descriptor) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"MTLLogStateErrorDomain" code:1
+                                     userInfo:@{NSLocalizedDescriptionKey: @"Log state descriptor must not be nil"}];
+        }
+        return NULL;
+    }
+    EncoreLogState *state = [[EncoreLogState alloc] initWithDescriptor:descriptor];
+    return (void *)CFBridgingRetain(state);
+}
+
+static void encore_install_metal18_device_methods(Class device) {
+    if (!device) return;
+    SEL resSel = sel_registerName("newResidencySetWithDescriptor:error:");
+    if (!class_getInstanceMethod(device, resSel)) {
+        class_addMethod(device, resSel, (IMP)encore_new_residency_set, "@@:@^@");
+    }
+    SEL logSel = sel_registerName("newLogStateWithDescriptor:error:");
+    if (!class_getInstanceMethod(device, logSel)) {
+        class_addMethod(device, logSel, (IMP)encore_new_log_state, "@@:@^@");
+    }
+}
+
+#ifndef ENCORE_METAL18_TEST
 
 #if ENCORE_SYSTEM >= 17
 enum { kNewestMinor = 1 };                // of version 3, the newest this system compiles
@@ -88,6 +367,7 @@ static void encore_guard_libraries(Class device) {
 }
 
 static void encore_guard_device(Class device) {
+    encore_install_metal18_device_methods(device);
     encore_guard_libraries(device);
     // The "new..." forms return a +1 object; passing the pointer through as void * keeps that ownership.
     // name, shape: 0 (source, error*), 1 (source, options, reflection*, error*),
@@ -158,3 +438,4 @@ __attribute__((constructor)) static void encore_guard_shader_versions(void) {
         return result;
     }));
 }
+#endif

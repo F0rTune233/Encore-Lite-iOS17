@@ -669,8 +669,12 @@ int encore_resolve_type_name(size_t request, const char *name, size_t len, const
     return 0;
 }
 
+// Gives a placeholder to each Objective-C class in the name that this iOS lacks (shims/mobile/MissingClasses.m, which replaces this default).
+__attribute__((weak, visibility("hidden"))) void encore_name_classes(const char *name, size_t len) {}
+
 static enc_type_lookup enc_hook_type_by_name(size_t request, const char *name, size_t len, const void *const *args,
                                              const void *substitution, const void *witnesses) {
+    encore_name_classes(name, len);
     size_t tlen = len;
     const char *tname = encore_translate_mangled(name, len, &tlen);
     enc_type_lookup result;
@@ -786,6 +790,7 @@ static const void *enc_retry_lookup(void *context) {
 }
 const void *swift_getTypeByMangledNameInContext2(const char *name, size_t len, const void *ctx, const void *const *args) {
     static fn_tbm fn; if (!fn) fn = (fn_tbm)old_sym("swift_getTypeByMangledNameInContext");
+    encore_name_classes(name, len);             // here too: what comes to enc_hook_type_by_name may be a copy, which is left alone
     size_t tlen = len;
     const char *tname = encore_translate_mangled(name, len, &tlen);
     const void *result = fn ? fn(tname, tlen, ctx, args) : NULL;
@@ -799,6 +804,7 @@ const void *swift_getTypeByMangledNameInContext2(const char *name, size_t len, c
 typedef const void *(*fn_state)(size_t, const char *, size_t, const void *, const void *const *);
 const void *swift_getTypeByMangledNameInContextInMetadataState2(size_t st, const char *name, size_t len, const void *ctx, const void *const *args) {
     static fn_state fn; if (!fn) fn = (fn_state)old_sym("swift_getTypeByMangledNameInContextInMetadataState");
+    encore_name_classes(name, len);
     size_t tlen = len;
     const char *tname = encore_translate_mangled(name, len, &tlen);
     const void *result = fn ? fn(st, tname, tlen, ctx, args) : NULL;
@@ -809,6 +815,7 @@ const void *swift_getTypeByMangledNameInContextInMetadataState2(size_t st, const
 // points; rewritten apps reach these through shims/mobile/forced.txt.
 const void *swift_getTypeByMangledNameInContext(const char *name, size_t len, const void *ctx, const void *const *args) {
     static fn_tbm fn; if (!fn) fn = (fn_tbm)old_sym("swift_getTypeByMangledNameInContext");
+    encore_name_classes(name, len);
     size_t tlen = len;
     const char *tname = encore_translate_mangled(name, len, &tlen);
     const void *result = fn ? fn(tname, tlen, ctx, args) : NULL;
@@ -821,6 +828,7 @@ const void *swift_getTypeByMangledNameInContext(const char *name, size_t len, co
 }
 const void *swift_getTypeByMangledNameInContextInMetadataState(size_t st, const char *name, size_t len, const void *ctx, const void *const *args) {
     static fn_state fn; if (!fn) fn = (fn_state)old_sym("swift_getTypeByMangledNameInContextInMetadataState");
+    encore_name_classes(name, len);
     size_t tlen = len;
     const char *tname = encore_translate_mangled(name, len, &tlen);
     const void *result = fn ? fn(st, tname, tlen, ctx, args) : NULL;

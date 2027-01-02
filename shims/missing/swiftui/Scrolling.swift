@@ -124,7 +124,11 @@ public struct ScrollTargetBehaviorPropertiesContext {
     public var axes: Axis.Set
 }
 @available(iOS 18.4, *)
-extension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }
+extension ScrollTargetBehavior {
+    public func properties(context: EncoreSwiftUIMissing::ScrollTargetBehaviorPropertiesContext) -> EncoreSwiftUIMissing::ScrollTargetBehaviorProperties {
+        EncoreSwiftUIMissing::ScrollTargetBehaviorProperties()
+    }
+}
 
 @available(iOS 17.0, *)
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {

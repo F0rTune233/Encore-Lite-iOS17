@@ -9,6 +9,9 @@ extension PreferenceKey where Value: Equatable {
 
 extension ToolbarItemPlacement {
     public static var _title: Self { .principal }
+    public static var largeTitle: Self { .principal }
+    public static var subtitle: Self { .principal }
+    public static var largeSubtitle: Self { .principal }
 }
 
 extension View {

@@ -17,6 +17,38 @@ extension UIMutableTraits {
         get { self[EncoreTraits17.UITraitListEnvironment.self] }
         set { self[EncoreTraits17.UITraitListEnvironment.self] = newValue }
     }
+
+    public var headroomUsageLimit: UIHDRHeadroomUsageLimit {
+        get { self[EncoreTraits17.UITraitHDRHeadroomUsageLimit.self] }
+        set { self[EncoreTraits17.UITraitHDRHeadroomUsageLimit.self] = newValue }
+    }
+
+    public var resolvesNaturalAlignmentWithBaseWritingDirection: Bool {
+        get { self[EncoreTraits17.UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] ?? false }
+        set { self[EncoreTraits17.UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] = newValue }
+    }
+
+    public var splitViewControllerLayoutEnvironment: UISplitViewController.LayoutEnvironment {
+        get { self[EncoreTraits17.UITraitSplitViewControllerLayoutEnvironment.self] }
+        set { self[EncoreTraits17.UITraitSplitViewControllerLayoutEnvironment.self] = newValue }
+    }
+
+    public var tabAccessoryEnvironment: UITabAccessory.Environment {
+        get { self[UIKit.UITraitTabAccessoryEnvironment.self] }
+        set { self[UIKit.UITraitTabAccessoryEnvironment.self] = newValue }
+    }
+}
+
+extension UITraitCollection {
+    public var resolvesNaturalAlignmentWithBaseWritingDirection: Bool {
+        self[EncoreTraits17.UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] ?? false
+    }
+
+    public convenience init(resolvesNaturalAlignmentWithBaseWritingDirection: Bool) {
+        self.init(mutations: {
+            $0[EncoreTraits17.UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] = resolvesNaturalAlignmentWithBaseWritingDirection
+        })
+    }
 }
 #endif
 
@@ -40,6 +72,14 @@ public struct UITraitHDRHeadroomUsageLimit: UITraitDefinition {
     public static var defaultValue: UIHDRHeadroomUsageLimit { UIHDRHeadroomUsageLimit(rawValue: 0)! }
     public static var name: String { "HDRHeadroomUsageLimit" }
     public static var identifier: String { "UITraitHDRHeadroomUsageLimit" }
+    public static var affectsColorAppearance: Bool { false }
+    public static var _isPrivate: Bool { false }
+    public static var _defaultValueRepresentsUnspecified: Bool { true }
+}
+public struct UITraitSplitViewControllerLayoutEnvironment: UITraitDefinition {
+    public static var defaultValue: UISplitViewController.LayoutEnvironment { UISplitViewController.LayoutEnvironment(rawValue: 0)! }
+    public static var name: String { "SplitViewControllerLayoutEnvironment" }
+    public static var identifier: String { "UITraitSplitViewControllerLayoutEnvironment" }
     public static var affectsColorAppearance: Bool { false }
     public static var _isPrivate: Bool { false }
     public static var _defaultValueRepresentsUnspecified: Bool { true }

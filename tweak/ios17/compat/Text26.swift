@@ -59,6 +59,25 @@ extension Font {
         public func hash(into hasher: inout Hasher) { hasher.combine(CFHash(ctFont)) }
     }
     public func resolve(in context: Font.Context) -> Font.EncoreText26::Resolved { Font.EncoreText26::Resolved(encorePlatformFont(in: context)) }
+
+    public static var `default`: Font { .body }
+
+    public func bold(_ isActive: Bool) -> Font { isActive ? self.SwiftUI::bold() : self }
+    public func italic(_ isActive: Bool) -> Font { isActive ? self.SwiftUI::italic() : self }
+    public func monospaced(_ isActive: Bool) -> Font { isActive ? self.SwiftUI::monospaced() : self }
+    public func smallCaps(_ isActive: Bool) -> Font { isActive ? self.SwiftUI::smallCaps() : self }
+    public func lowercaseSmallCaps(_ isActive: Bool) -> Font { isActive ? self.SwiftUI::lowercaseSmallCaps() : self }
+    public func uppercaseSmallCaps(_ isActive: Bool) -> Font { isActive ? self.SwiftUI::uppercaseSmallCaps() : self }
+
+    public func pointSize(_ size: CGFloat) -> Font {
+        guard size.isFinite && size > 0 else { return self }
+        var values = EnvironmentValues()
+        let traits = UITraitCollection.current
+        if let category = ContentSizeCategory(traits.preferredContentSizeCategory) { values.sizeCategory = category }
+        if traits.legibilityWeight == .bold { values.legibilityWeight = .bold }
+        let font = encorePlatformFont(in: values.fontResolutionContext)
+        return Font(CTFontCreateCopyWithAttributes(font, size, nil, nil))
+    }
 }
 
 // MARK: - Height of lines

@@ -29,3 +29,23 @@ _$s7SwiftUI20ScrollTargetBehaviorP18_updateEnvironment_7contextyAA0G6ValuesVz_AA
 _$s7SwiftUI12TextRendererP12sizeThatFits8proposal4textSo6CGSizeVAA16ProposedViewSizeV_AA0C5ProxyVtFTq = 0
 .globl _$s7SwiftUI12TextRendererP14displayPaddingAA10EdgeInsetsVvgTq
 _$s7SwiftUI12TextRendererP14displayPaddingAA10EdgeInsetsVvgTq = 0
+
+// SwiftUI's ScrollTargetBehavior on 17.0 lacks iOS 18.4's properties(context:).
+// The default witness is compiled in Scrolling.swift; keep the requirement NULL.
+.globl _$s7SwiftUI20ScrollTargetBehaviorP10properties7contextAA0cdE10PropertiesVAA0cdeH7ContextV_tFTq
+_$s7SwiftUI20ScrollTargetBehaviorP10properties7contextAA0cdE10PropertiesVAA0cdeH7ContextV_tFTq = 0
+
+// AppIntents on 17.0 has CameraCaptureIntent without AppContext (iOS 18.0;
+// resolved from the concrete conformance by AssociatedWitness17.c) and
+// AppIntent without supportedModes (iOS 26; default witness in Intents26.swift).
+.globl _$s10AppContext0A7Intents19CameraCaptureIntentPTl
+_$s10AppContext0A7Intents19CameraCaptureIntentPTl = 0
+.globl _$s10AppIntents0A6IntentP14supportedModesAA0cE0VvgZTq
+_$s10AppIntents0A6IntentP14supportedModesAA0cE0VvgZTq = 0
+
+// Charts' AxisMark._collectAxisMark and stdlib FixedWidthInteger requirement
+// descriptors are absent on iOS 17.0; resilient witness tables skip NULL entries.
+.globl _$s6Charts8AxisMarkP08_collectbC0yAA01_bC14CollectOutputsVx_AA01_bcE6InputsVtFZTq
+_$s6Charts8AxisMarkP08_collectbC0yAA01_bC14CollectOutputsVx_AA01_bcE6InputsVtFZTq = 0
+.globl _$ss17FixedWidthIntegerP2amoiyxx_xtFZTq
+_$ss17FixedWidthIntegerP2amoiyxx_xtFZTq = 0

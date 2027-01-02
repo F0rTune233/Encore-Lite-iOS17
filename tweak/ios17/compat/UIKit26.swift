@@ -299,3 +299,249 @@ extension UIButton.Configuration {
         }
     }
 }
+
+// MARK: - UINavigationItem Swift AttributedString properties
+
+private func encoreGetAttributedString(_ item: UINavigationItem, _ name: String) -> AttributedString? {
+    let sel = NSSelectorFromString(name)
+    guard item.responds(to: sel),
+          let ns = item.perform(sel)?.takeUnretainedValue() as? NSAttributedString else {
+        return nil
+    }
+    if let converted = try? AttributedString(ns, including: \.uiKit) {
+        return converted
+    }
+    return AttributedString(ns)
+}
+
+private func encoreSetAttributedString(_ item: UINavigationItem, _ name: String, _ value: AttributedString?) {
+    let ns = value.map { NSAttributedString($0) }
+    let sel = NSSelectorFromString(name)
+    guard let method = class_getInstanceMethod(type(of: item), sel) else { return }
+    typealias Setter = @convention(c) (AnyObject, Selector, NSAttributedString?) -> Void
+    unsafeBitCast(method_getImplementation(method), to: Setter.self)(item, sel, ns)
+}
+
+extension UINavigationItem {
+    public var attributedTitle: AttributedString? {
+        get { encoreGetAttributedString(self, "attributedTitle") }
+        set {
+            encoreSetAttributedString(self, "setAttributedTitle:", newValue)
+            if let text = newValue.map({ String($0.characters) }) {
+                title = text
+            }
+        }
+    }
+
+    public var attributedSubtitle: AttributedString? {
+        get { encoreGetAttributedString(self, "attributedSubtitle") }
+        set { encoreSetAttributedString(self, "setAttributedSubtitle:", newValue) }
+    }
+
+    public var largeAttributedSubtitle: AttributedString? {
+        get { encoreGetAttributedString(self, "largeAttributedSubtitle") }
+        set { encoreSetAttributedString(self, "setLargeAttributedSubtitle:", newValue) }
+    }
+}
+
+// MARK: - UISlider.TrackConfiguration
+
+private var sliderTrackConfigKey: UInt8 = 0
+
+extension UISlider {
+    public struct TrackConfiguration: Hashable, Sendable {
+        public struct Tick: Hashable, @unchecked Sendable {
+            public var position: Float
+            public var title: String?
+            public var image: UIImage?
+
+            public init(position: Float, title: String? = nil, image: UIImage? = nil) {
+                self.position = position
+                self.title = title
+                self.image = image
+            }
+
+            public static func == (lhs: Self, rhs: Self) -> Bool {
+                lhs.position == rhs.position && lhs.title == rhs.title && lhs.image == rhs.image
+            }
+
+            public func hash(into hasher: inout Hasher) {
+                hasher.combine(position)
+                hasher.combine(title)
+                hasher.combine(image)
+            }
+        }
+
+        public var allowsTickValuesOnly: Bool
+        public var neutralValue: Float
+        public var enabledRange: ClosedRange<Float>
+        public var ticks: [Tick]
+
+        public init(
+            allowsTickValuesOnly: Bool = false,
+            neutralValue: Float = 0,
+            enabledRange: ClosedRange<Float> = 0...1,
+            ticks: [Tick]
+        ) {
+            self.allowsTickValuesOnly = allowsTickValuesOnly
+            self.neutralValue = neutralValue
+            self.enabledRange = enabledRange
+            self.ticks = ticks
+        }
+
+        public init(
+            allowsTickValuesOnly: Bool = false,
+            neutralValue: Float = 0,
+            enabledRange: ClosedRange<Float> = 0...1,
+            numberOfTicks: Int
+        ) {
+            let generated: [Tick]
+            if numberOfTicks <= 0 {
+                generated = []
+            } else if numberOfTicks == 1 {
+                generated = [Tick(position: enabledRange.lowerBound)]
+            } else {
+                generated = (0..<numberOfTicks).map { idx in
+                    Tick(position: Float(idx) / Float(numberOfTicks - 1))
+                }
+            }
+            self.init(
+                allowsTickValuesOnly: allowsTickValuesOnly,
+                neutralValue: neutralValue,
+                enabledRange: enabledRange,
+                ticks: generated
+            )
+        }
+
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.allowsTickValuesOnly == rhs.allowsTickValuesOnly &&
+                lhs.neutralValue == rhs.neutralValue &&
+                lhs.enabledRange == rhs.enabledRange &&
+                lhs.ticks == rhs.ticks
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(allowsTickValuesOnly)
+            hasher.combine(neutralValue)
+            hasher.combine(enabledRange)
+            hasher.combine(ticks)
+        }
+    }
+
+    public var trackConfiguration: UISlider.EncoreUIKit26::TrackConfiguration? {
+        get {
+            objc_getAssociatedObject(self, &sliderTrackConfigKey) as? UISlider.EncoreUIKit26::TrackConfiguration
+        }
+        set {
+            objc_setAssociatedObject(self, &sliderTrackConfigKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+}
+
+// MARK: - UIView.Invalidations.Properties
+
+extension UIView.Invalidations {
+    public struct Properties: UIViewInvalidating {
+        public init() {}
+
+        public func invalidate(view: UIView) {
+            let sel = NSSelectorFromString("setNeedsUpdateProperties")
+            if let method = class_getInstanceMethod(type(of: view), sel) {
+                typealias Invalidate = @convention(c) (AnyObject, Selector) -> Void
+                unsafeBitCast(method_getImplementation(method), to: Invalidate.self)(view, sel)
+            } else {
+                view.setNeedsLayout()
+            }
+        }
+    }
+}
+
+extension UIViewInvalidating where Self == UIView.Invalidations.EncoreUIKit26::Properties {
+    public static var properties: UIView.Invalidations.EncoreUIKit26::Properties {
+        .init()
+    }
+}
+
+// MARK: - UIScene.DestructionCondition
+
+private var sceneDestructionConditionsKey: UInt8 = 0
+
+extension UIScene {
+    public struct DestructionCondition: Hashable, CustomStringConvertible, Sendable {
+        private let rawName: String
+
+        fileprivate init(_ rawName: String) {
+            self.rawName = rawName
+        }
+
+        public var description: String { rawName }
+
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.rawName == rhs.rawName
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(rawName)
+        }
+    }
+
+    public var destructionConditions: Set<UIScene.EncoreUIKit26::DestructionCondition> {
+        get {
+            (objc_getAssociatedObject(self, &sceneDestructionConditionsKey)
+                as? Set<UIScene.EncoreUIKit26::DestructionCondition>) ?? []
+        }
+        set {
+            objc_setAssociatedObject(self, &sceneDestructionConditionsKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+}
+
+// MARK: - UIMainMenuSystem & UIMenuBuilder Swift overlays
+
+extension UIMainMenuSystem {
+    public func setBuildConfiguration(
+        _ configuration: UIMainMenuSystem.Configuration,
+        buildHandler: ((any UIMenuBuilder) -> Void)? = nil
+    ) {
+        let sel = NSSelectorFromString("setBuildConfiguration:buildHandler:")
+        guard let method = class_getInstanceMethod(type(of: self), sel) else { return }
+        typealias Block = @convention(block) (any UIMenuBuilder) -> Void
+        typealias Impl = @convention(c) (AnyObject, Selector, UIMainMenuSystem.Configuration, Block?) -> Void
+        let block: Block? = buildHandler.map { handler in { builder in handler(builder) } }
+        unsafeBitCast(method_getImplementation(method), to: Impl.self)(self, sel, configuration, block)
+    }
+}
+
+extension UIMenuBuilder {
+    public func insertElements(_ elements: [UIMenuElement], beforeCommand action: Selector, propertyList: Any? = nil) {
+        let obj: AnyObject = self
+        let sel = NSSelectorFromString("insertElements:beforeCommandForAction:propertyList:")
+        guard let method = class_getInstanceMethod(type(of: obj), sel) else { return }
+        typealias Impl = @convention(c) (AnyObject, Selector, NSArray, Selector, AnyObject?) -> Void
+        unsafeBitCast(method_getImplementation(method), to: Impl.self)(obj, sel, elements as NSArray, action, propertyList.map { $0 as AnyObject })
+    }
+
+    public func insertElements(_ elements: [UIMenuElement], afterCommand action: Selector, propertyList: Any? = nil) {
+        let obj: AnyObject = self
+        let sel = NSSelectorFromString("insertElements:afterCommandForAction:propertyList:")
+        guard let method = class_getInstanceMethod(type(of: obj), sel) else { return }
+        typealias Impl = @convention(c) (AnyObject, Selector, NSArray, Selector, AnyObject?) -> Void
+        unsafeBitCast(method_getImplementation(method), to: Impl.self)(obj, sel, elements as NSArray, action, propertyList.map { $0 as AnyObject })
+    }
+
+    public func replace(command action: Selector, propertyList: Any? = nil, with elements: [UIMenuElement]) {
+        let obj: AnyObject = self
+        let sel = NSSelectorFromString("replaceCommandForAction:propertyList:withElements:")
+        guard let method = class_getInstanceMethod(type(of: obj), sel) else { return }
+        typealias Impl = @convention(c) (AnyObject, Selector, Selector, AnyObject?, NSArray) -> Void
+        unsafeBitCast(method_getImplementation(method), to: Impl.self)(obj, sel, action, propertyList.map { $0 as AnyObject }, elements as NSArray)
+    }
+
+    public func remove(command action: Selector, propertyList: Any? = nil) {
+        let obj: AnyObject = self
+        let sel = NSSelectorFromString("removeCommandForAction:propertyList:")
+        guard let method = class_getInstanceMethod(type(of: obj), sel) else { return }
+        typealias Impl = @convention(c) (AnyObject, Selector, Selector, AnyObject?) -> Void
+        unsafeBitCast(method_getImplementation(method), to: Impl.self)(obj, sel, action, propertyList.map { $0 as AnyObject })
+    }
+}

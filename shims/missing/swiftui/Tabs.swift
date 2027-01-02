@@ -211,6 +211,30 @@ extension EncoreSwiftUIMissing::Tab where Value: Hashable, Content: View, Label:
     public init<T: Hashable>(_ title: LocalizedStringKey, systemImage: String, value: T, role: EncoreSwiftUIMissing::TabRole?, @ViewBuilder content: () -> Content) where Value == T?, Label == EncoreSwiftUIMissing::DefaultTabLabel {
         self.init(Text(title), .system(systemImage), .some(value), role, content)
     }
+    public init(_ title: LocalizedStringResource, image: String, value: Value, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .asset(image), value, nil, content)
+    }
+    public init(_ title: LocalizedStringResource, image: String, value: Value, role: EncoreSwiftUIMissing::TabRole?, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .asset(image), value, role, content)
+    }
+    public init<T: Hashable>(_ title: LocalizedStringResource, image: String, value: T, @ViewBuilder content: () -> Content) where Value == T?, Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .asset(image), .some(value), nil, content)
+    }
+    public init<T: Hashable>(_ title: LocalizedStringResource, image: String, value: T, role: EncoreSwiftUIMissing::TabRole?, @ViewBuilder content: () -> Content) where Value == T?, Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .asset(image), .some(value), role, content)
+    }
+    public init(_ title: LocalizedStringResource, systemImage: String, value: Value, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .system(systemImage), value, nil, content)
+    }
+    public init(_ title: LocalizedStringResource, systemImage: String, value: Value, role: EncoreSwiftUIMissing::TabRole?, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .system(systemImage), value, role, content)
+    }
+    public init<T: Hashable>(_ title: LocalizedStringResource, systemImage: String, value: T, @ViewBuilder content: () -> Content) where Value == T?, Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .system(systemImage), .some(value), nil, content)
+    }
+    public init<T: Hashable>(_ title: LocalizedStringResource, systemImage: String, value: T, role: EncoreSwiftUIMissing::TabRole?, @ViewBuilder content: () -> Content) where Value == T?, Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .system(systemImage), .some(value), role, content)
+    }
     public init(value: Value, role: EncoreSwiftUIMissing::TabRole?, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {
         self.init(value: value, role: role, content: content(), label: .plain(role))
     }
@@ -242,6 +266,18 @@ extension EncoreSwiftUIMissing::Tab where Value == Never, Content: View, Label: 
         self.init(Text(title), .system(systemImage), nil, nil, content)
     }
     public init(_ title: LocalizedStringKey, systemImage: String, role: EncoreSwiftUIMissing::TabRole?, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .system(systemImage), nil, role, content)
+    }
+    public init(_ title: LocalizedStringResource, image: String, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .asset(image), nil, nil, content)
+    }
+    public init(_ title: LocalizedStringResource, image: String, role: EncoreSwiftUIMissing::TabRole?, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .asset(image), nil, role, content)
+    }
+    public init(_ title: LocalizedStringResource, systemImage: String, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {
+        self.init(Text(title), .system(systemImage), nil, nil, content)
+    }
+    public init(_ title: LocalizedStringResource, systemImage: String, role: EncoreSwiftUIMissing::TabRole?, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {
         self.init(Text(title), .system(systemImage), nil, role, content)
     }
     public init(role: EncoreSwiftUIMissing::TabRole?, @ViewBuilder content: () -> Content) where Label == EncoreSwiftUIMissing::DefaultTabLabel {

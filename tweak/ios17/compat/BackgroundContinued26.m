@@ -120,12 +120,26 @@ static BOOL submitTask17(id scheduler, SEL selector, BGTaskRequest *request, NSE
     return NO;
 }
 
+static BGContinuedProcessingTaskRequestResources supportedResources17(id schedulerClass, SEL selector) {
+    (void)schedulerClass;
+    (void)selector;
+    return BGContinuedProcessingTaskRequestResourcesDefault;
+}
+
 NS_ASSUME_NONNULL_END
 
 __attribute__((constructor)) static void installContinuedTasks17(void) {
     @autoreleasepool {
         Class scheduler = NSClassFromString(@"BGTaskScheduler");
         if (!scheduler) return;
+        Class schedulerMeta = object_getClass(scheduler);
+        if (schedulerMeta) {
+#if __LP64__
+            class_addMethod(schedulerMeta, sel_registerName("supportedResources"), (IMP)supportedResources17, "q@:");
+#else
+            class_addMethod(schedulerMeta, sel_registerName("supportedResources"), (IMP)supportedResources17, "i@:");
+#endif
+        }
         id identifiers = [NSBundle.mainBundle objectForInfoDictionaryKey:@"BGTaskSchedulerPermittedIdentifiers"];
         if ([identifiers isKindOfClass:NSArray.class]) permitted17 = [identifiers copy];
         Method registration = class_getInstanceMethod(scheduler,

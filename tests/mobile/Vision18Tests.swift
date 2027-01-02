@@ -1,0 +1,85 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+import ImageIO
+
+// Host test for Vision 18.0 requests & image sources (CIImage, Data, URL, CGImage)
+// backed by VisionBridge.m + Vision.swift.
+@main struct Vision18Tests {
+    private static func makeQRCode(payload: String) -> (ciImage: CIImage, cgImage: CGImage, pngData: Data) {
+        let filter = CIFilter(name: "CIQRCodeGenerator")!
+        filter.setValue(Data(payload.utf8), forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        let raw = filter.outputImage!
+        // Scale up and add a white quiet-zone border so Vision detects reliably.
+        let scaled = raw.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+        let paddedExtent = scaled.extent.insetBy(dx: -40, dy: -40)
+        let whiteBackground = CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 1))
+            .cropped(to: paddedExtent)
+        let composed = scaled.composited(over: whiteBackground)
+            .transformed(by: CGAffineTransform(translationX: -paddedExtent.origin.x, y: -paddedExtent.origin.y))
+        let context = CIContext()
+        let cgImage = context.createCGImage(composed, from: composed.extent)!
+        let mutableData = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(mutableData, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        precondition(CGImageDestinationFinalize(dest))
+        return (composed, cgImage, mutableData as Data)
+    }
+
+    static func main() async throws {
+        let expected = "https://encore.example/vision18"
+        let qr = makeQRCode(payload: expected)
+
+        var barcodeRequest = DetectBarcodesRequest()
+        barcodeRequest.symbologies = [.qr]
+        precondition(!barcodeRequest.supportedSymbologies.isEmpty)
+
+        // 1. perform(on: CIImage)
+        let fromCI = try await barcodeRequest.perform(on: qr.ciImage)
+        precondition(fromCI.count == 1, "Expected 1 barcode from CIImage, got \(fromCI.count)")
+        precondition(fromCI[0].symbology == .qr)
+        precondition(fromCI[0].payloadString == expected)
+        precondition(fromCI[0].boundingBox.width > 0 && fromCI[0].boundingBox.height > 0)
+
+        // 2. perform(on: Data)
+        let fromData = try await barcodeRequest.perform(on: qr.pngData)
+        precondition(fromData.count == 1, "Expected 1 barcode from Data, got \(fromData.count)")
+        precondition(fromData[0].payloadString == expected)
+
+        // 3. perform(on: URL)
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("encore-vision18-\(UUID().uuidString).png")
+        try qr.pngData.write(to: tempURL)
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        let fromURL = try await barcodeRequest.perform(on: tempURL)
+        precondition(fromURL.count == 1, "Expected 1 barcode from URL, got \(fromURL.count)")
+        precondition(fromURL[0].payloadString == expected)
+
+        // 4. perform(on: CGImage)
+        let fromCG = try await barcodeRequest.perform(on: qr.cgImage)
+        precondition(fromCG.count == 1 && fromCG[0].payloadString == expected)
+
+        // 5. Feature print generation & self-distance
+        let fpRequest = GenerateImageFeaturePrintRequest()
+        if let fp1 = try await fpRequest.perform(on: qr.cgImage),
+           let fp2 = try await fpRequest.perform(on: qr.pngData) {
+            let d = try fp1.distance(to: fp2)
+            precondition(d >= 0 && d < 0.01, "Expected near-zero self feature print distance, got \(d)")
+            // Verify Codable round-trip & fallback distance
+            let encoded = try JSONEncoder().encode(fp1)
+            let decoded = try JSONDecoder().decode(FeaturePrintObservation.self, from: encoded)
+            precondition(decoded == fp1)
+            let fallbackDist = try decoded.distance(to: decoded)
+            precondition(fallbackDist == 0)
+        }
+
+        // 6. Rectangle & face requests execute cleanly on synthetic image
+        let rects = try await DetectRectanglesRequest().perform(on: qr.cgImage)
+        _ = rects
+        let faces = try await DetectFaceRectanglesRequest().perform(on: qr.cgImage)
+        precondition(faces.isEmpty)
+
+        print("Vision 18.0 requests (CIImage, Data, URL, CGImage, barcodes, feature print) verified")
+    }
+}

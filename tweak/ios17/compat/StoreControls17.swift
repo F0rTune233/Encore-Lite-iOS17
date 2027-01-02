@@ -36,4 +36,25 @@ extension View {
     nonisolated public func subscriptionPromotionalOffer(offer: @escaping (_ product: Product, _ subscriptionInfo: Product.SubscriptionInfo) -> Product.SubscriptionOffer?,
                                                          signature: @escaping (_ product: Product, _ subscriptionInfo: Product.SubscriptionInfo, _ promotionalOffer: Product.SubscriptionOffer) async throws -> Product.SubscriptionOffer.Signature) -> some View { self }
     nonisolated public func preferredSubscriptionOffer(_ offer: @escaping (_ product: Product, _ subscription: Product.SubscriptionInfo, _ eligibleOffers: [Product.SubscriptionOffer]) -> Product.SubscriptionOffer?) -> some View { self }
+
+    // iOS 26.0–26.4 StoreKit SwiftUI modifiers (pass-through on iOS 17).
+    nonisolated public func subscriptionIntroductoryOffer(
+        applyOffer: @escaping (_ product: Product, _ subscriptionInfo: Product.SubscriptionInfo) -> Bool,
+        compactJWS: @escaping (_ product: Product, _ subscriptionInfo: Product.SubscriptionInfo) async throws -> String
+    ) -> some View { self }
+
+    nonisolated public func subscriptionPromotionalOffer(
+        offer: @escaping (_ product: Product, _ subscriptionInfo: Product.SubscriptionInfo) -> Product.SubscriptionOffer?,
+        compactJWS: @escaping (_ product: Product, _ subscriptionInfo: Product.SubscriptionInfo, _ promotionalOffer: Product.SubscriptionOffer) async throws -> String
+    ) -> some View { self }
+
+    nonisolated public func appStoreMerchandising(
+        isPresented: Binding<Bool>,
+        kind: AppStoreMerchandisingKind,
+        onDismiss: ((Result<AppStoreMerchandisingKind.PresentationResult, any Error>) async -> Void)? = nil
+    ) -> some View { self }
+
+    nonisolated public func preferredSubscriptionPricingTerms(
+        _ pricingTerms: @escaping (_ product: Product, _ subscriptionInfo: Product.SubscriptionInfo) -> Product.SubscriptionInfo.PricingTerms?
+    ) -> some View { self }
 }

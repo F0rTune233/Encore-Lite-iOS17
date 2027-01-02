@@ -8,6 +8,42 @@ extension Edge {
     public enum Corner: Hashable, CaseIterable, Sendable {
         case topLeading, topTrailing, bottomLeading, bottomTrailing
 
+        public struct Set: OptionSet, Hashable, Sendable, CustomDebugStringConvertible {
+            public let rawValue: Int8
+            public init(rawValue: Int8) { self.rawValue = rawValue }
+            public init(_ corner: Edge.EncoreCorners26::Corner) {
+                switch corner {
+                case .topLeading: self = .topLeading
+                case .topTrailing: self = .topTrailing
+                case .bottomLeading: self = .bottomLeading
+                case .bottomTrailing: self = .bottomTrailing
+                }
+            }
+            public static var topLeading: Self { Self(rawValue: 1 << 0) }
+            public static var topTrailing: Self { Self(rawValue: 1 << 1) }
+            public static var bottomLeading: Self { Self(rawValue: 1 << 2) }
+            public static var bottomTrailing: Self { Self(rawValue: 1 << 3) }
+            public static var top: Self { [.topLeading, .topTrailing] }
+            public static var bottom: Self { [.bottomLeading, .bottomTrailing] }
+            public static var leading: Self { [.topLeading, .bottomLeading] }
+            public static var trailing: Self { [.topTrailing, .bottomTrailing] }
+            public static var all: Self { [.topLeading, .topTrailing, .bottomLeading, .bottomTrailing] }
+            public static var none: Self { Self(rawValue: 0) }
+
+            public func contains(_ corner: Edge.EncoreCorners26::Corner) -> Bool {
+                contains(Self(corner))
+            }
+
+            public var debugDescription: String {
+                var names: [String] = []
+                if contains(.topLeading) { names.append("topLeading") }
+                if contains(.topTrailing) { names.append("topTrailing") }
+                if contains(.bottomLeading) { names.append("bottomLeading") }
+                if contains(.bottomTrailing) { names.append("bottomTrailing") }
+                return "[\(names.joined(separator: ", "))]"
+            }
+        }
+
         public struct Style: Hashable, Sendable, Animatable,
                              ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral {
             fileprivate var radius: CGFloat
@@ -106,5 +142,86 @@ public struct ConcentricRectangle: Shape, Sendable {
 extension Shape where Self == ConcentricRectangle {
     public static func rect(corners: ConcentricRectangle.CornerStyle, isUniform: Bool = false) -> Self {
         Self(corners: corners, isUniform: isUniform)
+    }
+
+    public static func rect(
+        topLeadingCorner: ConcentricRectangle.CornerStyle = .concentric,
+        topTrailingCorner: ConcentricRectangle.CornerStyle = .concentric,
+        bottomLeadingCorner: ConcentricRectangle.CornerStyle = .concentric,
+        bottomTrailingCorner: ConcentricRectangle.CornerStyle = .concentric
+    ) -> Self {
+        Self(topLeadingCorner: topLeadingCorner, topTrailingCorner: topTrailingCorner,
+             bottomLeadingCorner: bottomLeadingCorner, bottomTrailingCorner: bottomTrailingCorner)
+    }
+
+    public static func rect(
+        uniformTopCorners: ConcentricRectangle.CornerStyle,
+        uniformBottomCorners: ConcentricRectangle.CornerStyle
+    ) -> Self {
+        Self(uniformTopCorners: uniformTopCorners, uniformBottomCorners: uniformBottomCorners)
+    }
+
+    public static func rect(
+        uniformLeadingCorners: ConcentricRectangle.CornerStyle,
+        uniformTrailingCorners: ConcentricRectangle.CornerStyle
+    ) -> Self {
+        Self(uniformLeadingCorners: uniformLeadingCorners, uniformTrailingCorners: uniformTrailingCorners)
+    }
+
+    public static func rect(
+        uniformTopCorners: ConcentricRectangle.CornerStyle,
+        bottomLeadingCorner: ConcentricRectangle.CornerStyle = .concentric,
+        bottomTrailingCorner: ConcentricRectangle.CornerStyle = .concentric
+    ) -> Self {
+        Self(uniformTopCorners: uniformTopCorners, bottomLeadingCorner: bottomLeadingCorner,
+             bottomTrailingCorner: bottomTrailingCorner)
+    }
+
+    public static func rect(
+        uniformBottomCorners: ConcentricRectangle.CornerStyle,
+        topLeadingCorner: ConcentricRectangle.CornerStyle = .concentric,
+        topTrailingCorner: ConcentricRectangle.CornerStyle = .concentric
+    ) -> Self {
+        Self(uniformBottomCorners: uniformBottomCorners, topLeadingCorner: topLeadingCorner,
+             topTrailingCorner: topTrailingCorner)
+    }
+
+    public static func rect(
+        uniformLeadingCorners: ConcentricRectangle.CornerStyle,
+        topTrailingCorner: ConcentricRectangle.CornerStyle = .concentric,
+        bottomTrailingCorner: ConcentricRectangle.CornerStyle = .concentric
+    ) -> Self {
+        Self(uniformLeadingCorners: uniformLeadingCorners, topTrailingCorner: topTrailingCorner,
+             bottomTrailingCorner: bottomTrailingCorner)
+    }
+
+    public static func rect(
+        uniformTrailingCorners: ConcentricRectangle.CornerStyle,
+        topLeadingCorner: ConcentricRectangle.CornerStyle = .concentric,
+        bottomLeadingCorner: ConcentricRectangle.CornerStyle = .concentric
+    ) -> Self {
+        Self(uniformTrailingCorners: uniformTrailingCorners, topLeadingCorner: topLeadingCorner,
+             bottomLeadingCorner: bottomLeadingCorner)
+    }
+}
+
+extension RectangleCornerRadii {
+    public subscript(corner: Edge.EncoreCorners26::Corner) -> CGFloat {
+        get {
+            switch corner {
+            case .topLeading: return topLeading
+            case .topTrailing: return topTrailing
+            case .bottomLeading: return bottomLeading
+            case .bottomTrailing: return bottomTrailing
+            }
+        }
+        set {
+            switch corner {
+            case .topLeading: topLeading = newValue
+            case .topTrailing: topTrailing = newValue
+            case .bottomLeading: bottomLeading = newValue
+            case .bottomTrailing: bottomTrailing = newValue
+            }
+        }
     }
 }

@@ -7,7 +7,7 @@
 A name is exported if the current SDK has it and iOS 17.0 has not (build/ios17/sdk.txt and ref/VERSION/have.txt), or if it is in FORCED. A source that
 declares a type iOS 17.0 has would give that type twice: DEDUPED ones lose the declaration (without_dups.py), others stop the build.
 """
-import hashlib, json, re, subprocess, sys
+import hashlib, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -19,6 +19,7 @@ from salvage import salvage, type_names
 from native17 import project, verify_native
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+os.environ.setdefault('CLANG_MODULE_CACHE_PATH', str(ROOT / 'build/module-cache/ios17'))
 IOS26 = '--ios26' in sys.argv
 POS = [a for a in sys.argv[1:] if a != '--ios26']
 VERSION = POS[0]
@@ -78,7 +79,7 @@ MODULES = [
     ('EncoreDirections', ['missing/small/Directions.swift'], 'SwiftUI', []),
     ('EncoreToolPicker', ['missing/small/ToolPicker.swift'], 'PencilKit', []),
     ('EncoreIntentControls', ['missing/swiftui/IntentControls.swift'], '_AppIntents_SwiftUI', []),
-    ('EncoreUIKitMore', ['missing/uikit/UIKitMore.swift'], 'UIKit', ['-import-objc-header', str(SHIMS / 'mobile/UIKitList17.h')] if IOS26 else []),
+    ('EncoreUIKitMore', ['missing/uikit/UIKitMore.swift'], 'UIKit', ['-enable-experimental-feature', 'ModuleSelector', *(['-import-objc-header', str(SHIMS / 'mobile/UIKitList17.h')] if IOS26 else [])]),
     ('EncoreUIKitOverlay', ['missing/uikit/UIKitOverlay.swift'], None, []),
     ('EncorePassKit', ['missing/uikit/PassKitAdditions.swift'], 'PassKit', ['-import-objc-header', str(SHIMS / 'missing/uikit/PassKitSeam.h')]),
     ('CoreGraphics', ['missing/runtime/CGSizeHashable.swift'], None, ['-Xfrontend', '-import-underlying-module']),
@@ -88,6 +89,10 @@ MODULES = [
     ('EncoreTaskLocals', ['mobile/TaskLocals.swift'], None, []),
     ('EncoreSymbolImages', ['mobile/SymbolImages.swift'], None, []),
     ('EncoreExecutorDefaults', ['missing/runtime/ExecutorDefaults.swift'], 'Swift', []),
+    ('EncoreStartOnMainActor', ['missing/runtime/StartOnMainActor.swift'], 'Swift', ['-Xfrontend', '-enable-builtin-module']),
+    ('EncoreExternalPurchase17', ['../tweak/ios17/compat/ExternalPurchase17.swift'], 'StoreKit', ['-enable-experimental-feature', 'ModuleSelector']),
+    ('EncoreMapKit26', ['../tweak/ios17/compat/MapKit26.swift'], 'MapKit', ['-enable-experimental-feature', 'ModuleSelector']),
+    ('EncoreMapKitUI17', ['../tweak/ios17/compat/MapKitUI17.swift'], '_MapKit_SwiftUI', []),
     ('EncoreActivityKit', ['mobile/ActivityKitBackport.swift'], None, ['-DENCORE_MOBILE']),
     ('EncoreContactAccess', ['missing/swiftui/ported/ContactAccess.swift'], 'ContactsUI', []),
     ('EncoreLockFlags', ['missing/runtime/LockFlags.swift'], 'os', []),
@@ -141,7 +146,7 @@ private func makePeriod(_ unit: Product.SubscriptionPeriod.Unit, _ value: Int) -
 def folder(name, *without): return [str(p.relative_to(SHIMS)) for p in sorted((SHIMS / name).glob('*.swift')) if p.stem not in without]
 # What only makes iOS 16 behave like 17 is not among them (observation in windows and representables, scroll targets).
 SALVAGED = [
-    ('EncoreSwiftUIMissing', folder('missing/swiftui', 'Animators', 'AnimatorModifiers', 'Keyframes', 'Shaders', 'ShaderEffects', 'Controls', 'IntentControls', 'Styles', 'MapKitContent', 'StoreKitSubscriptions'), 'SwiftUI', []),
+    ('EncoreSwiftUIMissing', folder('missing/swiftui', 'Animators', 'AnimatorModifiers', 'Keyframes', 'Shaders', 'ShaderEffects', 'Controls', 'IntentControls', 'Styles', 'MapKitContent', 'StoreKitSubscriptions'), 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
     ('EncoreViews', folder('subviews', 'MobileButton', 'Symbols', 'Section', 'ScrollTransitions', 'MobileWidgetBackground', 'Concurrency', 'MobileModifiers', 'RepresentableTracking', 'ScrollTargets', 'MobileWindow', 'Window'), 'SwiftUI', ['-DENCORE_MOBILE']),
     ('CoreLocationSeam', ['location/LocationSessions.swift'], 'CoreLocation', ['-import-objc-header', str(SHIMS / 'location/LocationSessions.h')]),
     ('EncoreChartsMissing', ['missing/frameworks/Charts.swift', 'missing/frameworks/ChartsPlots.swift', 'missing/frameworks/ChartsSampling17.swift'], 'Charts', []),
@@ -150,17 +155,18 @@ SALVAGED = [
     # MapContent and scrollable Charts are native in 17.0. Both old adapters target 16 only.
     ('EncoreTextDirection', ['../tweak/ios17/compat/TextDirection17.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
     ('EncoreSymbols17', ['../tweak/ios17/compat/Symbols17.swift', '../tweak/ios17/compat/SymbolCurve17.swift', *(['../tweak/ios17/compat/SymbolMotion17.swift'] if IOS26 else [])], 'Symbols', []),
-    ('EncoreMore17', ['../tweak/ios17/compat/More17.swift'], 'SwiftUI', []),
-    ('EncoreWidgets17', ['../tweak/ios17/compat/MoreWidgets17.swift'], 'WidgetKit', []),
+    ('EncoreMore17', ['../tweak/ios17/compat/More17.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
+    ('EncoreWidgets17', ['../tweak/ios17/compat/MoreWidgets17.swift'], 'WidgetKit', ['-enable-experimental-feature', 'ModuleSelector']),
     ('EncoreStdlib17', ['missing/runtime/StdlibInternals.swift'], 'Swift', []),
     *(('Encore' + n, ['../tweak/ios17/compat/%s.swift' % n], abi, []) for n, abi in (('StoreKit17', 'StoreKit'), ('Intents17', 'AppIntents'), ('CoreML17', 'CoreML'), ('Vision17', 'Vision'),
       ('Extensions17', 'ExtensionFoundation'), ('Health17', 'HealthKit'), ('Authentication17', 'LocalAuthentication'), ('Location17', 'CoreLocation'))),
     ('EncoreFinance17', ['../tweak/ios17/compat/Finance17.swift'], 'FinanceKit', []),
     ('EncoreSmall17', ['../tweak/ios17/compat/Small17.swift'], None, []),
     ('EncoreRecurrence', ['missing/frameworks/Recurrence.swift'], 'Foundation', []),
+    ('EncoreFoundationText', ['missing/frameworks/FoundationText.swift'], 'Foundation', []),
     ('EncorePredicate', ['../tweak/ios17/compat/Predicate17.swift'], 'Foundation', []),
     ('EncoreNewer', ['newer/Functions.swift'], None, []),
-    ('EncoreData', ['../tweak/ios17/compat/SwiftData17.swift'], 'SwiftData', []),
+    ('EncoreData', ['../tweak/ios17/compat/SwiftData17.swift'], 'SwiftData', ['-enable-experimental-feature', 'ModuleSelector']),
     ('EncoreTips', ['../tweak/ios17/compat/Tips17.swift'], 'TipKit', ['-enable-experimental-feature', 'ModuleSelector']),
     ('EncoreSpeech', ['missing/frameworks/Speech26.swift'], 'Speech', ['-enable-experimental-feature', 'ModuleSelector']),
     ('EncoreIntents26', ['missing/frameworks/Intents26.swift'], 'AppIntents', ['-enable-experimental-feature', 'ModuleSelector']),
@@ -188,12 +194,12 @@ CSOURCES = ['mobile/LocalAuthPolicy.m', 'mobile/SymbolNames.m', 'mobile/ImageAss
 # expose the list trait, so applications can register for either form.
 CSOURCES.extend(['../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/SearchTab17.m',
                  '../tweak/ios17/compat/TabGroup17.m', 'missing/swiftui/UIKitGaps.m',
-                 '../tweak/ios17/compat/TextAttachment17.c',
+                 '../tweak/ios17/compat/TextAttachment17.c', '../tweak/ios17/compat/MapKit26.m',
                  'missing/frameworks/GameControllerInteraction.m',
                  'missing/runtime/StringSpan.c', 'mobile/KernelGuards.c',
                  'runtime/CrashNote.c', 'mobile/ExceptionNote.m'])
 # Linked whatever is wanted: they work by themselves.
-ALWAYS = ['TypeNames17', '../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', 'missing/swiftui/UIKitGaps.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
+ALWAYS = ['TypeNames17', '../tweak/ios17/compat/Traits17.m', '../tweak/ios17/compat/TextAttachment17.c', '../tweak/ios17/compat/MapKit26.m', 'missing/swiftui/UIKitGaps.m', '../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/MissingFunctions.c', 'mobile/MissingData.c', 'mobile/MissingClasses.m', 'runtime/compat.c', '../tweak/ios17/compat/AssociatedWitness17.c', 'mobile/AsyncIteratorThunk.s',
           'mobile/AsyncIteratorThunkSize.c', 'mobile/MissingFunctionThunks.s', 'mobile/UIKitSelectors.m', 'mobile/AppSelectorGaps.m', 'mobile/OSVersion.m',
           '../tweak/ios17/compat/WebCallback.m', 'mobile/LocalAuthPolicy.m', 'mobile/SystemGesture.c',
           'mobile/SymbolNames.m', 'mobile/ImageAsset.m', 'mobile/NewerInitializers.m', 'mobile/MetalVersions.m',
@@ -486,6 +492,35 @@ IOS26_EXTRA_WANTED = [
     '_$sSs8UTF8ViewV4spans4SpanVys5UInt8VGvg',
     '_$s7Network6NWPathV11linkQualityAC04LinkD0Ovg',
     '_OBJC_CLASS_$_GCEventInteraction', '_OBJC_METACLASS_$_GCEventInteraction',
+    # Swift 6 Task.startOnMainActor, ScrollTargetBehavior.properties (18.4), Metal 18, UIKit 26, MapKit 18/26, StoreKit 26.5, Foundation 26 constants.
+    '_$sScTss5NeverORs_rlE16startOnMainActor8priority_ScTyxABGScPSg_xyYaYbScMYccntFZ',
+    '_$sScTss5Error_pRs_rlE16startOnMainActor8priority_ScTyxsAA_pGScPSg_xyYaYbKScMYccntFZ',
+    '_$s7SwiftUI20ScrollTargetBehaviorPAAE10properties7contextAA0cdE10PropertiesVAA0cdeH7ContextV_tF',
+    '_OBJC_CLASS_$_MTLResidencySetDescriptor', '_OBJC_METACLASS_$_MTLResidencySetDescriptor',
+    '_OBJC_CLASS_$_MTLLogStateDescriptor', '_OBJC_METACLASS_$_MTLLogStateDescriptor',
+    '_OBJC_CLASS_$_UIColorEffect', '_OBJC_METACLASS_$_UIColorEffect',
+    '_OBJC_CLASS_$_UIMainMenuSystem', '_OBJC_METACLASS_$_UIMainMenuSystem',
+    '_OBJC_CLASS_$_UIMainMenuSystemConfiguration', '_OBJC_METACLASS_$_UIMainMenuSystemConfiguration',
+    '_OBJC_CLASS_$_UIMenuSystemFindElementGroupConfiguration', '_OBJC_METACLASS_$_UIMenuSystemFindElementGroupConfiguration',
+    '_OBJC_CLASS_$_UIContextMenuSystem', '_OBJC_METACLASS_$_UIContextMenuSystem',
+    '_OBJC_CLASS_$_UISceneWindowingControlStyle', '_OBJC_METACLASS_$_UISceneWindowingControlStyle',
+    '_OBJC_CLASS_$_UIDeferredMenuElementProvider', '_OBJC_METACLASS_$_UIDeferredMenuElementProvider',
+    '_OBJC_CLASS_$_MKAddress', '_OBJC_METACLASS_$_MKAddress',
+    '_OBJC_CLASS_$_MKAddressRepresentations', '_OBJC_METACLASS_$_MKAddressRepresentations',
+    '_OBJC_CLASS_$_MKGeocodingRequest', '_OBJC_METACLASS_$_MKGeocodingRequest',
+    '_OBJC_CLASS_$_MKReverseGeocodingRequest', '_OBJC_METACLASS_$_MKReverseGeocodingRequest',
+    '_OBJC_CLASS_$_MKMapItemIdentifier', '_OBJC_METACLASS_$_MKMapItemIdentifier',
+    '_OBJC_CLASS_$_MKMapItemRequest', '_OBJC_METACLASS_$_MKMapItemRequest',
+    '_OBJC_CLASS_$_MKMapItemDetailViewController', '_OBJC_METACLASS_$_MKMapItemDetailViewController',
+    '_$s8StoreKit7ProductV13PurchaseErrorO41paymentMethodBindingConfigurationRequiredyA2EmFWC',
+    '_UIActionNewFromPasteboard', '_UIMenuFindPanel', '_UIMenuNewItem',
+    '_UIDocumentDidMoveToWritableLocationNotification', '_UIDocumentDidMoveToWritableLocationOldURLKey',
+    '_UIWindowSceneSessionRoleAssistiveAccessApplication',
+    '_NSURLUbiquitousItemIsSyncPausedKey', '_NSURLUbiquitousItemSupportedSyncControlsKey',
+    '_NSCalendarIdentifierBangla', '_NSCalendarIdentifierDangi', '_NSCalendarIdentifierGujarati',
+    '_NSCalendarIdentifierKannada', '_NSCalendarIdentifierMalayalam', '_NSCalendarIdentifierMarathi',
+    '_NSCalendarIdentifierOdia', '_NSCalendarIdentifierTamil', '_NSCalendarIdentifierTelugu',
+    '_NSCalendarIdentifierVietnamese', '_NSCalendarIdentifierVikram',
 ]
 
 if IOS26:
@@ -541,7 +576,9 @@ if IOS26:
         ('EncoreEntityIndex17', ['intents/Spotlight.swift'], 'AppIntents', []),
         ('EncoreText26', ['../tweak/ios17/compat/Text26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
         ('EncoreSearchToolbar26', ['../tweak/ios17/compat/SearchToolbar26.swift'], 'SwiftUI', []),
-        ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', []),
+        ('EncoreCorners26', ['../tweak/ios17/compat/Concentric26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
+        ('EncoreSwiftUI26', ['../tweak/ios17/compat/SwiftUI26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
+        ('EncoreSliderTicks26', ['../tweak/ios17/compat/SliderTicks26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
         ('EncoreBarBadge26', ['../tweak/ios17/compat/BarBadge26.swift'], 'UIKit', []),
         ('EncoreTabTrait26', ['../tweak/ios17/compat/TabTrait26.swift'], 'UIKit', []),
         ('EncoreCollectionDefaults17', ['../tweak/ios17/compat/CollectionDefaults17.swift'], 'SwiftUI', []),
@@ -576,7 +613,7 @@ if IOS26:
                     ['-import-objc-header', str(HERE / 'compat/ContainerAccess17.h')]))
     SALVAGED.append(('EncoreGlass26', ['../tweak/ios17/compat/LiquidGlass26.swift',
                                       '../tweak/ios17/compat/GlassSurface17.swift'], 'SwiftUI', []))
-    SALVAGED.append(('EncoreUIKit26', ['../tweak/ios17/compat/UIKit26.swift', 'modern/swift/UIKit/Gaps_Layout.swift'], 'UIKit', []))
+    SALVAGED.append(('EncoreUIKit26', ['../tweak/ios17/compat/UIKit26.swift', 'modern/swift/UIKit/Gaps_Layout.swift'], 'UIKit', ['-enable-experimental-feature', 'ModuleSelector']))
     for mod in IOS26_STANDALONE_MODULES:
         files = folder('modern/swift/' + mod)
         if mod == 'CoreText':
@@ -590,7 +627,8 @@ if IOS26:
     for csrc in ('../tweak/ios17/compat/SQLiteOctets17.c', '../tweak/ios17/compat/ContainerAccess17.c',
                  '../tweak/ios17/compat/PropertyUpdates17.m', '../tweak/ios17/compat/GlassChrome17.m', '../tweak/ios17/compat/CheckWindow17.m',
                  'mobile/SymbolTransforms.m', '../tweak/ios17/compat/LiquidGlassUIKit26.m', 'modern/uikit/Controls_Glass.m', 'modern/uikit/Controls_Selectors.m',
-                 '../tweak/ios17/compat/FrameworkSymbols26.m', '../tweak/ios17/compat/BackgroundContinued26.m'):
+                 '../tweak/ios17/compat/FrameworkSymbols26.m', '../tweak/ios17/compat/BackgroundContinued26.m',
+                 '../tweak/ios17/compat/UIKitControls26.m'):
         CSOURCES.append(csrc)
         ALWAYS.append(csrc)
 
@@ -911,7 +949,11 @@ def main():
                     'EncoreGameControllerEvents', 'EncoreAlarmKit', 'EncoreIntentLists', 'EncoreStringSpan',
                     'EncoreNetwork26', 'EncoreLockedCamera', 'mobile/KernelGuards.c', '../tweak/ios17/compat/SpeechContext17.s',
                     'runtime/CrashNote.c', 'mobile/ExceptionNote.m',
-                    'missing/frameworks/GameControllerInteraction.m'):
+                    'missing/frameworks/GameControllerInteraction.m',
+                    'EncoreStartOnMainActor', 'EncoreVision', 'missing/frameworks/VisionBridge.m',
+                    'EncoreExternalPurchase17', 'EncoreMapKit26', 'EncoreMapKitUI17', '../tweak/ios17/compat/MapKit26.m',
+                    '../tweak/ios17/compat/UIKitControls26.m', 'EncoreSwiftUI26', 'EncoreSliderTicks26',
+                    'mobile/MetalVersions.m', 'mobile/HealthTypes.m', 'mobile/MissingClasses.m', 'missing/runtime/TaskEntries.c'):
             required_failures.append(name + ' compilation failed\n' + error[-6500:])
         print('NOT COMPILED', name, '|', '\n   '.join([l.rsplit('/', 1)[-1] for l in error.splitlines() if 'error:' in l and l[:1] != ' '][:14])[:1800])
         objects.pop(name, None)
@@ -1050,7 +1092,7 @@ def main():
         for own, given in re.findall(r'public (?:static )?var (\w+)[^{\n]*\{\s*(?:nonisolated\s*)?@_silgen_name\("\$s([^"]+)v[gs]"\)', (SHIMS / s).read_text()):
             renamed[own] = '_$s' + given + 'vpMV'
     # An addition to a type of the module it is in: the system's own is part of the type, or of an extension, as it likes.
-    same = lambda text: re.sub(r'\(extension in (\w+)\):(?=\1\.)', '', text)
+    same = lambda text: re.sub(r'\(extension in (\w+)\):(?=\1\.)', '', re.sub(r'\(extension in (\w+)\):(?=\(extension in \1\):)', '', text))
     plain = {}
     for s, text in readable(unknown).items():
         if s.endswith('vpMV'):

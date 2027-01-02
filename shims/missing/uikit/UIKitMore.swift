@@ -213,8 +213,86 @@ public struct UIShadowProperties: Hashable, @unchecked Sendable {
     public static func == (a: Self, b: Self) -> Bool { a.color == b.color && a.opacity == b.opacity && a.radius == b.radius && a.offset == b.offset && a.path == b.path }
     public func hash(into hasher: inout Hasher) { hasher.combine(color); hasher.combine(opacity); hasher.combine(radius); hasher.combine(offset.width); hasher.combine(offset.height); hasher.combine(path) }
 }
+private final class EncoreShadowBox {
+    let value: EncoreUIKitMore::UIShadowProperties
+    init(_ value: EncoreUIKitMore::UIShadowProperties) { self.value = value }
+}
+
+private final class EncoreShadowStorage: @unchecked Sendable {
+    static let shared = EncoreShadowStorage()
+    private let lock = NSLock()
+    private let objectMap = NSMapTable<AnyObject, EncoreShadowBox>.weakToStrongObjects()
+    private var fallbackMap: [Int: EncoreUIKitMore::UIShadowProperties] = [:]
+    private var fallbackOrder: [Int] = []
+    private let fallbackLimit = 256
+
+    private func backingObject(for value: Any, depth: Int = 0) -> AnyObject? {
+        for child in Mirror(reflecting: value).children {
+            if type(of: child.value) is AnyClass {
+                return child.value as AnyObject
+            }
+            if depth == 0, let nested = backingObject(for: child.value, depth: 1) {
+                return nested
+            }
+        }
+        return nil
+    }
+
+    func get(for config: UIBackgroundConfiguration) -> EncoreUIKitMore::UIShadowProperties {
+        let backing = backingObject(for: config)
+        lock.lock()
+        defer { lock.unlock() }
+        if let backing, let box = objectMap.object(forKey: backing) {
+            return box.value
+        }
+        if backing == nil, let stored = fallbackMap[config.hashValue] {
+            return stored
+        }
+        return .init()
+    }
+
+    func set(_ value: EncoreUIKitMore::UIShadowProperties, for config: UIBackgroundConfiguration) {
+        let backing = backingObject(for: config)
+        let isDefault = (value == .init())
+        lock.lock()
+        defer { lock.unlock() }
+        if let backing {
+            if isDefault {
+                objectMap.removeObject(forKey: backing)
+            } else {
+                objectMap.setObject(EncoreShadowBox(value), forKey: backing)
+            }
+            return
+        }
+        let key = config.hashValue
+        if isDefault {
+            fallbackMap.removeValue(forKey: key)
+            return
+        }
+        if fallbackMap[key] == nil {
+            if fallbackOrder.count >= fallbackLimit {
+                let dropCount = fallbackLimit / 2
+                for oldKey in fallbackOrder.prefix(dropCount) {
+                    fallbackMap.removeValue(forKey: oldKey)
+                }
+                fallbackOrder.removeFirst(dropCount)
+            }
+            fallbackOrder.append(key)
+        }
+        fallbackMap[key] = value
+    }
+}
+
 extension UIBackgroundConfiguration {
-    public var shadowProperties: EncoreUIKitMore::UIShadowProperties { get { .init() } set {} }
+    public var shadowProperties: EncoreUIKitMore::UIShadowProperties {
+        get { EncoreShadowStorage.shared.get(for: self) }
+        set {
+            // Trigger copy-on-write on the underlying ObjC backing storage when shared.
+            let radius = cornerRadius
+            cornerRadius = radius
+            EncoreShadowStorage.shared.set(newValue, for: self)
+        }
+    }
     // Align with shims/mobile/NewerInitializers.m (+listHeaderConfiguration/+listFooterConfiguration)
     // and UIListContentConfiguration.header()/footer() grouped defaults on iOS 17.
     public static func listHeader() -> UIBackgroundConfiguration { .listGroupedHeaderFooter() }

@@ -98,6 +98,39 @@ int main(void) {
         assert(selectReportedVersion(host177, @"17.7.2", nil, &target));
         assert(versionEquals(target, 17, 7, 2));
 
+        // 7. WKWebView User-Agent rewrite helper
+        NSString *ua170 = @"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+        NSString *ua177 = @"Mozilla/5.0 (iPhone; CPU iPhone OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+        NSString *ua1899 = @"Mozilla/5.0 (iPhone; CPU iPhone OS 18_9_9 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+        NSString *ua2699 = @"Mozilla/5.0 (iPhone; CPU iPhone OS 26_9_9 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+
+        // Same-major iOS 17.1-17.7 apps bump 17_0 -> 17_7 (not only >= 18.0)
+        NSString *bumped177 = rewriteUserAgent(ua170, (NSOperatingSystemVersion){17, 7, 0});
+        assert([bumped177 isEqualToString:ua177]);
+        // Idempotent when called again on already-rewritten UA
+        assert([rewriteUserAgent(bumped177, (NSOperatingSystemVersion){17, 7, 0}) isEqualToString:ua177]);
+        // Later major versions (including 3-part versions)
+        assert([rewriteUserAgent(ua170, (NSOperatingSystemVersion){18, 9, 9}) isEqualToString:ua1899]);
+        assert([rewriteUserAgent(ua170, (NSOperatingSystemVersion){26, 9, 9}) isEqualToString:ua2699]);
+        // iPad OS format ("CPU OS 17_0 like Mac OS X")
+        NSString *ipad170 = @"Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+        NSString *ipad177 = @"Mozilla/5.0 (iPad; CPU OS 17_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+        assert([rewriteUserAgent(ipad170, (NSOperatingSystemVersion){17, 7, 0}) isEqualToString:ipad177]);
+        // Desktop Mac UA is untouched
+        NSString *macUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
+        assert([rewriteUserAgent(macUA, (NSOperatingSystemVersion){18, 7, 0}) isEqualToString:macUA]);
+        // Already-newer UA is untouched
+        NSString *ua187 = @"Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+        assert([rewriteUserAgent(ua187, (NSOperatingSystemVersion){17, 7, 0}) isEqualToString:ua187]);
+        assert([rewriteUserAgent(ua187, (NSOperatingSystemVersion){18, 7, 0}) isEqualToString:ua187]);
+        NSString *ua1772 = @"Mozilla/5.0 (iPhone; CPU iPhone OS 17_7_2 like Mac OS X) AppleWebKit/605.1.15";
+        assert([rewriteUserAgent(ua1772, (NSOperatingSystemVersion){17, 7, 0}) isEqualToString:ua1772]);
+        // nil, empty, and non-iOS/invalid inputs are untouched
+        assert(rewriteUserAgent(nil, (NSOperatingSystemVersion){17, 7, 0}) == nil);
+        assert([rewriteUserAgent(@"", (NSOperatingSystemVersion){17, 7, 0}) isEqualToString:@""]);
+        assert([rewriteUserAgent(@"CustomAgent/1.0", (NSOperatingSystemVersion){18, 7, 0}) isEqualToString:@"CustomAgent/1.0"]);
+        assert([rewriteUserAgent(ua170, (NSOperatingSystemVersion){0, 0, 0}) isEqualToString:ua170]);
+
         puts("OSVersion 17 compatibility passed");
     }
     return 0;

@@ -168,3 +168,58 @@ import UIKit
 @MainActor public func extendedBackground(enabled: Bool) -> some View {
     Color.blue.backgroundExtensionEffect(isEnabled: enabled)
 }
+
+@MainActor public func swiftUI26Sample(
+    _ namespace: Namespace.ID,
+    _ resource: LocalizedStringResource,
+    _ url: URL,
+    _ openURL: OpenURLAction,
+    _ env: EnvironmentValues,
+    _ value: Binding<Double>,
+    _ radii: RectangleCornerRadii
+) -> some View {
+    openURL(url, prefersInApp: true)
+    let _ = OpenURLAction.Result.systemAction(url, prefersInApp: true)
+    let _ = [SensoryFeedback.press(.button), SensoryFeedback.release(.slider), SensoryFeedback.selection(.on)]
+    let hdr = Color.red.exposureAdjust(0.5).headroom(2.0).resolveHDR(in: env)
+    let _ = Color(hdr)
+    let cornerSet: Edge.Corner.Set = .top
+    let _ = cornerSet.contains(.topLeading) ? radii[.topLeading] : radii[.bottomTrailing]
+    let styledFont = Font.default.bold(true).italic(false).monospaced(true).smallCaps(true).pointSize(15)
+    return VStack {
+        LabeledContent(resource, value: "Ready")
+            .font(styledFont)
+            .listRowInsets(.horizontal, 12)
+            .sectionIndexLabel("A")
+            .symbolColorRenderingMode(.gradient)
+            .symbolVariableValueMode(.draw)
+            .tabViewSearchActivation(.searchTabSelection)
+            .onOpenURL(prefersInApp: true)
+            .onInteractiveResizeChange { _ in }
+            .textInputFormattingControlVisibility(.hidden, for: .contextMenu)
+            .clipShape(.rect(uniformTopCorners: .fixed(12), uniformBottomCorners: .concentric))
+        Image(systemName: "star")
+            .symbolColorRenderingMode(.flat)
+            .symbolVariableValueMode(.color)
+        Slider(
+            value: value,
+            in: 0.0...10.0,
+            neutralValue: 5.0,
+            enabledBounds: 1.0...9.0,
+            label: { Text("Level") },
+            currentValueLabel: { Text("5") },
+            minimumValueLabel: { Text("0") },
+            maximumValueLabel: { Text("10") },
+            ticks: {
+                SliderTick(0.0)
+                SliderTick(5.0)
+                SliderTick(10.0)
+            }
+        )
+    }.toolbar {
+        ToolbarItem(placement: .largeTitle) { Text("Title") }
+            .matchedTransitionSource(id: "title", in: namespace)
+        ToolbarItem(placement: .subtitle) { Text("Sub") }
+        ToolbarItem(placement: .largeSubtitle) { Text("LargeSub") }
+    }
+}

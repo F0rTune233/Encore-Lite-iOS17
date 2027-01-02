@@ -517,6 +517,26 @@ private enum Encore_textSelectionAffinity {}
 private enum Encore_toolbarLabelStyle {}
 private enum Encore_writingToolsBehavior {}
 
+@available(iOS 17.0, *)
+private extension EnvironmentValues {
+    var encoreButtonRepeatBehavior: EncoreSwiftUIMissing::ButtonRepeatBehavior {
+        get { self[EncoreValue<Encore_buttonRepeatBehavior>.self] as? EncoreSwiftUIMissing::ButtonRepeatBehavior ?? .automatic }
+        set { self[EncoreValue<Encore_buttonRepeatBehavior>.self] = newValue }
+    }
+    var encoreIsFocusEffectEnabled: Bool {
+        get { self[EncoreValue<Encore_isFocusEffectEnabled>.self] as? Bool ?? true }
+        set { self[EncoreValue<Encore_isFocusEffectEnabled>.self] = newValue }
+    }
+    var encoreIsHoverEffectEnabled: Bool {
+        get { self[EncoreValue<Encore_isHoverEffectEnabled>.self] as? Bool ?? true }
+        set { self[EncoreValue<Encore_isHoverEffectEnabled>.self] = newValue }
+    }
+    var encoreLabelsVisibility: Visibility {
+        get { self[EncoreValue<Encore_labelsVisibility>.self] as? Visibility ?? .automatic }
+        set { self[EncoreValue<Encore_labelsVisibility>.self] = newValue }
+    }
+}
+
 // MARK: - Accessibility, only when enabled
 
 @available(iOS 17.0, *)
@@ -773,9 +793,19 @@ extension View {
     public func tabViewCustomization(_ customization: Binding<EncoreSwiftUIMissing::TabViewCustomization>?) -> some View {
         environment(\.encoreTabSettings17, customization?.wrappedValue ?? .init())
     }
-    public func buttonRepeatBehavior(_ behavior: EncoreSwiftUIMissing::ButtonRepeatBehavior) -> some View { self }
-    public func focusEffectDisabled(_ disabled: Bool = true) -> some View { self }
-    public func hoverEffectDisabled(_ disabled: Bool = true) -> some View { self }
+    public func buttonRepeatBehavior(_ behavior: EncoreSwiftUIMissing::ButtonRepeatBehavior) -> some View {
+        environment(\.encoreButtonRepeatBehavior, behavior)
+    }
+    public func focusEffectDisabled(_ disabled: Bool = true) -> some View {
+        environment(\.encoreIsFocusEffectEnabled, !disabled)
+    }
+    public func hoverEffectDisabled(_ disabled: Bool = true) -> some View {
+        environment(\.encoreIsHoverEffectEnabled, !disabled)
+    }
+    public func labelsVisibility(_ visibility: Visibility) -> some View {
+        Group { if visibility == .hidden { labelsHidden() } else { self } }
+            .environment(\.encoreLabelsVisibility, visibility)
+    }
     public func contentToolbar<C: View>(for placement: EncoreSwiftUIMissing::ContentToolbarPlacement, @ViewBuilder content: () -> C) -> some View {
         let controls = content()
         return toolbar { ToolbarItemGroup(placement: .automatic) { controls } }

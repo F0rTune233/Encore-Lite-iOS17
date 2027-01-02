@@ -72,7 +72,12 @@ public struct HistoryTombstone<Model>: Sequence, @unchecked Sendable where Model
 public struct HistoryDescriptor<TransactionType> where TransactionType: HistoryTransaction {
     public var predicate: Predicate<TransactionType>?
     public var fetchLimit: UInt64 = 0
+    public var sortBy: [SortDescriptor<TransactionType>] = []
     public init(predicate: Predicate<TransactionType>? = nil) { self.predicate = predicate }
+    public init(predicate: Predicate<TransactionType>? = nil, sortBy: [SortDescriptor<TransactionType>] = []) {
+        self.predicate = predicate
+        self.sortBy = sortBy
+    }
 }
 public protocol HistoryProviding {
     associatedtype HistoryType: HistoryTransaction
@@ -210,6 +215,10 @@ extension ModelContainer {
 }
 
 extension Schema {
+    public convenience init(_ types: any PersistentModel.Type..., version: Schema.Version = Schema.Version(1, 0, 0)) {
+        self.init(types, version: version)
+    }
+
     final public class Index<T>: SchemaProperty, CustomDebugStringConvertible, Hashable, Codable where T: PersistentModel {
         public enum Types<P> where P: PersistentModel {
             case binary([PartialKeyPath<P>])

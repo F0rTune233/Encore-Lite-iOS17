@@ -42,6 +42,61 @@ extension ControlWidgetButton where Label == Text {
 }
 
 @available(iOS 18.0, *)
+public struct ControlWidgetToggleDefaultLabel: View {
+    public var body: some View { EmptyView() }
+}
+
+@available(iOS 18.0, *)
+public struct ControlWidgetToggle<Label: View, ValueLabel: View, Action>: ControlWidgetTemplate {
+    public typealias Body = ControlWidgetToggle<Label, ValueLabel, Action>
+    let isOn: Bool
+    let action: Action
+    let label: () -> Label
+    let valueLabel: ((Bool) -> ValueLabel)?
+    public var body: ControlWidgetToggle<Label, ValueLabel, Action> { return self }
+    public static var _controlType: any Any.Type { Self.self }
+
+    public init(isOn: Bool, action: Action, @ViewBuilder label: @escaping () -> Label)
+        where ValueLabel == ControlWidgetToggleDefaultLabel, Action: SetValueIntent, Action.ValueType == Bool {
+        self.isOn = isOn
+        self.action = action
+        self.label = label
+        self.valueLabel = nil
+    }
+
+    public init(isOn: Bool, action: Action, @ViewBuilder label: @escaping () -> Label,
+                @ViewBuilder valueLabel: @escaping (Bool) -> ValueLabel)
+        where Action: SetValueIntent, Action.ValueType == Bool {
+        self.isOn = isOn
+        self.action = action
+        self.label = label
+        self.valueLabel = valueLabel
+    }
+}
+
+@available(iOS 18.0, *)
+extension ControlWidgetToggle where Label == Text {
+    @MainActor @preconcurrency public init(_ titleKey: LocalizedStringKey, isOn: Bool, action: Action,
+                                           @ViewBuilder valueLabel: @escaping (Bool) -> ValueLabel)
+        where Action: SetValueIntent, Action.ValueType == Bool {
+        self.init(isOn: isOn, action: action, label: { Text(titleKey) }, valueLabel: valueLabel)
+    }
+
+    @MainActor @preconcurrency public init(_ titleResource: LocalizedStringResource, isOn: Bool, action: Action,
+                                           @ViewBuilder valueLabel: @escaping (Bool) -> ValueLabel)
+        where Action: SetValueIntent, Action.ValueType == Bool {
+        self.init(isOn: isOn, action: action, label: { Text(titleResource) }, valueLabel: valueLabel)
+    }
+
+    @_disfavoredOverload @MainActor @preconcurrency public init(_ title: some StringProtocol, isOn: Bool, action: Action,
+                                                                @ViewBuilder valueLabel: @escaping (Bool) -> ValueLabel)
+        where Action: SetValueIntent, Action.ValueType == Bool {
+        let text = String(title)
+        self.init(isOn: isOn, action: action, label: { Text(verbatim: text) }, valueLabel: valueLabel)
+    }
+}
+
+@available(iOS 18.0, *)
 public struct StaticControlConfiguration<Content: ControlWidgetTemplate>: ControlWidgetConfiguration {
     public typealias Body = StaticControlConfiguration<Content>
     let kind: String
@@ -60,8 +115,14 @@ extension ControlWidgetConfiguration {
 }
 
 // iOS 16's WidgetKit never asks for relevance.
+public struct WidgetRelevanceAttribute<Configuration> {
+    let configuration: Configuration?
+    public init() { self.configuration = nil }
+}
+
 public struct WidgetRelevance<Configuration> {
     public init() {}
+    public init(_ attributes: [WidgetRelevanceAttribute<Configuration>]) {}
 }
 
 extension TimelineProvider {

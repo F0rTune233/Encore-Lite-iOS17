@@ -205,3 +205,15 @@ public struct DefaultToolbarItem: ToolbarContent {
 extension TupleContent: View where repeat each Content: View {
     public var body: TupleView<(repeat each Content)> { TupleView(content) }
 }
+
+public struct TabSearchActivation: Hashable, Sendable {
+    fileprivate let raw: UInt8
+    public static var automatic: Self { Self(raw: 0) }
+    public static var searchTabSelection: Self { Self(raw: 1) }
+}
+
+extension View {
+    public nonisolated func tabViewSearchActivation(_ activation: TabSearchActivation) -> some View {
+        self
+    }
+}

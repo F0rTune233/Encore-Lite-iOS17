@@ -212,6 +212,10 @@ private func nativeTipView<T: Tip>(
     TipView<T>(tip, arrowEdge: arrowEdge, action: action)
 }
 
+private struct EncoreTipActionBox: @unchecked Sendable {
+    let run: (Tips.Action) -> Void
+}
+
 extension TipView where Content == AnyTip {
     // iOS 18 added TipView.init(_: (any Tip)?, arrowEdge:action:) where Content == AnyTip (PR #385 / issue 382).
     // Uses iOS 17's native AnyTip(erasing:) and generic TipView<T>.init to avoid iOS 18+ imports.
@@ -223,6 +227,80 @@ extension TipView where Content == AnyTip {
     ) {
         let boxed = tip.map { eraseTip($0) } ?? AnyTip(encoreErasing: EncoreNilTip())
         self = nativeTipView(boxed, arrowEdge: arrowEdge, action: action)
+    }
+
+    @MainActor @preconcurrency public init(
+        _ tip: (any Tip)?,
+        isPresented: Binding<Bool>?,
+        arrowEdge: Edge? = nil,
+        action: @escaping (Tips.Action) -> Void = { _ in }
+    ) {
+        let show = isPresented?.wrappedValue ?? true
+        let boxed = (show ? tip : nil).map { eraseTip($0) } ?? AnyTip(encoreErasing: EncoreNilTip())
+        let box = EncoreTipActionBox(run: action)
+        self = nativeTipView(boxed, arrowEdge: arrowEdge) { box.run($0) }
+    }
+
+    @MainActor @preconcurrency public init<ID: Hashable>(
+        _ tip: (any Tip)?,
+        isPresented: Binding<Bool>?,
+        arrowEdge: Edge? = nil,
+        anchorID: ID,
+        action: @escaping (Tips.Action) -> Void = { _ in }
+    ) {
+        let show = isPresented?.wrappedValue ?? true
+        let boxed = (show ? tip : nil).map { eraseTip($0) } ?? AnyTip(encoreErasing: EncoreNilTip())
+        let box = EncoreTipActionBox(run: action)
+        self = nativeTipView(boxed, arrowEdge: arrowEdge) { box.run($0) }
+    }
+}
+
+extension Tips.ConfigurationOption {
+    // iOS 17 has no CloudKit sync for TipKit; map cleanly to the local default datastore.
+    public struct CloudKitContainer: Sendable {
+        private let identifier: String?
+        public static var automatic: Self { Self(identifier: nil) }
+        public static func named(_ name: String) -> Self { Self(identifier: name) }
+    }
+
+    public static func cloudKitContainer(
+        _ container: Tips.ConfigurationOption.EncoreTips::CloudKitContainer?
+    ) -> Tips.ConfigurationOption {
+        .datastoreLocation(.applicationDefault)
+    }
+}
+
+extension Tips {
+    public struct DonationLimit: Sendable {
+        public let maximumCount: Int
+        public let maximumAge: Tips.DonationTimeRange?
+
+        public init(maximumCount: Int, maximumAge: Tips.DonationTimeRange? = nil) {
+            self.maximumCount = maximumCount
+            self.maximumAge = maximumAge
+        }
+    }
+}
+
+extension Tips.Event {
+    public init(id: String, donationLimit: Tips.EncoreTips::DonationLimit) {
+        self.init(id: id)
+    }
+
+    public init(
+        id: String,
+        donationLimit: Tips.EncoreTips::DonationLimit
+    ) where DonationInfo == Tips.EmptyDonation {
+        self.init(id: id)
+    }
+
+    public func deleteDonations() async throws {}
+}
+
+extension Tips.Rule {
+    public enum CompoundOperation: Hashable, Sendable {
+        case conjunction
+        case disjunction
     }
 }
 
@@ -254,5 +332,31 @@ extension View {
             tip: tip, isPresented: nil, anchor: .rect(.bounds),
             arrowEdge: arrowEdge ?? .top, action: action
         ))
+    }
+
+    nonisolated public func popoverTip(
+        _ tip: (any Tip)?,
+        isPresented: Binding<Bool>?,
+        attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds),
+        arrowEdges: Edge.Set,
+        action: @escaping (Tips.Action) -> Void = { _ in }
+    ) -> some View {
+        let edge: Edge = arrowEdges.contains(.top) ? .top
+            : arrowEdges.contains(.bottom) ? .bottom
+            : arrowEdges.contains(.leading) ? .leading
+            : arrowEdges.contains(.trailing) ? .trailing
+            : .top
+        return modifier(EncoreTipPopoverModifier(
+            tip: tip, isPresented: isPresented, anchor: attachmentAnchor,
+            arrowEdge: edge, action: action
+        ))
+    }
+
+    nonisolated public func tipAnchor<ID: Hashable & Sendable>(_ id: ID) -> some View {
+        self
+    }
+
+    nonisolated public func tipBackgroundInteraction(_ interaction: PresentationBackgroundInteraction) -> some View {
+        self
     }
 }

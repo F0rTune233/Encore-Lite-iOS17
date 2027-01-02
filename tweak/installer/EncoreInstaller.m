@@ -817,6 +817,24 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
     return copy;
 }
 
+// iOS 17 sends a request another way: dataTaskPromiseWithRequest: and all others end in the first of these two, and none of them passes the methods that
+// iOS 15 and 16 use (read from AppleMediaServices of 17.2.1). The headers can be made in between, so the iOS in them is also set right at the end.
+static void hookActivity(Class session) {
+    {
+        SEL s = sel_registerName("dataTaskWithRequest:signpostID:activity:completionHandler:");
+        __block IMP old = NULL;
+        old = hook(session, sel_getName(s), ^id(id self, NSURLRequest *request, unsigned long long signpost, id activity, id handler) {
+            return ((id (*)(id, SEL, id, unsigned long long, id, id))old)(self, s, withStoreVersion(request), signpost, activity, handler);
+        });
+    }
+    SEL s = sel_registerName("_taskFromSession:request:activity:");
+    __block IMP old = NULL;
+    old = hook(object_getClass(session), sel_getName(s), ^id(id self, id from, NSURLRequest *request, id activity) {
+        if ([request isKindOfClass:NSURLRequest.class]) request = withStoreVersion(request);
+        return ((id (*)(id, SEL, id, id, id))old)(self, s, from, request, activity);
+    });
+}
+
 static void hookStore(void) {
     dlopen("/System/Library/PrivateFrameworks/AppleMediaServices.framework/AppleMediaServices", RTLD_LAZY);
     dlopen("/System/Library/PrivateFrameworks/AppStoreDaemon.framework/AppStoreDaemon", RTLD_LAZY);
@@ -942,6 +960,7 @@ static void hookStore(void) {
             return ((id (*)(id, SEL, id))old)(self, s, withStoreVersion(request));
         });
     }
+    hookActivity(session);
     sStoreHooked = installed;
 }
 
@@ -988,6 +1007,19 @@ static void hookUpdates(void) {
                 forgetOldUpdates();
             }
             ((void (*)(id, SEL, id))old)(self, s, reply);
+        });
+    }
+    {   // iOS 17's App Store asks here, with the apps of the account.
+        SEL s = sel_registerName("executeQueryForUpdatesReloadingFromServer:withReplyHandler:");
+        __block IMP old = NULL;
+        old = hook(objc_getClass("LibraryService"), sel_getName(s), ^(id self, BOOL reload, id reply) {
+            if (reload) @autoreleasepool {
+#ifdef ENCORE_IOS26
+                clearDownloadVersion();       // a list must always be fetched at the 18.7 baseline
+#endif
+                forgetOldUpdates();
+            }
+            ((void (*)(id, SEL, BOOL, id))old)(self, s, reload, reply);
         });
     }
 }

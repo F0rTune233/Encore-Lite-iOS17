@@ -126,10 +126,13 @@ private final class GesturePlaceView: UIView {
     }
 }
 
+private enum GesturePriority { case normal, simultaneous, high }
+
 // Owns the recognizer. Stands in front of the delegate that the app gave it.
 private final class GestureOwner: NSObject, UIGestureRecognizerDelegate {
     var source: GestureSource?
     var isEnabled = true
+    var priority: GesturePriority = .normal
     let place = GesturePlace()
     private var recognizer: UIGestureRecognizer?
     private var coordinator: Any = ()
@@ -183,6 +186,23 @@ private final class GestureOwner: NSObject, UIGestureRecognizerDelegate {
         guard isEnabled, let view = place.view as? GesturePlaceView, view.shows(touch) else { return false }
         return delegate?.gestureRecognizer?(recognizer, shouldReceive: touch) ?? true
     }
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        if let explicit = delegate?.gestureRecognizer?(recognizer, shouldRecognizeSimultaneouslyWith: otherGestureRecognizer) {
+            return explicit
+        }
+        return priority == .simultaneous
+    }
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        if let explicit = delegate?.gestureRecognizer?(recognizer, shouldBeRequiredToFailBy: otherGestureRecognizer) {
+            return explicit
+        }
+        guard priority == .high, isEnabled, !isScrollViews, otherGestureRecognizer !== recognizer else { return false }
+        if let otherOwner = otherGestureRecognizer.delegate as? GestureOwner, otherOwner.priority == .high {
+            return false
+        }
+        guard let host = recognizer.view, let otherView = otherGestureRecognizer.view else { return false }
+        return otherView === host || otherView.isDescendant(of: host)
+    }
     override func responds(to selector: Selector!) -> Bool { super.responds(to: selector) || delegate?.responds(to: selector) == true }
     override func forwardingTarget(for selector: Selector!) -> Any? { delegate }
 }
@@ -190,6 +210,8 @@ private final class GestureOwner: NSObject, UIGestureRecognizerDelegate {
 private struct GestureProbe: UIViewRepresentable {
     let source: GestureSource
     let proxy: GeometryProxy
+    let priority: GesturePriority
+    let modifierEnabled: Bool
     @Environment(\.isEnabled) private var isEnabled
 
     func makeCoordinator() -> GestureOwner { GestureOwner() }
@@ -204,7 +226,8 @@ private struct GestureProbe: UIViewRepresentable {
         let owner = context.coordinator
         owner.source = source
         owner.place.proxy = proxy
-        owner.isEnabled = isEnabled
+        owner.priority = priority
+        owner.isEnabled = isEnabled && modifierEnabled
         owner.update()
     }
     static func dismantleUIView(_ view: GesturePlaceView, coordinator: GestureOwner) { coordinator.detach() }
@@ -212,11 +235,30 @@ private struct GestureProbe: UIViewRepresentable {
 
 private struct RepresentedGesture: ViewModifier {
     let source: GestureSource
-    func body(content: Content) -> some View { content.background(GeometryReader { GestureProbe(source: source, proxy: $0) }) }
+    let priority: GesturePriority
+    let isEnabled: Bool
+    func body(content: Content) -> some View {
+        content.background(GeometryReader { GestureProbe(source: source, proxy: $0, priority: priority, modifierEnabled: isEnabled) })
+    }
 }
 
 extension View {
     @MainActor @preconcurrency public func gesture<Representable: UIGestureRecognizerRepresentable>(_ representable: Representable) -> some View {
-        modifier(RepresentedGesture(source: TypedGestureSource(representable)))
+        modifier(RepresentedGesture(source: TypedGestureSource(representable), priority: .normal, isEnabled: true))
+    }
+    @MainActor @preconcurrency public func gesture<Representable: UIGestureRecognizerRepresentable>(_ representable: Representable, isEnabled: Bool) -> some View {
+        modifier(RepresentedGesture(source: TypedGestureSource(representable), priority: .normal, isEnabled: isEnabled))
+    }
+    @MainActor @preconcurrency public func simultaneousGesture<Representable: UIGestureRecognizerRepresentable>(_ representable: Representable) -> some View {
+        modifier(RepresentedGesture(source: TypedGestureSource(representable), priority: .simultaneous, isEnabled: true))
+    }
+    @MainActor @preconcurrency public func simultaneousGesture<Representable: UIGestureRecognizerRepresentable>(_ representable: Representable, isEnabled: Bool) -> some View {
+        modifier(RepresentedGesture(source: TypedGestureSource(representable), priority: .simultaneous, isEnabled: isEnabled))
+    }
+    @MainActor @preconcurrency public func highPriorityGesture<Representable: UIGestureRecognizerRepresentable>(_ representable: Representable) -> some View {
+        modifier(RepresentedGesture(source: TypedGestureSource(representable), priority: .high, isEnabled: true))
+    }
+    @MainActor @preconcurrency public func highPriorityGesture<Representable: UIGestureRecognizerRepresentable>(_ representable: Representable, isEnabled: Bool) -> some View {
+        modifier(RepresentedGesture(source: TypedGestureSource(representable), priority: .high, isEnabled: isEnabled))
     }
 }

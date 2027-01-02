@@ -170,6 +170,24 @@ jobs:
           set -euo pipefail
           xcrun clang -fobjc-arc -Wall -Werror -framework Foundation tests/mobile/OSVersion17.m -o "$RUNNER_TEMP/check-osversion"
           "$RUNNER_TEMP/check-osversion"
+          xcrun clang -Wall -Werror tests/mobile/NamedClasses.c -o "$RUNNER_TEMP/check-named-classes"
+          "$RUNNER_TEMP/check-named-classes"
+          xcrun clang -Wall -Werror tests/mobile/TaskExecutor17.c -o "$RUNNER_TEMP/check-task-executor"
+          "$RUNNER_TEMP/check-task-executor"
+          xcrun clang -fobjc-arc -Wall -Werror -framework Foundation tests/mobile/Metal18Tests.m -o "$RUNNER_TEMP/check-metal18"
+          "$RUNNER_TEMP/check-metal18"
+          xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation tests/mobile/MapKit26Test.m -o "$RUNNER_TEMP/check-mapkit26"
+          "$RUNNER_TEMP/check-mapkit26"
+          xcrun clang -fobjc-arc -fblocks -Wall -Werror -framework Foundation -framework CoreGraphics tests/mobile/UIKit26Safety17.m -o "$RUNNER_TEMP/check-uikit26-safety"
+          "$RUNNER_TEMP/check-uikit26-safety"
+          xcrun clang -fobjc-arc -framework Foundation -framework CoreGraphics -framework CoreImage -framework CoreVideo -framework Vision \
+            -c shims/missing/frameworks/VisionBridge.m -o "$RUNNER_TEMP/VisionBridge.o"
+          xcrun swiftc -parse-as-library -import-objc-header shims/missing/frameworks/VisionBridge.h \
+            shims/missing/frameworks/Vision.swift tests/mobile/Vision18Tests.swift "$RUNNER_TEMP/VisionBridge.o" \
+            -framework Vision -framework CoreImage -framework CoreGraphics -framework ImageIO \
+            -o "$RUNNER_TEMP/check-vision18"
+          "$RUNNER_TEMP/check-vision18"
+          python3 tweak/tests/signed_update.py
           xcrun clang -fobjc-arc -Wall -Werror -framework Foundation tests/mobile/HealthAuthorization.m -o "$RUNNER_TEMP/check-health-auth"
           "$RUNNER_TEMP/check-health-auth"
           MACSDK=$(xcrun --sdk macosx --show-sdk-path)

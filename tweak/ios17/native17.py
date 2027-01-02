@@ -92,9 +92,10 @@ def project(path, text):
         without('// A context has no place', '// MARK: - Controls')
     elif path == 'missing/swiftui/Scrolling.swift':
         # Only 18+ state is backported. Creating native ScrollTarget and
-        # BehaviorContext is SwiftUI's job. The 17.0 protocol has no
-        # properties(context:) requirement. See Descriptors17.s.
-        without('@available(iOS 18.4, *)\nextension ScrollTargetBehavior {',
+        # BehaviorContext is SwiftUI's job. Keep iOS 18.4's properties(context:)
+        # default witness while stripping 17.0's native Paging/ViewAligned types;
+        # the protocol requirement descriptor is NULL in Descriptors17.s.
+        without('@available(iOS 17.0, *)\npublic struct PagingScrollTargetBehavior:',
                 '@available(iOS 17.0, *)\nprivate final class EncorePositionView')
         without('/// Where a behaviour', '@available(iOS 17.0, *)\nprivate struct EncorePositionModifier')
     return text

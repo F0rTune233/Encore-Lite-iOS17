@@ -1,6 +1,7 @@
-// The iOS 18 Swift text-recognition API on top of iOS 16's VNRecognizeTextRequest.
+// The iOS 18 Swift Vision API on top of native VN* requests.
 // Built with -module-abi-name Vision; do not `import Vision` here.
 import CoreGraphics
+import CoreImage
 import CoreMedia
 import CoreVideo
 import Foundation
@@ -95,6 +96,18 @@ public struct RecognizedTextObservation: VisionObservation, QuadrilateralProvidi
 public struct EncoreImageSource: @unchecked Sendable {
     let image: CGImage?
     let pixelBuffer: CVPixelBuffer?
+    let ciImage: CIImage?
+    let data: Data?
+    let url: URL?
+
+    init(image: CGImage? = nil, pixelBuffer: CVPixelBuffer? = nil,
+         ciImage: CIImage? = nil, data: Data? = nil, url: URL? = nil) {
+        self.image = image
+        self.pixelBuffer = pixelBuffer
+        self.ciImage = ciImage
+        self.data = data
+        self.url = url
+    }
 }
 
 public protocol VisionRequest: CustomStringConvertible, Hashable, Sendable {
@@ -113,13 +126,27 @@ public protocol ImageProcessingRequest: VisionRequest {
 extension ImageProcessingRequest {
     public func perform(on pixelBuffer: CVPixelBuffer,
                         orientation: CGImagePropertyOrientation? = nil) async throws -> Result {
-        try await _encorePerform(on: EncoreImageSource(image: nil, pixelBuffer: pixelBuffer), orientation: orientation)
+        try await _encorePerform(on: EncoreImageSource(pixelBuffer: pixelBuffer), orientation: orientation)
     }
     public func perform(on image: CGImage,
                         orientation: CGImagePropertyOrientation? = nil) async throws -> Result {
-        try await _encorePerform(on: EncoreImageSource(image: image, pixelBuffer: nil), orientation: orientation)
+        try await _encorePerform(on: EncoreImageSource(image: image), orientation: orientation)
+    }
+    public func perform(on image: CIImage,
+                        orientation: CGImagePropertyOrientation? = nil) async throws -> Result {
+        try await _encorePerform(on: EncoreImageSource(ciImage: image), orientation: orientation)
+    }
+    public func perform(on data: Data,
+                        orientation: CGImagePropertyOrientation? = nil) async throws -> Result {
+        try await _encorePerform(on: EncoreImageSource(data: data), orientation: orientation)
+    }
+    public func perform(on url: URL,
+                        orientation: CGImagePropertyOrientation? = nil) async throws -> Result {
+        try await _encorePerform(on: EncoreImageSource(url: url), orientation: orientation)
     }
 }
+
+// MARK: - Text Recognition
 
 public struct RecognizeTextRequest: ImageProcessingRequest {
     public typealias Result = [RecognizedTextObservation]
@@ -194,9 +221,11 @@ public struct RecognizeTextRequest: ImageProcessingRequest {
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(with: Swift.Result {
-                    try EncoreTextRecognizer.lines(in: source.image, pixelBuffer: source.pixelBuffer,
-                                                   orientation: raw, settings: settings)
-                        .map { RecognizedTextObservation($0) }
+                    try EncoreTextRecognizer.lines(
+                        in: source.image, pixelBuffer: source.pixelBuffer,
+                        ciImage: source.ciImage, data: source.data, url: source.url,
+                        orientation: raw, settings: settings
+                    ).map { RecognizedTextObservation($0) }
                 })
             }
         }
@@ -218,6 +247,588 @@ public struct RecognizeTextRequest: ImageProcessingRequest {
         hasher.combine(regionOfInterest)
     }
 }
+
+// MARK: - Barcode Detection
+
+public enum BarcodeSymbology: Hashable, Equatable, Codable, Sendable, CaseIterable {
+    case aztec
+    case codabar
+    case code39
+    case code39Checksum
+    case code39FullASCII
+    case code39FullASCIIChecksum
+    case code93
+    case code93i
+    case code128
+    case dataMatrix
+    case ean8
+    case ean13
+    case gs1DataBar
+    case gs1DataBarExpanded
+    case gs1DataBarLimited
+    case i2of5
+    case i2of5Checksum
+    case itf14
+    case microPDF417
+    case microQR
+    case msiPlessey
+    case pdf417
+    case qr
+    case upce
+
+    fileprivate var vnName: String {
+        switch self {
+        case .aztec: return "VNBarcodeSymbologyAztec"
+        case .codabar: return "VNBarcodeSymbologyCodabar"
+        case .code39: return "VNBarcodeSymbologyCode39"
+        case .code39Checksum: return "VNBarcodeSymbologyCode39Checksum"
+        case .code39FullASCII: return "VNBarcodeSymbologyCode39FullASCII"
+        case .code39FullASCIIChecksum: return "VNBarcodeSymbologyCode39FullASCIIChecksum"
+        case .code93: return "VNBarcodeSymbologyCode93"
+        case .code93i: return "VNBarcodeSymbologyCode93i"
+        case .code128: return "VNBarcodeSymbologyCode128"
+        case .dataMatrix: return "VNBarcodeSymbologyDataMatrix"
+        case .ean8: return "VNBarcodeSymbologyEAN8"
+        case .ean13: return "VNBarcodeSymbologyEAN13"
+        case .gs1DataBar: return "VNBarcodeSymbologyGS1DataBar"
+        case .gs1DataBarExpanded: return "VNBarcodeSymbologyGS1DataBarExpanded"
+        case .gs1DataBarLimited: return "VNBarcodeSymbologyGS1DataBarLimited"
+        case .i2of5: return "VNBarcodeSymbologyI2of5"
+        case .i2of5Checksum: return "VNBarcodeSymbologyI2of5Checksum"
+        case .itf14: return "VNBarcodeSymbologyITF14"
+        case .microPDF417: return "VNBarcodeSymbologyMicroPDF417"
+        case .microQR: return "VNBarcodeSymbologyMicroQR"
+        case .msiPlessey: return "VNBarcodeSymbologyMSIPlessey"
+        case .pdf417: return "VNBarcodeSymbologyPDF417"
+        case .qr: return "VNBarcodeSymbologyQR"
+        case .upce: return "VNBarcodeSymbologyUPCE"
+        }
+    }
+
+    fileprivate init?(vnName: String) {
+        for sym in Self.allCases where sym.vnName == vnName {
+            self = sym
+            return
+        }
+        return nil
+    }
+}
+
+public struct BarcodeObservation: VisionObservation, QuadrilateralProviding {
+    public let uuid: UUID
+    public let confidence: Float
+    public let payloadString: String?
+    public let symbology: BarcodeSymbology
+    public let boundingBox: NormalizedRect
+    public let topLeft: NormalizedPoint
+    public let topRight: NormalizedPoint
+    public let bottomRight: NormalizedPoint
+    public let bottomLeft: NormalizedPoint
+    public var timeRange: CMTimeRange? { nil }
+
+    fileprivate init(_ item: EncoreBarcodeResult) {
+        uuid = item.uuid
+        confidence = item.confidence
+        payloadString = item.payloadString
+        symbology = BarcodeSymbology(vnName: item.symbology) ?? .qr
+        boundingBox = NormalizedRect(normalizedRect: item.boundingBox)
+        topLeft = NormalizedPoint(x: item.topLeft.x, y: item.topLeft.y)
+        topRight = NormalizedPoint(x: item.topRight.x, y: item.topRight.y)
+        bottomRight = NormalizedPoint(x: item.bottomRight.x, y: item.bottomRight.y)
+        bottomLeft = NormalizedPoint(x: item.bottomLeft.x, y: item.bottomLeft.y)
+    }
+
+    public var description: String {
+        "BarcodeObservation(\(symbology), \(payloadString ?? ""))"
+    }
+}
+
+public struct DetectBarcodesRequest: ImageProcessingRequest {
+    public typealias Result = [BarcodeObservation]
+
+    public enum Revision: Int, Comparable, Sendable, Equatable, Codable, Hashable {
+        case revision1 = 1
+        case revision2 = 2
+        case revision3 = 3
+        case revision4 = 4
+        public static func < (a: Revision, b: Revision) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    public let revision: Revision
+    public static let supportedRevisions: [Revision] = [.revision4, .revision3, .revision2, .revision1]
+    public var symbologies: [BarcodeSymbology] = []
+    public var coalesceCompositeSymbologies: Bool = false
+    public var regionOfInterest: NormalizedRect = .fullImage
+
+    public init(_ revision: Revision? = nil) { self.revision = revision ?? .revision4 }
+
+    public var supportedSymbologies: [BarcodeSymbology] {
+        EncoreBarcodeDetector.supportedSymbologies().compactMap { BarcodeSymbology(vnName: $0) }
+    }
+
+    public func _encorePerform(on source: EncoreImageSource,
+                               orientation: CGImagePropertyOrientation?) async throws -> Result {
+        try Task.checkCancellation()
+        let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
+        let syms = symbologies.map { $0.vnName }
+        let roi = regionOfInterest.cgRect
+        let coalesce = coalesceCompositeSymbologies
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Swift.Result {
+                    try EncoreBarcodeDetector.barcodes(
+                        in: source.image, pixelBuffer: source.pixelBuffer,
+                        ciImage: source.ciImage, data: source.data, url: source.url,
+                        orientation: raw, symbologies: syms,
+                        regionOfInterest: roi, coalesceCompositeSymbologies: coalesce
+                    ).map { BarcodeObservation($0) }
+                })
+            }
+        }
+    }
+}
+
+// MARK: - Rectangle Detection
+
+public struct RectangleObservation: VisionObservation, QuadrilateralProviding {
+    public let uuid: UUID
+    public let confidence: Float
+    public let boundingBox: NormalizedRect
+    public let topLeft: NormalizedPoint
+    public let topRight: NormalizedPoint
+    public let bottomRight: NormalizedPoint
+    public let bottomLeft: NormalizedPoint
+    public var timeRange: CMTimeRange? { nil }
+
+    fileprivate init(_ item: EncoreRectangleResult) {
+        uuid = item.uuid
+        confidence = item.confidence
+        boundingBox = NormalizedRect(normalizedRect: item.boundingBox)
+        topLeft = NormalizedPoint(x: item.topLeft.x, y: item.topLeft.y)
+        topRight = NormalizedPoint(x: item.topRight.x, y: item.topRight.y)
+        bottomRight = NormalizedPoint(x: item.bottomRight.x, y: item.bottomRight.y)
+        bottomLeft = NormalizedPoint(x: item.bottomLeft.x, y: item.bottomLeft.y)
+    }
+
+    public var description: String { "RectangleObservation(\(boundingBox))" }
+}
+
+public struct DetectRectanglesRequest: ImageProcessingRequest {
+    public typealias Result = [RectangleObservation]
+
+    public enum Revision: Int, Comparable, Sendable, Equatable, Codable, Hashable {
+        case revision1 = 1
+        public static func < (a: Revision, b: Revision) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    public let revision: Revision
+    public static let supportedRevisions: [Revision] = [.revision1]
+    public var minimumAspectRatio: Float = 0.5
+    public var maximumAspectRatio: Float = 1.0
+    public var quadratureTolerance: Measurement<UnitAngle> = Measurement(value: 30, unit: .degrees)
+    public var minimumSize: Float = 0.2
+    public var minimumConfidence: Float = 0.0
+    public var maximumObservations: Int = 1
+    public var regionOfInterest: NormalizedRect = .fullImage
+
+    public init(_ revision: Revision? = nil) { self.revision = revision ?? .revision1 }
+
+    public func _encorePerform(on source: EncoreImageSource,
+                               orientation: CGImagePropertyOrientation?) async throws -> Result {
+        try Task.checkCancellation()
+        let settings = EncoreRectangleSettings()
+        settings.minimumAspectRatio = minimumAspectRatio
+        settings.maximumAspectRatio = maximumAspectRatio
+        settings.quadratureTolerance = Float(quadratureTolerance.converted(to: .degrees).value)
+        settings.minimumSize = minimumSize
+        settings.minimumConfidence = minimumConfidence
+        settings.maximumObservations = UInt(max(0, maximumObservations))
+        settings.regionOfInterest = regionOfInterest.cgRect
+        let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Swift.Result {
+                    try EncoreRectangleDetector.rectangles(
+                        in: source.image, pixelBuffer: source.pixelBuffer,
+                        ciImage: source.ciImage, data: source.data, url: source.url,
+                        orientation: raw, settings: settings
+                    ).map { RectangleObservation($0) }
+                })
+            }
+        }
+    }
+}
+
+// MARK: - Face Rectangle Detection
+
+public struct FaceObservation: VisionObservation, BoundingBoxProviding {
+    public struct CaptureQuality: Hashable, Equatable, Codable, Sendable {
+        public let score: Float
+        public init(score: Float) { self.score = score }
+    }
+
+    public let uuid: UUID
+    public let confidence: Float
+    public let boundingBox: NormalizedRect
+    public let roll: Measurement<UnitAngle>?
+    public let yaw: Measurement<UnitAngle>?
+    public let pitch: Measurement<UnitAngle>?
+    public let captureQuality: CaptureQuality?
+    public var timeRange: CMTimeRange? { nil }
+
+    fileprivate init(_ item: EncoreFaceResult) {
+        uuid = item.uuid
+        confidence = item.confidence
+        boundingBox = NormalizedRect(normalizedRect: item.boundingBox)
+        roll = item.roll.map { Measurement(value: $0.doubleValue, unit: .radians) }
+        yaw = item.yaw.map { Measurement(value: $0.doubleValue, unit: .radians) }
+        pitch = item.pitch.map { Measurement(value: $0.doubleValue, unit: .radians) }
+        captureQuality = item.captureQuality.map { CaptureQuality(score: $0.floatValue) }
+    }
+
+    public var description: String { "FaceObservation(\(boundingBox))" }
+}
+
+public struct DetectFaceRectanglesRequest: ImageProcessingRequest {
+    public typealias Result = [FaceObservation]
+
+    public enum Revision: Int, Comparable, Sendable, Equatable, Codable, Hashable {
+        case revision1 = 1
+        case revision2 = 2
+        case revision3 = 3
+        public static func < (a: Revision, b: Revision) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    public let revision: Revision
+    public static let supportedRevisions: [Revision] = [.revision3, .revision2, .revision1]
+    public var regionOfInterest: NormalizedRect = .fullImage
+
+    public init(_ revision: Revision? = nil) { self.revision = revision ?? .revision3 }
+
+    public func _encorePerform(on source: EncoreImageSource,
+                               orientation: CGImagePropertyOrientation?) async throws -> Result {
+        try Task.checkCancellation()
+        let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
+        let roi = regionOfInterest.cgRect
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Swift.Result {
+                    try EncoreFaceDetector.faces(
+                        in: source.image, pixelBuffer: source.pixelBuffer,
+                        ciImage: source.ciImage, data: source.data, url: source.url,
+                        orientation: raw, regionOfInterest: roi
+                    ).map { FaceObservation($0) }
+                })
+            }
+        }
+    }
+}
+
+// MARK: - Image Classification
+
+public struct ClassificationObservation: VisionObservation {
+    public let uuid: UUID
+    public let confidence: Float
+    public let identifier: String
+    public var timeRange: CMTimeRange? { nil }
+
+    fileprivate init(_ item: EncoreClassificationResult) {
+        uuid = item.uuid
+        confidence = item.confidence
+        identifier = item.identifier
+    }
+
+    public func hasMinimumRecall(_ minimumRecall: Float, forPrecision precision: Float) -> Bool {
+        confidence >= precision
+    }
+
+    public func hasMinimumPrecision(_ minimumPrecision: Float, forRecall recall: Float) -> Bool {
+        confidence >= minimumPrecision
+    }
+
+    public var description: String { "ClassificationObservation(\(identifier): \(confidence))" }
+}
+
+public struct ClassifyImageRequest: ImageProcessingRequest {
+    public typealias Result = [ClassificationObservation]
+
+    public enum Revision: Int, Comparable, Sendable, Equatable, Codable, Hashable {
+        case revision1 = 1
+        case revision2 = 2
+        public static func < (a: Revision, b: Revision) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    public let revision: Revision
+    public static let supportedRevisions: [Revision] = [.revision2, .revision1]
+    public var regionOfInterest: NormalizedRect = .fullImage
+
+    public init(_ revision: Revision? = nil) { self.revision = revision ?? .revision2 }
+
+    public var supportedIdentifiers: [String] {
+        EncoreImageClassifier.supportedIdentifiers()
+    }
+
+    public func _encorePerform(on source: EncoreImageSource,
+                               orientation: CGImagePropertyOrientation?) async throws -> Result {
+        try Task.checkCancellation()
+        let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
+        let roi = regionOfInterest.cgRect
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Swift.Result {
+                    try EncoreImageClassifier.classifyImage(
+                        source.image, pixelBuffer: source.pixelBuffer,
+                        ciImage: source.ciImage, data: source.data, url: source.url,
+                        orientation: raw, regionOfInterest: roi
+                    ).map { ClassificationObservation($0) }
+                })
+            }
+        }
+    }
+}
+
+// MARK: - Image Feature Print
+
+private final class EncoreFeaturePrintBox: @unchecked Sendable {
+    let result: EncoreFeaturePrintResult
+    init(_ result: EncoreFeaturePrintResult) { self.result = result }
+}
+
+public struct FeaturePrintObservation: VisionObservation {
+    public enum ElementType: Int, Hashable, Equatable, Codable, Sendable {
+        case unknown = 0
+        case float = 1
+        case double = 2
+    }
+
+    public let uuid: UUID
+    public let confidence: Float
+    public let elementType: ElementType
+    public let elementCount: Int
+    public let data: Data
+    private let box: EncoreFeaturePrintBox?
+    public var timeRange: CMTimeRange? { nil }
+
+    fileprivate init(_ item: EncoreFeaturePrintResult) {
+        uuid = item.uuid
+        confidence = item.confidence
+        elementType = ElementType(rawValue: Int(item.elementType)) ?? .unknown
+        elementCount = Int(item.elementCount)
+        data = item.data
+        box = EncoreFeaturePrintBox(item)
+    }
+
+    private func bridgeResult() -> EncoreFeaturePrintResult {
+        if let existing = box?.result { return existing }
+        let made = EncoreFeaturePrintResult()
+        made.uuid = uuid
+        made.confidence = confidence
+        made.elementType = UInt(elementType.rawValue)
+        made.elementCount = UInt(max(0, elementCount))
+        made.data = data
+        return made
+    }
+
+    public func distance(to other: FeaturePrintObservation) throws -> Float {
+        var value: Float = 0
+        try EncoreFeaturePrintGenerator.computeDistance(&value, from: bridgeResult(), to: other.bridgeResult())
+        return value
+    }
+
+    public var description: String {
+        "FeaturePrintObservation(\(elementCount) x \(elementType))"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case uuid, confidence, elementType, elementCount, data
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        uuid = try container.decode(UUID.self, forKey: .uuid)
+        confidence = try container.decode(Float.self, forKey: .confidence)
+        elementType = try container.decode(ElementType.self, forKey: .elementType)
+        elementCount = try container.decode(Int.self, forKey: .elementCount)
+        data = try container.decode(Data.self, forKey: .data)
+        box = nil
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(uuid, forKey: .uuid)
+        try container.encode(confidence, forKey: .confidence)
+        try container.encode(elementType, forKey: .elementType)
+        try container.encode(elementCount, forKey: .elementCount)
+        try container.encode(data, forKey: .data)
+    }
+
+    public static func == (a: FeaturePrintObservation, b: FeaturePrintObservation) -> Bool {
+        a.uuid == b.uuid && a.confidence == b.confidence
+            && a.elementType == b.elementType && a.elementCount == b.elementCount
+            && a.data == b.data
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(uuid)
+        hasher.combine(confidence)
+        hasher.combine(elementType)
+        hasher.combine(elementCount)
+        hasher.combine(data)
+    }
+}
+
+public struct GenerateImageFeaturePrintRequest: ImageProcessingRequest {
+    public typealias Result = FeaturePrintObservation?
+
+    public enum Revision: Int, Comparable, Sendable, Equatable, Codable, Hashable {
+        case revision1 = 1
+        case revision2 = 2
+        public static func < (a: Revision, b: Revision) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    public let revision: Revision
+    public static let supportedRevisions: [Revision] = [.revision2, .revision1]
+    public var regionOfInterest: NormalizedRect = .fullImage
+
+    public init(_ revision: Revision? = nil) { self.revision = revision ?? .revision2 }
+
+    public func _encorePerform(on source: EncoreImageSource,
+                               orientation: CGImagePropertyOrientation?) async throws -> Result {
+        try Task.checkCancellation()
+        let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
+        let roi = regionOfInterest.cgRect
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let results = try EncoreFeaturePrintGenerator.featurePrints(
+                        for: source.image, pixelBuffer: source.pixelBuffer,
+                        ciImage: source.ciImage, data: source.data, url: source.url,
+                        orientation: raw, regionOfInterest: roi
+                    )
+                    continuation.resume(returning: results.first.map { FeaturePrintObservation($0) })
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Foreground Instance Mask (wraps native iOS 17 VNGenerateForegroundInstanceMaskRequest)
+
+private final class EncoreForegroundMaskBox: @unchecked Sendable {
+    let result: EncoreForegroundMaskResult
+    init(_ result: EncoreForegroundMaskResult) { self.result = result }
+}
+
+public struct ForegroundInstanceMaskObservation: VisionObservation {
+    public let uuid: UUID
+    public let confidence: Float
+    public let allInstances: IndexSet
+    private let box: EncoreForegroundMaskBox?
+    public var timeRange: CMTimeRange? { nil }
+
+    fileprivate init(_ item: EncoreForegroundMaskResult) {
+        uuid = item.uuid
+        confidence = item.confidence
+        allInstances = item.allInstances
+        box = EncoreForegroundMaskBox(item)
+    }
+
+    public var instanceMask: CVPixelBuffer? {
+        box?.result.instanceMaskCF()
+    }
+
+    public func generateMaskedImage(for instances: IndexSet,
+                                    croppedToInstancesExtent: Bool = false) throws -> CVPixelBuffer {
+        guard let result = box?.result else {
+            throw NSError(domain: "com.apple.Vision", code: 19,
+                          userInfo: [NSLocalizedDescriptionKey: "Foreground instance mask observation is unavailable"])
+        }
+        let boxed = try result.generateMaskedImage(forInstances: instances, croppedToInstancesExtent: croppedToInstancesExtent)
+        return boxed.pixelBufferCF()
+    }
+
+    public func generateScaledMask(for instances: IndexSet) throws -> CVPixelBuffer {
+        guard let result = box?.result else {
+            throw NSError(domain: "com.apple.Vision", code: 19,
+                          userInfo: [NSLocalizedDescriptionKey: "Foreground instance mask observation is unavailable"])
+        }
+        let boxed = try result.generateScaledMask(forInstances: instances)
+        return boxed.pixelBufferCF()
+    }
+
+    public var description: String {
+        "ForegroundInstanceMaskObservation(instances: \(allInstances.count))"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case uuid, confidence, allInstances
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        uuid = try container.decode(UUID.self, forKey: .uuid)
+        confidence = try container.decode(Float.self, forKey: .confidence)
+        allInstances = try container.decode(IndexSet.self, forKey: .allInstances)
+        box = nil
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(uuid, forKey: .uuid)
+        try container.encode(confidence, forKey: .confidence)
+        try container.encode(allInstances, forKey: .allInstances)
+    }
+
+    public static func == (a: ForegroundInstanceMaskObservation, b: ForegroundInstanceMaskObservation) -> Bool {
+        a.uuid == b.uuid && a.confidence == b.confidence && a.allInstances == b.allInstances
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(uuid)
+        hasher.combine(confidence)
+        hasher.combine(allInstances)
+    }
+}
+
+public struct GenerateForegroundInstanceMaskRequest: ImageProcessingRequest {
+    public typealias Result = ForegroundInstanceMaskObservation?
+
+    public enum Revision: Int, Comparable, Sendable, Equatable, Codable, Hashable {
+        case revision1 = 1
+        public static func < (a: Revision, b: Revision) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    public let revision: Revision
+    public static let supportedRevisions: [Revision] = [.revision1]
+    public var regionOfInterest: NormalizedRect = .fullImage
+
+    public init(_ revision: Revision? = nil) { self.revision = revision ?? .revision1 }
+
+    public func _encorePerform(on source: EncoreImageSource,
+                               orientation: CGImagePropertyOrientation?) async throws -> Result {
+        try Task.checkCancellation()
+        let raw = orientation?.rawValue ?? CGImagePropertyOrientation.up.rawValue
+        let roi = regionOfInterest.cgRect
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let results = try EncoreForegroundMaskGenerator.foregroundMasks(
+                        for: source.image, pixelBuffer: source.pixelBuffer,
+                        ciImage: source.ciImage, data: source.data, url: source.url,
+                        orientation: raw, regionOfInterest: roi
+                    )
+                    continuation.resume(returning: results.first.map { ForegroundInstanceMaskObservation($0) })
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Coordinate Conversion
 
 public enum CoordinateOrigin: Hashable, Sendable { case upperLeft, lowerLeft }
 extension NormalizedRect {

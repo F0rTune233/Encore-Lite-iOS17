@@ -10,6 +10,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include <math.h>
 
 typedef struct { const char *name, *carrier, *unit; } NewType;
 // The carrier has to be summed up the same way (cumulative or discrete), or statistics of it are refused.
@@ -39,13 +40,15 @@ static const NewType kCategories[] = {
     {"HKCategoryTypeIdentifierBleedingDuringPregnancy", "HKCategoryTypeIdentifierHandwashingEvent", NULL},
 };
 
-static Class gQuantity, gCategory;                          // the subclasses
+static Class gQuantity, gCategory, gStateOfMindType;        // the subclasses
 static char kNameKey, kCarrierKey, kUnitKey, kStandInKey;
+static char kMoodKindKey, kMoodValenceKey, kMoodLabelsKey, kMoodAssociationsKey, kMoodDateKey, kMoodMetadataKey, kMoodTypeKey;
 static id (*gQuantityFor)(id, SEL, id), (*gCategoryFor)(id, SEL, id);
+static id gStateOfMindSingleton;
 
 static BOOL isStandIn(id type) {
     Class cls = type ? object_getClass(type) : Nil;
-    return cls && (cls == gQuantity || cls == gCategory);
+    return cls && (cls == gQuantity || cls == gCategory || cls == gStateOfMindType);
 }
 static id carrierOf(id type) { return objc_getAssociatedObject(type, &kCarrierKey); }
 
@@ -112,6 +115,137 @@ static BOOL standInFits(id self, SEL _cmd, id unit) {
     if (![own respondsToSelector:@selector(dimension)] || ![unit respondsToSelector:@selector(dimension)]) return NO;
     dimension = ((id (*)(id, SEL))objc_msgSend)(own, @selector(dimension)); other = ((id (*)(id, SEL))objc_msgSend)(unit, @selector(dimension));
     return [dimension isEqual:other];
+}
+
+// ---- HKStateOfMind (iOS 18.0)
+
+static NSInteger valenceClassificationForValence(double valence) {
+    if (isnan(valence)) return 4;
+    if (valence <= -1.0) return 1;
+    if (valence >= 1.0) return 7;
+    NSInteger bucket = (NSInteger)floor((valence + 1.0) * 3.5);
+    if (bucket < 0) bucket = 0;
+    if (bucket > 6) bucket = 6;
+    return bucket + 1;
+}
+
+static id makeStateOfMindType(Class objects) {
+    if (!gStateOfMindType) return nil;
+    @synchronized (gStateOfMindType) {
+        if (gStateOfMindSingleton) return gStateOfMindSingleton;
+        id carrier = (objects && gCategoryFor)
+            ? gCategoryFor(objects, @selector(categoryTypeForIdentifier:), @"HKCategoryTypeIdentifierHandwashingEvent")
+            : nil;
+        id type = nil;
+        SEL code = sel_registerName("code"), init = sel_registerName("_initWithCode:");
+        if (carrier && [carrier respondsToSelector:code] && class_getInstanceMethod(gStateOfMindType, init)) {
+            void *raw = (void *)CFBridgingRetain([gStateOfMindType alloc]);
+            void *ready = ((void *(*)(void *, SEL, NSInteger))objc_msgSend)(raw, init, ((NSInteger (*)(id, SEL))objc_msgSend)(carrier, code));
+            type = (__bridge_transfer id)ready;
+        } else {
+            type = [gStateOfMindType new];
+        }
+        if (!type) return nil;
+        objc_setAssociatedObject(type, &kNameKey, @"HKDataTypeIdentifierStateOfMind", OBJC_ASSOCIATION_RETAIN);
+        if (carrier) objc_setAssociatedObject(type, &kCarrierKey, carrier, OBJC_ASSOCIATION_RETAIN);
+        gStateOfMindSingleton = type;
+        return type;
+    }
+}
+
+static id stateOfMindType(id self, SEL _cmd) {
+    return makeStateOfMindType(object_isClass(self) ? (Class)self : objc_getClass("HKObjectType"));
+}
+
+static NSInteger moodKind(id self, SEL _cmd) {
+    NSNumber *value = objc_getAssociatedObject(self, &kMoodKindKey);
+    return value ? value.integerValue : 1;
+}
+static double moodValence(id self, SEL _cmd) {
+    NSNumber *value = objc_getAssociatedObject(self, &kMoodValenceKey);
+    return value ? value.doubleValue : 0.0;
+}
+static NSInteger moodValenceClassification(id self, SEL _cmd) {
+    return valenceClassificationForValence(moodValence(self, _cmd));
+}
+static NSArray *moodLabels(id self, SEL _cmd) {
+    return objc_getAssociatedObject(self, &kMoodLabelsKey) ?: @[];
+}
+static NSArray *moodAssociations(id self, SEL _cmd) {
+    return objc_getAssociatedObject(self, &kMoodAssociationsKey) ?: @[];
+}
+static NSDate *moodDate(id self, SEL _cmd) {
+    return objc_getAssociatedObject(self, &kMoodDateKey);
+}
+static NSDictionary *moodMetadata(id self, SEL _cmd) {
+    return objc_getAssociatedObject(self, &kMoodMetadataKey);
+}
+static id moodSampleType(id self, SEL _cmd) {
+    return objc_getAssociatedObject(self, &kMoodTypeKey) ?: makeStateOfMindType(objc_getClass("HKObjectType"));
+}
+
+static id allocateStateOfMind(Class cls) {
+    SEL privInit = sel_registerName("_init");
+    if (class_getInstanceMethod(cls, privInit)) {
+        void *raw = (void *)CFBridgingRetain([cls alloc]);
+        void *ready = ((void *(*)(void *, SEL))objc_msgSend)(raw, privInit);
+        return (__bridge_transfer id)ready;
+    }
+    return [[cls alloc] init];
+}
+
+static id stateOfMindWithMetadata(id self, SEL _cmd, NSDate *date, NSInteger kind, double valence,
+                                  NSArray *labels, NSArray *associations, NSDictionary *metadata) {
+    Class cls = object_isClass(self) ? (Class)self : object_getClass(self);
+    id sample = allocateStateOfMind(cls);
+    if (!sample) return nil;
+    id type = makeStateOfMindType(objc_getClass("HKObjectType"));
+    objc_setAssociatedObject(sample, &kMoodDateKey, date ?: [NSDate date], OBJC_ASSOCIATION_RETAIN);
+    objc_setAssociatedObject(sample, &kMoodKindKey, @(kind), OBJC_ASSOCIATION_RETAIN);
+    objc_setAssociatedObject(sample, &kMoodValenceKey, @(valence), OBJC_ASSOCIATION_RETAIN);
+    objc_setAssociatedObject(sample, &kMoodLabelsKey, [labels copy] ?: @[], OBJC_ASSOCIATION_COPY);
+    objc_setAssociatedObject(sample, &kMoodAssociationsKey, [associations copy] ?: @[], OBJC_ASSOCIATION_COPY);
+    if (metadata) objc_setAssociatedObject(sample, &kMoodMetadataKey, [metadata copy], OBJC_ASSOCIATION_COPY);
+    if (type) objc_setAssociatedObject(sample, &kMoodTypeKey, type, OBJC_ASSOCIATION_RETAIN);
+    objc_setAssociatedObject(sample, &kStandInKey, type ?: (id)kCFBooleanTrue, OBJC_ASSOCIATION_RETAIN);
+    return sample;
+}
+
+static id stateOfMindNoMetadata(id self, SEL _cmd, NSDate *date, NSInteger kind, double valence,
+                                NSArray *labels, NSArray *associations) {
+    return stateOfMindWithMetadata(self, _cmd, date, kind, valence, labels, associations, nil);
+}
+
+static Class installStateOfMindClass(Class sampleClass) {
+    Class existing = objc_getClass("HKStateOfMind");
+    Class cls = Nil;
+    if (!existing) {
+        if (!sampleClass) return Nil;
+        cls = objc_allocateClassPair(sampleClass, "HKStateOfMind", 0);
+        if (!cls) return Nil;
+    } else {
+        // If MissingClasses.m already registered a placeholder before us, populate it;
+        // never alter a real iOS 18+ HealthKit HKStateOfMind class.
+        Class superCls = class_getSuperclass(existing);
+        if (!superCls || strcmp(class_getName(superCls), "EncorePlaceholderRoot") != 0) return existing;
+        cls = existing;
+    }
+    class_addMethod(cls, sel_registerName("kind"), (IMP)moodKind, "q@:");
+    class_addMethod(cls, sel_registerName("valence"), (IMP)moodValence, "d@:");
+    class_addMethod(cls, sel_registerName("valenceClassification"), (IMP)moodValenceClassification, "q@:");
+    class_addMethod(cls, sel_registerName("labels"), (IMP)moodLabels, "@@:");
+    class_addMethod(cls, sel_registerName("associations"), (IMP)moodAssociations, "@@:");
+    class_addMethod(cls, sel_registerName("startDate"), (IMP)moodDate, "@@:");
+    class_addMethod(cls, sel_registerName("endDate"), (IMP)moodDate, "@@:");
+    class_addMethod(cls, sel_registerName("metadata"), (IMP)moodMetadata, "@@:");
+    class_addMethod(cls, sel_registerName("sampleType"), (IMP)moodSampleType, "@@:");
+    Class meta = object_getClass(cls);
+    class_addMethod(meta, sel_registerName("stateOfMindWithDate:kind:valence:labels:associations:metadata:"),
+                    (IMP)stateOfMindWithMetadata, "@@:@qd@@@");
+    class_addMethod(meta, sel_registerName("stateOfMindWithDate:kind:valence:labels:associations:"),
+                    (IMP)stateOfMindNoMetadata, "@@:@qd@@");
+    if (!existing) objc_registerClassPair(cls);
+    return cls;
 }
 
 // ---- hooks
@@ -310,7 +444,9 @@ static void installHealthTypes(void) {
     class_addMethod(object_getClass(objc_getClass("HKUnit")), sel_registerName("wattUnit"), (IMP)wattUnit, "@@:");       // iOS 16 has it
     gQuantity = subclass("HKQuantityType", "EncoreNewQuantityType");
     gCategory = subclass("HKCategoryType", "EncoreNewCategoryType");
+    gStateOfMindType = subclass("HKSampleType", "EncoreStateOfMindType");
     if (!gQuantity || !gCategory) return;
+    installStateOfMindClass(objc_getClass("HKSample"));
 
     hookQuery("HKQuery", sel_registerName("_initWithObjectType:predicate:"));
     if (objc_getClass("HKQueryDescriptor")) hookQuery("HKQueryDescriptor", @selector(initWithSampleType:predicate:));
@@ -322,6 +458,7 @@ static void installHealthTypes(void) {
         return isStandIn(other) ? self == other : oldEqual(self, equal, other);
     });
     // Last: from here on apps can get one.
+    if (gStateOfMindType) class_addMethod(meta, sel_registerName("stateOfMindType"), (IMP)stateOfMindType, "@@:");
     swap(meta, @selector(quantityTypeForIdentifier:), ^id(id self, NSString *identifier) {
         return gQuantityFor(self, @selector(quantityTypeForIdentifier:), identifier) ?: standIn(identifier, NO);
     });
