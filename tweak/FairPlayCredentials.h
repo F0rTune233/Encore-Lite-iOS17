@@ -1,4 +1,4 @@
-// FairPlay account credentials shared by the control app, encore-patch and EncoreInstaller.
+// FairPlay account credentials shared by the control app and encore-patch, for apps below iOS 26.
 //
 // One Apple ID credential is 16 bytes. Older builds stored one in credential.bin; that file is still read
 // when credentials.plist does not exist. New builds keep a list in credentials.plist:
@@ -28,30 +28,6 @@ static inline NSString *ELFairPlayFolderPath(void) {
 
 static inline NSString *ELFairPlayCredentialListPath(void) {
     return [ELFairPlayFolderPath() stringByAppendingPathComponent:@"credentials.plist"];
-}
-
-// Installer processes (App Store, appstored, installd) may not be able to read the 0600 list inside the 0700 folder.
-// A world-readable marker beside it, in /private/var/tmp, tells them whether a credential is saved. It contains no
-// secret: just "1". The control app keeps it in sync; the installer falls back to it only when it cannot read the list.
-static inline NSString *ELFairPlayReadyMarkerPath(void) {
-    return [ELFairPlayFolderPath() stringByAppendingString:@".ready"];
-}
-
-// Installer processes run under different sandboxes. Besides the marker beside the list, accept a copy in caches and
-// shared system groups that App Store, appstored and installd can read. The root daemon writes those copies; the
-// control app alone cannot (its sandbox only allows /private/var/tmp among these).
-static inline NSArray<NSString *> *ELFairPlayReadyMarkerPaths(void) {
-    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:ELFairPlayReadyMarkerPath()];
-    NSString *caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
-    if (caches.length) [paths addObject:[caches stringByAppendingPathComponent:@"encore-fairplay.ready"]];
-    for (NSString *dir in @[@"/private/var/mobile/Library/Caches", @"/private/var/installd/Library/Caches",
-                            @"/private/var/root/Library/Caches",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd/Library/Caches",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.ondemandresources/Library/Caches",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.osanalytics/Library/Caches"])
-        [paths addObject:[dir stringByAppendingPathComponent:@"encore-fairplay.ready"]];
-    return paths;
 }
 
 static inline NSString *ELFairPlaySingleCredentialPath(void) {
@@ -128,15 +104,6 @@ static inline BOOL ELFairPlayHasCredentials(void) {
     return ELFairPlayCredentials().count > 0;
 }
 
-static inline BOOL ELFairPlayReadyForInstaller(void) {
-    if (ELFairPlayHasCredentials()) return YES;
-    for (NSString *path in ELFairPlayReadyMarkerPaths()) {
-        struct stat st;
-        if (!lstat(path.fileSystemRepresentation, &st) && S_ISREG(st.st_mode)) return YES;
-    }
-    return NO;
-}
-
 static inline BOOL ELFairPlayWriteFileAtomically(NSString *path, const void *bytes, size_t length, mode_t mode, NSString **error) {
     NSString *temporary = [NSString stringWithFormat:@"%@.new.%d.%u", path, (int)getpid(), (unsigned int)arc4random()];
     const char *tmpPath = temporary.fileSystemRepresentation;
@@ -188,12 +155,6 @@ static inline BOOL ELFairPlayWriteFileAtomically(NSString *path, const void *byt
         return NO;
     }
     return YES;
-}
-
-static inline void ELFairPlayUpdateReadyMarker(void) {
-    NSString *marker = ELFairPlayReadyMarkerPath();
-    if (!ELFairPlayHasCredentials()) { unlink(marker.fileSystemRepresentation); return; }
-    (void)ELFairPlayWriteFileAtomically(marker, "1", 1, 0644, NULL);
 }
 
 // Entries that name `appleID` first, then the rest, keeping the order within each group. An empty or nil
@@ -261,6 +222,5 @@ static inline BOOL ELFairPlayWriteCredentialList(NSArray *entries, NSString **er
                                                               options:0 error:&why];
     if (!data) { if (error) *error = why.localizedDescription ?: @"cannot encode credentials"; return NO; }
     if (!ELFairPlayWriteFileAtomically(ELFairPlayCredentialListPath(), data.bytes, data.length, 0600, error)) return NO;
-    ELFairPlayUpdateReadyMarker();
     return YES;
 }

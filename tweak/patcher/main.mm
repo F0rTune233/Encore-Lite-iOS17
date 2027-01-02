@@ -7,11 +7,6 @@
 //   encore-patch forget-updates        take the updates that wait out of the App Store's list (restore-all does it too)
 //   encore-patch auto                  patch every app that needs it and is as the App Store delivered it, and bring the ones an
 //                                      older version of this package patched up to date
-//   encore-patch decrypt-ipa <in.ipa> <out.ipa> [credential]
-//                                      decrypt a FairPlay-encrypted IPA on the phone (v3 and v5 SUPF)
-//   encore-patch decrypt-app <bundle id> <out.ipa> [credential]
-//                                      decrypt an installed encrypted app and write a plain IPA
-//
 // For tests (tweak/tests):
 //   encore-patch rewrite <app> <out> <data folder> <compat library> [--tbds <folder> --findings <tsv> --embed <libraries folder>
 //                        --again yes: <app> was patched before, --relocate yes: as on a rootful jailbreak]
@@ -110,13 +105,9 @@ static NSString *forSystem(NSString *path) {
 }
 static NSString *const kData = forSystem(@"/usr/share/encore-lite");                // catalog.tsv, forced.txt, split-overlays.txt
 static NSString *const kHelper = jailbreakPath(@"/usr/libexec/encore-lite/decrypt");
-// v5 (iOS 26/27) decryptor: the encore-decrypt wrapper around hermes. hermes itself is
-// fetched on demand (not bundled) and cached beside it.
+// v5 (iOS 26/27) decryptor: the encore-decrypt wrapper around hermes, which is bundled in the package beside it.
 static NSString *const kDecryptV5 = jailbreakPath(@"/usr/libexec/encore-lite/encore-decrypt");
 static NSString *const kHermesBin = jailbreakPath(@"/usr/libexec/encore-lite/hermes");
-static const char *const kHermesURL = "https://repo.px86.dev/encore-lite/hermes-arm64-3";
-// It runs as root, so only this one build of it is accepted. Change it together with the file on the server.
-static const char *const kHermesSHA256 = "a06ec2cd4f461cfaca462542a2c9094f7c62883a4a3960b97b351de233727d82";
 static NSString *const kDecryptLog = jailbreakPath(@"/var/log/encore-decrypt.log");
 #if TARGET_OS_OSX
 static NSString *const kSigner = @"/opt/homebrew/bin/ldid";                // tests
@@ -161,7 +152,6 @@ static void say(NSString *format, ...) {
 // belongs to, and the App Store's iTunesMetadata.plist next to an app says which Apple ID bought it: that
 // credential is tried first, then the others. A phone set up before the list keeps working, because the old
 // credential.bin and the Documents copies are read while credentials.plist does not exist.
-static NSString *const kFairPlayDir = @"/private/var/tmp/encore-fairplay";
 static NSString *text(id v);            // defined with the file helpers below
 
 // The App Store's metadata next to an installed app: the item ID and the storefront it was bought in. Apps bought
@@ -181,6 +171,7 @@ static NSString *storefrontOfApp(NSDictionary *metadata) {
     return @"";
 }
 
+#if ENCORE_SYSTEM >= 17
 // The Apple ID in the App Store's metadata of an installed app, if it tells one. Different iTunes versions use
 // different keys for it.
 static NSString *fairplayAppleIDForAppPath(NSString *appPath) {
@@ -196,18 +187,7 @@ static NSString *fairplayAppleIDForAppPath(NSString *appPath) {
 static NSArray<NSDictionary *> *fairplayOrderedCredentials(NSString *appleID) {
     return ELFairPlayOrderedCredentials(appleID);
 }
-
-// For decrypt-ipa and decrypt-app: an explicit credential file is the only one; otherwise the saved list.
-static NSArray<NSDictionary *> *fairplayCliCredentials(NSString *path, NSString *appleID) {
-    if (path.length) {
-        NSData *credential = [NSData dataWithContentsOfFile:path];
-        if (credential.length != 16) fail(@"%@ must contain exactly 16 bytes", path);
-        return @[@{@"id": @"cli", @"label": path.lastPathComponent, @"appleID": @"", @"credential": credential, @"created": NSDate.date}];
-    }
-    NSArray<NSDictionary *> *list = fairplayOrderedCredentials(appleID);
-    if (!list.count) fail(@"no FairPlay credential found; pass a 16-byte credential file");
-    return list;
-}
+#endif
 
 // ---------------------------------------------------------------------------------------------------- files
 
@@ -1215,8 +1195,6 @@ static int decryptV5(const App &a, NSString *work, NSString *log) {
     setenv("HERMES_DSID", account.number.UTF8String, 1);
     setenv("HERMES_STOREFRONT", account.storefront.UTF8String, 1);
     setenv("HERMES_BIN", kHermesBin.UTF8String, 1);
-    setenv("HERMES_URL", kHermesURL, 1);
-    setenv("HERMES_SHA256", kHermesSHA256, 1);
     int status = run(@[kDecryptV5, a.path, work], log);
     unsetenv("HERMES_TOKEN"); unsetenv("HERMES_DSID"); unsetenv("HERMES_STOREFRONT");
     return status;
@@ -1597,118 +1575,7 @@ static void removeOldExports() {
     }
 }
 
-// ------------------------------------------------------------------------------------ offline FairPlay decryption
-// The engine is fairplay_offline.mm, a native port of EthanArbuckle/fairplay-decrypt. The credential belongs to the
-// Apple ID that bought the apps; it never leaves the phone, and the decrypted IPA stays in kExports until the control
-// app shares it (the same folder exportApp uses).
-
-static NSString *fairplayExportName(NSString *name) {
-    name = [[name componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/:\\\n"]] componentsJoinedByString:@"-"];
-    if ([name hasPrefix:@"."]) name = [@"_" stringByAppendingString:name];
-    if (![name.pathExtension isEqual:@"ipa"]) name = [name stringByAppendingString:@".ipa"];
-    return name.length > 4 ? name : @"Decrypted.ipa";
-}
-static NSString *keepFairPlayExport(NSString *ipa, NSString *name) {
-    chmod(ipa.fileSystemRepresentation, 0644);
-    if (chown(ipa.fileSystemRepresentation, 501, 501)) fail(@"cannot keep %@: %s", name, strerror(errno));
-    int folder = exportFolder(), failed = renameat(AT_FDCWD, ipa.fileSystemRepresentation, folder, name.fileSystemRepresentation), why = errno; close(folder);
-    if (failed) fail(@"cannot keep %@: %s", name, strerror(why));
-    return [kExports stringByAppendingPathComponent:name];
-}
-// Copies an installed encrypted app into `work` and decrypts its binaries there. `work` is removed by the caller.
-static NSString *decryptAppIntoCopy(const App &a, NSData *credential, NSString *work, int *outBinaries, int *outPages) {
-    if (credential.length != 16) fail(@"no FairPlay credential saved");
-    const Condition condition = conditionOf(a);
-    if (condition == Unreadable) fail(@"%@ cannot be read", a.name);
-    if (condition != Store) fail(@"%@ is not encrypted", a.name);
-    unsigned long long size = 0;
-    for (NSString *rel in filesBelow(a.path)) size += [NSFileManager.defaultManager attributesOfItemAtPath:[a.path stringByAppendingPathComponent:rel] error:nil].fileSize;
-    struct statfs fs; if (!statfs("/private/var", &fs) && (unsigned long long)fs.f_bavail * fs.f_bsize < size * 2 + (300ULL << 20)) fail(@"not enough free space");
-    NSString *copy = [work stringByAppendingPathComponent:a.path.lastPathComponent];
-    if (copyfile(a.path.fileSystemRepresentation, copy.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE)) fail(@"cannot copy the app: %s", strerror(errno));
-    int binaries = 0, pages = 0; NSString *why = nil;
-    say(@"%@ %@: decrypting", a.name, a.version);
-    if (!encore_fairplay_decrypt_bundle(copy, credential, &binaries, &pages, &why)) fail(@"decryption failed: %@", why ?: @"unknown error");
-    if (encore_is_encrypted(readFile([copy stringByAppendingPathComponent:a.executable]))) fail(@"decryption failed: its program is still encrypted");
-    say(@"  decrypted %d binaries, %d pages", binaries, pages);
-    if (outBinaries) *outBinaries = binaries;
-    if (outPages) *outPages = pages;
-    return copy;
-}
-// An encrypted app copied, decrypted and packed as a plain IPA for the control app to share. The installed app is not changed.
-static NSString *decryptAppToIPA(const App &a) {
-    NSArray<NSDictionary *> *candidates = fairplayOrderedCredentials(fairplayAppleIDForAppPath(a.path));
-    if (!candidates.count) fail(@"no FairPlay credential saved");
-    NSString *work = [NSString stringWithFormat:@"%@/encore-patch-%d", kWork, getpid()];
-    try {
-        int binaries = 0, pages = 0; NSString *copy = nil, *failure = nil;
-        for (NSDictionary *entry in candidates) {
-            NSData *credential = ELFairPlayCredentialData(entry[@"credential"]);
-            if (credential.length != 16) continue;
-            remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
-            try { copy = decryptAppIntoCopy(a, credential, work, &binaries, &pages); break; }
-            catch (const std::exception &e) { failure = @(e.what()); }
-        }
-        if (!copy) fail(@"decryption failed: %@", failure ?: @"no usable credential");
-        NSString *release = text(infoOf(a.path)[@"CFBundleShortVersionString"]), *name = [NSString stringWithFormat:@"%@ %@ (Decrypted).ipa", a.name, release.length ? release : a.version];
-        NSString *ipa = [work stringByAppendingPathComponent:@"decrypted.ipa"];
-        say(@"  packing");
-        encore_write_ipa(copy.fileSystemRepresentation, ipa.fileSystemRepresentation);
-        NSString *kept = keepFairPlayExport(ipa, fairplayExportName(name));
-        remove(work);
-        say(@"  done");
-        return kept;
-    } catch (...) { remove(work); throw; }
-}
-// The control app's FairPlay tab copies a chosen IPA into kFairPlayDir and leaves `job.plist` there, then asks for
-// this action. Only a regular file directly inside that folder is read, and the result is written to kExports.
-static NSString *decryptRequestedIpa() {
-    struct stat st;
-    if (lstat(kFairPlayDir.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode) || (st.st_uid != 0 && st.st_uid != 501)) fail(@"no FairPlay job folder");
-    NSString *jobPath = [kFairPlayDir stringByAppendingPathComponent:@"job.plist"];
-    if (lstat(jobPath.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) || (st.st_uid != 0 && st.st_uid != 501)) fail(@"no FairPlay IPA job");
-    NSDictionary *job = [NSDictionary dictionaryWithContentsOfFile:jobPath];
-    if (![job isKindOfClass:NSDictionary.class]) fail(@"unreadable FairPlay IPA job");
-    NSString *input = text(job[@"input"]), *output = text(job[@"output"]);
-    if (!input.lastPathComponent.length || ![input isEqual:[kFairPlayDir stringByAppendingPathComponent:input.lastPathComponent]]) fail(@"invalid FairPlay input path");
-    if (lstat(input.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) || (st.st_uid != 0 && st.st_uid != 501)) fail(@"the chosen IPA is missing");
-    if (!output.length) output = [[input.lastPathComponent stringByDeletingPathExtension] stringByAppendingString:@"-decrypted.ipa"];
-    output = fairplayExportName(output);
-    // The control app may name the credential it wants; otherwise every saved one is tried, in list order.
-    NSString *wanted = text(job[@"credential"]);
-    NSMutableArray<NSDictionary *> *candidates = [ELFairPlayCredentials() mutableCopy];
-    if (wanted.length) {
-        NSUInteger at = [candidates indexOfObjectPassingTest:^BOOL(NSDictionary *entry, NSUInteger index, BOOL *stop) {
-            return [text(entry[@"id"]) isEqual:wanted];
-        }];
-        if (at != NSNotFound) { NSDictionary *chosen = candidates[at]; [candidates removeObjectAtIndex:at]; [candidates insertObject:chosen atIndex:0]; }
-    }
-    if (!candidates.count) fail(@"no FairPlay credential saved");
-    unlink(jobPath.fileSystemRepresentation);
-    NSString *work = [NSString stringWithFormat:@"%@/encore-fairplay-%d", kWork, getpid()];
-    try {
-        struct statfs fs; if (!statfs("/private/var", &fs) && (unsigned long long)fs.f_bavail * fs.f_bsize < (unsigned long long)st.st_size * 2 + (200ULL << 20)) fail(@"not enough free space");
-        NSString *ipa = [work stringByAppendingPathComponent:@"decrypted.ipa"]; int binaries = 0, pages = 0;
-        say(@"FairPlay: decrypting %@", input.lastPathComponent);
-        BOOL ok = NO; NSString *failure = nil;
-        for (NSDictionary *entry in candidates) {
-            NSData *credential = ELFairPlayCredentialData(entry[@"credential"]);
-            if (credential.length != 16) continue;
-            remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
-            unlink(ipa.fileSystemRepresentation); NSString *why = nil;
-            if (encore_fairplay_decrypt_ipa(input, ipa, work, credential, &binaries, &pages, &why)) { ok = YES; break; }
-            failure = why.length ? why : @"unknown error";
-        }
-        if (!ok) fail(@"decryption failed: %@", failure ?: @"no usable credential");
-        if (!binaries) say(@"FairPlay: nothing in it was encrypted");
-        say(@"  decrypted %d binaries, %d pages", binaries, pages);
-        NSString *kept = keepFairPlayExport(ipa, output);
-        unlink(input.fileSystemRepresentation);              // the chosen IPA was only a temporary copy
-        remove(work);
-        say(@"  done");
-        return kept;
-    } catch (...) { remove(work); throw; }
-}
+// The offline FairPlay engine (fairplay_offline.mm) is used for apps below iOS 26 by patchApp.
 
 static void restoreApp(NSString *identifier) {
     NSDictionary *record = recordOf(identifier);
@@ -1842,14 +1709,6 @@ static void report() {
     }
     tell(@"status.plist", out);
     tell(@"installed-apps.plist", installed);
-    // What the FairPlay tab can decrypt to an IPA: installed apps whose program is still encrypted, whether or not
-    // they need a newer iOS. Read from the load commands only.
-    NSMutableArray *encrypted = [NSMutableArray array];
-    for (auto &a : installedApps()) @autoreleasepool {
-        if (conditionOf(a) != Store) continue;
-        [encrypted addObject:@{@"id": a.identifier, @"name": a.name, @"version": infoOf(a.path)[@"CFBundleShortVersionString"] ?: a.version, @"minimum": a.minimum ?: @""}];
-    }
-    tell(@"fairplay-apps.plist", encrypted);
 }
 
 // Tells EncoreLaunch which apps have our signature ("signed") and which ones not to hold back, although they are as the App Store delivered them:
@@ -1997,51 +1856,6 @@ static void forgetFailure(NSString *identifier) {
     NSMutableDictionary *failures = [NSMutableDictionary dictionaryWithContentsOfFile:file];
     [failures removeObjectForKey:identifier]; [failures writeToFile:file atomically:YES];
 }
-// App Store/appstored run with sandboxes that may not allow /private/var/tmp. Besides the marker beside the credential
-// list, the root daemon writes copies into their own caches and the installcoordinationd system group, which they can
-// read. The control app only writes /private/var/tmp; it asks for this through the "sync-ready" request whenever the
-// list changes, and the package does the same when it is installed.
-static NSURL *appStoreContainer(void) {
-    Class proxyClass = NSClassFromString(@"LSApplicationProxy");
-    if (proxyClass) {
-        @try {
-            id proxy = [proxyClass performSelector:@selector(applicationProxyForIdentifier:) withObject:@"com.apple.AppStore"];
-            if (proxy && [proxy respondsToSelector:@selector(dataContainerURL)]) {
-                id url = [proxy performSelector:@selector(dataContainerURL)];
-                if ([url isKindOfClass:NSURL.class]) return url;
-            }
-        } @catch (NSException *e) {}
-    }
-    NSString *root = @"/private/var/mobile/Containers/Data/Application";
-    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:root error:nil]) {
-        NSString *base = [root stringByAppendingPathComponent:name];
-        if ([NSFileManager.defaultManager fileExistsAtPath:[base stringByAppendingPathComponent:@"Library/Preferences/com.apple.AppStore.plist"]])
-            return [NSURL fileURLWithPath:base];
-    }
-    return nil;
-}
-static void writeReadyMarker(NSString *path, BOOL ready) {
-    if (!ready) { unlink(path.fileSystemRepresentation); return; }
-    NSString *dir = path.stringByDeletingLastPathComponent;
-    BOOL isDir = NO;
-    if (![NSFileManager.defaultManager fileExistsAtPath:dir isDirectory:&isDir] && !isDir)
-        [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
-    if ([@"1" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil]) chmod(path.fileSystemRepresentation, 0644);
-}
-static void syncReady(void) {
-    const BOOL ready = ELFairPlayHasCredentials();
-    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithObject:@"/private/var/tmp/encore-fairplay.ready"];
-    NSURL *store = appStoreContainer();
-    if (store.path.length) [paths addObject:[store.path stringByAppendingPathComponent:@"Library/Caches/encore-fairplay.ready"]];
-    for (NSString *dir in @[@"/private/var/mobile/Library/Caches", @"/private/var/installd/Library/Caches", @"/private/var/root/Library/Caches",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd/Library/Caches",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.installcoordinationd",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.ondemandresources/Library/Caches",
-                            @"/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.osanalytics/Library/Caches"])
-        [paths addObject:[dir stringByAppendingPathComponent:@"encore-fairplay.ready"]];
-    for (NSString *path in paths) writeReadyMarker(path, ready);
-    say(@"ready markers: %d paths, credentials=%d, App Store container=%@", (int)paths.count, ready, store.path ?: @"?");
-}
 // The App Store and appstored may not be allowed to write /private/var/tmp. They write their diagnostics into their own
 // caches/containers; as root, this daemon copies those files into a file the control
 // app can read and include in Export Logs.
@@ -2088,8 +1902,6 @@ static NSString *serve(NSString *identifier, NSString *action) {
     if ([action isEqual:@"clean"]) return nil;
     if ([action isEqual:@"clear-logs"]) { clearLogs(); return nil; }
     if ([action isEqual:@"collect-logs"]) { collectDiagnostics(); return nil; }
-    if ([action isEqual:@"sync-ready"]) { syncReady(); return nil; }
-    if ([action isEqual:@"fairplay-ipa"]) return decryptRequestedIpa();
     App a = findApp(identifier); NSDictionary *record = recordOf(identifier);
     if ([action isEqual:@"leave"]) {
         if (record && conditionOf(a) == Patched) restoreApp(identifier);
@@ -2100,11 +1912,6 @@ static NSString *serve(NSString *identifier, NSString *action) {
     if ([action isEqual:@"export"]) {
         NSString *file = separately(a, @"export");
         notify(identifier, [NSString stringWithFormat:ELText(@"%@ is exported", @"“%@”已导出"), a.name], ELText(@"Open Encore Lite to share the IPA.", @"打开 Encore Lite 即可分享 IPA。"));
-        return file;
-    }
-    if ([action isEqual:@"fairplay-decrypt"]) {
-        NSString *file = decryptAppToIPA(a);
-        notify(identifier, [NSString stringWithFormat:ELText(@"%@ is decrypted", @"“%@”已脱壳"), a.name], ELText(@"Open Encore Lite to share the IPA.", @"打开 Encore Lite 即可分享 IPA。"));
         return file;
     }
     if ([action isEqual:@"discard"]) { discardKept(a); return nil; }
@@ -2154,7 +1961,7 @@ static bool serveRequests() {
         if (fd >= 0) { if (fstat(fd, &st) || !S_ISREG(st.st_mode) || read(fd, what, sizeof what - 1) < 0) what[0] = 0; close(fd); }
         remove(path);                       // first, so that a request that ends badly is not repeated
         NSString *action = [@(what) ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"collect-logs", @"sync-ready", @"export", @"fairplay-ipa", @"fairplay-decrypt"] containsObject:action]) continue;
+        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"collect-logs", @"export"] containsObject:action]) continue;
         say(@"%@: asked for: %@", identifier, action);
         NSString *error = @"", *file = nil; any = true;
         try { file = serve(identifier, action); } catch (const std::exception &e) { error = @(e.what()) ?: @"unknown error"; say(@"%@: %@", identifier, error); }
@@ -2503,54 +2310,6 @@ int main(int argc, char **argv) {
             if ([command isEqual:@"network"] && argc <= 3) return allowNetwork(argc == 3 && [args[2] isEqual:@"always"]);
 #endif
             if ([command isEqual:@"requests"] && argc == 2) { stayAlive(); int l = lockState(), r = requested(); close(l); return r; }
-            if ([command isEqual:@"decrypt-ipa"] && (argc == 4 || argc == 5)) {
-                NSArray<NSDictionary *> *candidates = fairplayCliCredentials(argc == 5 ? args[4] : nil, nil);
-                NSString *input = args[2], *output = args[3]; struct stat st;
-                if (stat(input.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode)) fail(@"missing %@", input);
-                if (!access(output.fileSystemRepresentation, F_OK)) fail(@"%@ exists already", output);
-                NSString *work = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"encore-fairplay-%d", getpid()]];
-                int binaries = 0, pages = 0;
-                say(@"decrypting %@", input);
-                BOOL ok = NO; NSString *failure = nil;
-                for (NSDictionary *entry in candidates) {
-                    NSData *credential = ELFairPlayCredentialData(entry[@"credential"]);
-                    if (credential.length != 16) continue;
-                    remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
-                    unlink(output.fileSystemRepresentation); NSString *why = nil;
-                    if (encore_fairplay_decrypt_ipa(input, output, work, credential, &binaries, &pages, &why)) { ok = YES; break; }
-                    failure = why.length ? why : @"unknown error";
-                }
-                remove(work);
-                if (!ok) { unlink(output.fileSystemRepresentation); fail(@"decryption failed: %@", failure ?: @"no usable credential"); }
-                if (!geteuid()) chown(output.fileSystemRepresentation, 501, 501);
-                chmod(output.fileSystemRepresentation, 0644);
-                say(@"decrypted %d binaries, %d pages → %@", binaries, pages, output);
-                return 0;
-            }
-            if ([command isEqual:@"decrypt-app"] && (argc == 4 || argc == 5)) {
-                NSString *output = args[3];
-                if (!access(output.fileSystemRepresentation, F_OK)) fail(@"%@ exists already", output);
-                App a = findApp(args[2]);
-                NSArray<NSDictionary *> *candidates = fairplayCliCredentials(argc == 5 ? args[4] : nil, fairplayAppleIDForAppPath(a.path));
-                NSString *work = [NSString stringWithFormat:@"%@/encore-patch-%d", kWork, getpid()];
-                try {
-                    int binaries = 0, pages = 0; NSString *copy = nil, *failure = nil;
-                    for (NSDictionary *entry in candidates) {
-                        NSData *credential = ELFairPlayCredentialData(entry[@"credential"]);
-                        if (credential.length != 16) continue;
-                        remove(work); makeFolder(work); chmod(work.fileSystemRepresentation, 0700);
-                        try { copy = decryptAppIntoCopy(a, credential, work, &binaries, &pages); break; }
-                        catch (const std::exception &e) { failure = @(e.what()); }
-                    }
-                    if (!copy) fail(@"decryption failed: %@", failure ?: @"no usable credential");
-                    say(@"packing %@", output);
-                    encore_write_ipa(copy.fileSystemRepresentation, output.fileSystemRepresentation);
-                    if (!geteuid()) chown(output.fileSystemRepresentation, 501, 501);
-                    chmod(output.fileSystemRepresentation, 0644);
-                } catch (...) { remove(work); throw; }
-                remove(work);
-                return 0;
-            }
             if ([command isEqual:@"metallib"] && argc == 4) {
                 MetallibResult r = retarget(args[2]);
                 say(@"%d converted, %d left", r.converted, r.failed); for (auto &w : r.reasons) say(@"  %s", w.c_str());
@@ -2600,7 +2359,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "encore-patch: %s\n", e.what());
             return 1;
         }
-        fprintf(stderr, "usage: encore-patch list | patch <bundle id> | restore <bundle id> | restore-all | forget-updates | export <bundle id> | auto | decrypt-ipa <in.ipa> <out.ipa> [credential] | decrypt-app <bundle id> <out.ipa> [credential]\n");
+        fprintf(stderr, "usage: encore-patch list | patch <bundle id> | restore <bundle id> | restore-all | forget-updates | export <bundle id> | auto\n");
         return 2;
     }
 }

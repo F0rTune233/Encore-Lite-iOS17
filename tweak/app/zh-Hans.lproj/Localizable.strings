@@ -124,7 +124,7 @@
 "apps17to18" = "iOS 17.1–18 的 App";
 "apps26" = "iOS 26 及更高版本的 App";
 "newer.row" = "可更新的 App";
-"newer.hint" = "最新版本需要高于更新列表基线（iOS 18.7）的更新。这里会通过 Apple 的公开查询服务检查所有已安装 App。轻点可发起更新；需要 iOS 26 的下载必须有凭证。";
+"newer.hint" = "最新版本需要高于更新列表基线（iOS 18.7）的更新。这里会通过 Apple 的公开查询服务检查所有已安装 App。轻点可发起更新；iOS 26 及更高版本的 App 由内置 hermes 解密器自动解密，无需保存的凭证：只需保持 App Store 账号登录（首次使用可能需要网络）。保存的凭证仅用于低于 iOS 26 的 App。";
 "newer.header" = "最新版本需要更高版本的 iOS";
 "newer.footer" = "轻点 App 可立即开始更新。普通更新按 iOS 18.7 获取并自动安装；此列表用于需要更高版本 iOS 的更新。列表通过 Apple 的公开查询服务检查；下拉可重新检查。";
 "newer.loading" = "正在检查…";
@@ -137,7 +137,7 @@
 "newer.open" = "打开 App Store";
 "newer.needs" = "%@ → %@，需要 iOS %@";
 "newer.minimum27" = "这个版本最低要求 iOS 27 或更高版本。部分系统接口尚未兼容，更新后可能无法启动。建议保留当前版本。";
-"newer.warning" = "当前版本为 %@。\n新版本为 %@，需要 iOS %@。\n\n1. 在 App Store 中轻点“更新”。\n2. 稍等片刻：Encore Lite 会用匹配的凭证自动解密新版本并打补丁。如果它仍显示未打补丁，请返回此处轻点“打补丁”。在此之前它可能无法打开。\n\n并非所有 App 打补丁后都能正常使用。当前版本会记录在“以前的版本”中。";
+"newer.warning" = "当前版本为 %@。\n新版本为 %@，需要 iOS %@。\n\n1. 在 App Store 中轻点“更新”。\n2. 稍等片刻：Encore Lite 会用内置 hermes 解密器自动解密新版本并打补丁。iOS 26 及更高版本的 App 无需保存的凭证：保持 App Store 账号登录，首次使用时保持网络连接即可。如果它仍显示未打补丁，请返回此处轻点“打补丁”。在此之前它可能无法打开。\n\n并非所有 App 打补丁后都能正常使用。当前版本会记录在“以前的版本”中。";
 "versions" = "以前的版本";
 "versions.id" = "%@（版本 ID %@）";
 "versions.row" = "%@ → %@，%@更新";
@@ -150,7 +150,7 @@
 "cred.title" = "凭证";
 "cred.section" = "已保存的凭证（%lu）";
 "cred.empty" = "还没有凭证";
-"cred.empty.detail" = "轻点下方“添加凭证”，导入 16 字节凭证。";
+"cred.empty.detail" = "轻点下方“添加凭证”，导入 16 字节凭证。保存的凭证仅用于低于 iOS 26 的 App。";
 "cred.defaultName" = "凭证 %lu";
 "cred.created" = "添加于 %@";
 "cred.fingerprint" = "标识 %@";
@@ -163,7 +163,7 @@
 "cred.add.file" = "选择文件…";
 "cred.next" = "下一步";
 "cred.add.details.title" = "凭证信息";
-"cred.add.details" = "可以为凭证起个名字，并填写它所属的 Apple ID。填写 Apple ID 后，打补丁时就能自动匹配对应凭证。";
+"cred.add.details" = "可以为凭证起个名字，并填写它所属的 Apple ID。对于低于 iOS 26 的 App，填写 Apple ID 后打补丁时就能自动匹配对应凭证。";
 "cred.add.details.duplicate" = "该凭证已经保存。保存后会更新现有条目的名称和 Apple ID。";
 "cred.label.placeholder" = "名称（可选）";
 "cred.appleid.placeholder" = "Apple ID（可选）";
@@ -173,5 +173,5 @@
 "cred.edit.message" = "不会改动 16 字节凭证本身。";
 "cred.delete" = "删除";
 "cred.delete.title" = "删除凭证？";
-"cred.delete.message" = "将从本机移除“%@”。没有任何凭证时，App Store 只会收到 iOS 18.7，也不会提供或自动解密 iOS 26 的 App。";
-"cred.footer" = "凭证只保存在本机，不会写入日志或随日志导出。打补丁时，Encore Lite 会先尝试与已安装 App 的 App Store 元数据中 Apple ID 匹配的凭证，再尝试其余凭证，并自动解密。至少保存了一个凭证时，可以自动下载并打补丁 iOS 26 的 App。";
+"cred.delete.message" = "将从本机移除“%@”。保存的凭证仅用于低于 iOS 26 的 App；iOS 26 及更高版本的 App 由内置 hermes 解密器自动解密，因此删除全部凭证不会影响它们。";
+"cred.footer" = "保存的凭证仅用于低于 iOS 26 的 App。凭证只保存在本机，不会写入日志或随日志导出。为这类 App 打补丁时，Encore Lite 会先尝试与 App Store 元数据中 Apple ID 匹配的凭证，再尝试其余凭证，并自动解密。iOS 26 及更高版本的 App 无需保存的凭证：内置 hermes 解密器会在 App Store 账号已登录时自动解密（首次使用可能需要网络），删除全部凭证不会影响它们。";

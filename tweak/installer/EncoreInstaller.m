@@ -7,10 +7,11 @@
 // reported, each app download according to its minimum iOS.
 // Built with ENCORE_SYSTEM=17, an app that works on this iOS is not replaced by a version that needs a newer one unless the
 // control app allowed it for this app within the last day (kAllowed, followed by its identifier). The iOS 26 extended build
-// installs those updates too and adapts them afterwards, like the package for iOS 18; there is no hold there.
+// installs those updates too and adapts them afterwards, like the package for iOS 18; there is no hold there. It bundles
+// hermes v5, so apps that require iOS 26 or 27 need no saved FairPlay credential; a signed-in App Store account is still
+// required when encore-patch decrypts them.
 #import "../AppleApps.h"
 #import "../DecryptDayMode.h"
-#import "../FairPlayCredentials.h"
 #import "../../shims/common/SystemVersion.h"
 #import <Foundation/Foundation.h>
 #include <dispatch/dispatch.h>
@@ -61,14 +62,18 @@ static NSString *storeVersion(void) { return kVersion; }
 static NSString *storeBuild(void) { return kBuild; }
 static NSString *pageVersion(void) { return storeVersion(); }
 #else
-// Those come from decrypt.day, once the App Store offers them.
+// The iOS 26 extended build always reports these: hermes v5 is bundled, so iOS 26 and 27 apps need no saved credential
+// (a signed-in App Store account is still required when encore-patch decrypts them). The iOS 16 build reports them for
+// decrypt.day downloads, as before.
 // A real pair: 24B156 is the build of iOS 27.2.1 (not 27.2). Apple's store sees the version and build together.
 static NSString *const kNewestVersion = @"27.2.1", *const kNewestBuild = @"24B156";
 // Apps from decrypt.day (tweak/store) are installed with the version spoof off.
 static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayOff; }
 
-// What Apple is told when an app is asked for, nil for the truth. If only the newest apps come from decrypt.day, the others come from Apple, which
-// must not send a version for iOS 26: this phone could not open it.
+// What Apple is told when an app is asked for, nil for the truth. The iOS 26 extended build always reports the newest
+// version: hermes v5 is bundled and opens apps that require iOS 26 or 27 with no saved credential. In that build the
+// store daemons keep the iOS 18 baseline for update lists, and each buy is routed to the version its app needs; the
+// iOS 16 build reports the newest version only for decrypt.day downloads.
 #ifdef ENCORE_IOS26
 // A single-app buy names the app; Apple then uses the reported version to pick both the package and the app-thinning
 // variant. appstored caches its Device/productVersion, so App Store announces the chosen version over Darwin notify
@@ -98,12 +103,6 @@ static void noteDownloadVersion(NSString *version) {
 static void clearDownloadVersion(void) {
     @synchronized ([NSNull null]) { [downloadExpirations removeAllObjects]; }
 }
-static void clearUnavailableDownloadVersion(void) {
-    if (ELFairPlayReadyForInstaller()) return;
-    @synchronized ([NSNull null]) {
-        if (downloadExpirations[kNewestVersion]) [downloadExpirations removeAllObjects];
-    }
-}
 static NSString *activeDownloadVersion(void) {
     @synchronized ([NSNull null]) {
         pruneDownloadVersions();
@@ -131,26 +130,26 @@ static void announceDownloadVersion(NSString *version) {
     if (isAppStoreProcess() || (name && !strcmp(name, "appstored")))
         notify_post([@"dev.px86.encore.download." stringByAppendingString:version].UTF8String);
 }
-// The extended build opens apps that require iOS 26 when a FairPlay credential is saved: encore-patch decrypts them
-// itself after the App Store installs them. The App Store is told the newer system only then, so it does not download
-// an app this phone cannot open. Without a credential it keeps iOS 18 apps coming, as before.
-static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll || ELFairPlayReadyForInstaller(); }
+// The extended build always tells the App Store the newest system: hermes v5 is bundled, so apps that require iOS 26
+// or 27 are decrypted and patched by encore-patch after the App Store installs them, with no saved FairPlay credential
+// (a signed-in App Store account is still required at decrypt time). Store daemons keep the active download version
+// or the iOS 18 baseline for update lists; the per-app routing below selects the version for purchases and downloads.
 static NSString *storeVersion(void) {
     if (isStoreDaemonProcess()) {
         NSString *active = activeDownloadVersion();
         return active.length ? active : kVersion;      // update lists stay on the iOS 18 baseline
     }
-    return asksForNewest() ? kNewestVersion : kVersion;
+    return kNewestVersion;
 }
 static NSString *storeBuild(void) {
     if (isStoreDaemonProcess()) {
         NSString *active = activeDownloadVersion();
         return active.length ? buildForVersion(active) : kBuild;
     }
-    return asksForNewest() ? kNewestBuild : kBuild;
+    return kNewestBuild;
 }
 // What the App Store's pages are told, which decide whether there is a button to tap.
-static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff || ELFairPlayReadyForInstaller() ? kNewestVersion : kVersion; }
+static NSString *pageVersion(void) { return kNewestVersion; }
 #else
 static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll; }
 static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
@@ -558,6 +557,7 @@ static NSString *objectValueForKeys(id object, NSArray<NSString *> *keys) {
     return nil;
 }
 static NSString *versionForMinimum(NSString *minimum);
+static NSString *chosenVersionForMinimum(NSString *minimum);
 static id purchaseBuyParameters(id purchase) {
     if ([purchase isKindOfClass:NSDictionary.class]) return purchase[@"buyParameters"] ?: purchase[@"buyParams"];
     for (NSString *key in @[@"buyParameters", @"buyParams"]) {
@@ -569,7 +569,6 @@ static id purchaseBuyParameters(id purchase) {
 // A purchase started by appstored names the app in its ASDPurchase (bundleID/itemID/buyParameters). Pick the store
 // version before it builds its StoreServices request, so the purchase and the download that follows use the same OS.
 static NSString *chosenVersionForPurchase(id purchase, NSString **trackOut, NSString **bundleOut, NSString **minimumOut) {
-    clearUnavailableDownloadVersion();
     NSString *track = objectValueForKeys(purchase, @[@"itemID", @"itemId", @"adamId", @"trackId"]);
     NSString *bundle = objectValueForKeys(purchase, @[@"bundleID", @"bundleId", @"bundleIdentifier"]);
     NSMutableDictionary *routing = [NSMutableDictionary dictionary];
@@ -578,27 +577,34 @@ static NSString *chosenVersionForPurchase(id purchase, NSString **trackOut, NSSt
     if (track.length) routing[@"appAdamId"] = track;
     if (bundle.length) routing[@"appBundleId"] = bundle;
     NSString *minimum = minimumForBuy(routing, &track, &bundle);
-    NSString *chosen = versionForMinimum(minimum);
-    // If Apple's lookup did not answer in time (minimum unknown), a saved credential still lets a 26+ app through;
-    // a known minimum above kNewestVersion is not overridden.
-    if (!chosen.length && !ELVersionNumber(minimum) && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
+    NSString *chosen = chosenVersionForMinimum(minimum);
     if (trackOut) *trackOut = track;
     if (bundleOut) *bundleOut = bundle;
     if (minimumOut) *minimumOut = minimum;
     return chosen;
 }
 static BOOL smartBuyRouting(void) { return isAppStoreProcess() || isStoreDaemonProcess(); }
+// Which store version fetches an app: the real iOS 17.0 for apps that work on it, 18.7 for iOS 18 apps, and 27.2.1 for
+// apps that require iOS 26 or 27. hermes v5 is bundled, so no saved FairPlay credential is needed (a signed-in App
+// Store account is still required when encore-patch decrypts them). Apps that require more than 27.2.1: nil.
 static NSString *versionForMinimum(NSString *minimum) {
     if (!minimum.length) return nil;
     const uint32_t required = ELVersionNumber(minimum);
     if (!required) return nil;
     if (required <= ELVersionNumber(kLegacyVersion)) return kLegacyVersion;
     if (required <= ELVersionNumber(kVersion)) return kVersion;
-    if (required <= ELVersionNumber(kNewestVersion) && ELFairPlayReadyForInstaller()) return kNewestVersion;
+    if (required <= ELVersionNumber(kNewestVersion)) return kNewestVersion;
     return nil;
 }
+// A buy/purchase without a usable minimum (Apple's lookup has not answered yet, or the value is malformed) routes to the
+// newest version: hermes is bundled, so a 26+ app can be opened. A known minimum above kNewestVersion stays rejected.
+static NSString *chosenVersionForMinimum(NSString *minimum) {
+    NSString *chosen = versionForMinimum(minimum);
+    if (chosen.length) return chosen;                 // the app's minimum selects 17.0, 18.7 or 27.2.1
+    if (ELVersionNumber(minimum)) return nil;         // a known minimum above 27.2.1 stays rejected
+    return kNewestVersion;                            // no usable minimum: hermes opens a 26+ app anyway
+}
 static NSString *chosenVersionForStoreRequest(NSURLRequest *request, NSString **trackOut, NSString **bundleOut, NSString **minimumOut) {
-    clearUnavailableDownloadVersion();
     NSString *url = request.URL.absoluteString ?: @"";
     if (![url containsString:@"buyProduct"] || ![url containsString:@"buy.itunes.apple.com"]) return nil;
     NSDictionary *body = nil;
@@ -611,9 +617,7 @@ static NSString *chosenVersionForStoreRequest(NSURLRequest *request, NSString **
     for (NSString *key in query) if (!routing[key]) routing[key] = query[key];
     NSString *minimum = minimumForBuy(routing, trackOut, bundleOut);
     if (minimumOut) *minimumOut = minimum;
-    NSString *chosen = versionForMinimum(minimum);
-    if (!chosen.length && !ELVersionNumber(minimum) && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
-    return chosen;
+    return chosenVersionForMinimum(minimum);
 }
 static const void *kBuyRouteLogged = &kBuyRouteLogged;
 static BOOL isField(NSString *field, NSString *name) { return [field isKindOfClass:NSString.class] && [field caseInsensitiveCompare:name] == NSOrderedSame; }
@@ -653,7 +657,6 @@ static void rewriteStoreRequestField(NSMutableURLRequest *request, NSString *fie
     else *value = clientInfoWithVersion(text, version, build);
 }
 static NSData *rewriteStoreRequestBody(NSMutableURLRequest *request, NSData *body, NSString **chosenOut) {
-    clearUnavailableDownloadVersion();
     NSString *url = request.URL.absoluteString ?: @"";
     if (![url containsString:@"buyProduct"] || ![url containsString:@"buy.itunes.apple.com"] || !body) return body;
     NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
@@ -664,8 +667,7 @@ static NSData *rewriteStoreRequestBody(NSMutableURLRequest *request, NSData *bod
     for (NSString *key in query) if (!routing[key]) routing[key] = query[key];
     NSString *track = nil, *bundle = nil, *minimum = nil;
     minimum = minimumForBuy(routing, &track, &bundle);
-    NSString *chosen = versionForMinimum(minimum);
-    if (!chosen.length && !ELVersionNumber(minimum) && ELFairPlayReadyForInstaller()) chosen = kNewestVersion;
+    NSString *chosen = chosenVersionForMinimum(minimum);
     if (!chosen.length) return body;
     if (chosenOut) *chosenOut = chosen;
     BOOL changed = NO;
@@ -791,10 +793,10 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
         NSDictionary *query = request.URL.query.length ? queryParameters(request.URL.query) : nil;
         for (NSString *key in query) if (!routing[key]) routing[key] = query[key];
         minimum = minimumForBuy(routing, &track, &bundle);
-        chosen = versionForMinimum(minimum);
+        chosen = chosenVersionForMinimum(minimum);
         if (chosen.length) { version = chosen; build = buildForVersion(chosen); announceDownloadVersion(chosen); }
         recordInstallerAction([NSString stringWithFormat:@"%@ buy-route track=%@ bundle=%@ minimum=%@ chosen=%@ store=%@ bodyKeys=%@\n",
-            NSDate.date, track ?: @"?", bundle ?: @"?", minimum ?: @"?", chosen ?: @"(fallback)",
+            NSDate.date, track ?: @"?", bundle ?: @"?", minimum ?: @"?", chosen ?: @"(none)",
             version ?: @"-", [[body.allKeys sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@","]]);
     }
 #endif
@@ -967,9 +969,9 @@ static void hookStore(void) {
 // ------------------------------------------------------------------------------------------------- list of updates
 
 // appstored keeps the updates it was given, and tells Apple that those are installed. Apple then has nothing newer to send, and what it does not
-// send stays: after the version this phone reports changes (a credential was added or removed), updates for the other iOS version were offered for
-// good, however often the list was asked for. So the updates that wait are forgotten when the version that Apple is told has changed. Not those that
-// are being installed (another state), nor what was installed (1). (px86/Encore-Lite 0.5.7; the version changes here with the credentials.)
+// send stays: after the version appstored reports for update lists changes (for example from a list an older package saved), updates for the other
+// iOS version were offered for good, however often the list was asked for. So the updates that wait are forgotten when the version that Apple is
+// told has changed. Not those that are being installed (another state), nor what was installed (1). (px86/Encore-Lite 0.5.7.)
 static int forgetUpdates(const char *path) {
     sqlite3 *db = NULL; int forgotten = -1;
     if (sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK) {
@@ -1090,12 +1092,8 @@ static void recordInstallerAction(NSString *line) {
     }
 }
 static void reportState(const char *where) {
-    NSString *marker = ELFairPlayReadyMarkerPath(), *list = ELFairPlayCredentialListPath();
-    NSInteger markersRead = 0;
-    for (NSString *path in ELFairPlayReadyMarkerPaths()) if (access(path.fileSystemRepresentation, R_OK) == 0) markersRead++;
-    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d credentials=%d marker=%d markerRead=%d markersRead=%ld listRead=%d page=%@ store=%@ pagesHook=%d storeHook=%d uaHook=%d aaHook=%d devHook=%d ssHook=%d reqHook=%d mreqHook=%d bodyHook=%d purchaseHook=%d validationHook=%d os=%@\n",
-        NSDate.date, where, (int)getuid(), enabled(), ELFairPlayHasCredentials(), ELFairPlayReadyForInstaller(),
-        access(marker.fileSystemRepresentation, R_OK) == 0, (long)markersRead, access(list.fileSystemRepresentation, R_OK) == 0,
+    NSString *line = [NSString stringWithFormat:@"%@ %s uid=%d enabled=%d page=%@ store=%@ pagesHook=%d storeHook=%d uaHook=%d aaHook=%d devHook=%d ssHook=%d reqHook=%d mreqHook=%d bodyHook=%d purchaseHook=%d validationHook=%d os=%@\n",
+        NSDate.date, where, (int)getuid(), enabled(),
         pageVersion() ?: @"-", storeVersion() ?: @"-", sPagesHooked, sStoreHooked,
         sUserAgentHooked, sClientInfoHooked, sAppStoredDeviceHooked, sSSDeviceHooked, sRequestHeaderHooked,
         sMutableRequestHooked, sBuyBodyHooked, sPurchaseHooked, sValidationHooked,
@@ -1164,14 +1162,15 @@ static void hookTestFlight(void) {
 
 #ifdef ENCORE_IOS26
 // The App Store process itself also asks UIKit and Foundation how new the system is (the page script is not the only
-// check on iOS 17). While compatibility is on and a credential is saved, its own code sees the same 27.2.1 the buy
-// requests carry. It is the App Store process only; apps and other daemons are untouched.
+// check on iOS 17). Its own code sees the same 27.2.1 that the pages and the buy requests carry; hermes v5 is bundled,
+// so no saved FairPlay credential is needed (a signed-in App Store account is still required when encore-patch decrypts
+// a 26+ app). It is the App Store process only; apps and other daemons are untouched.
 static const NSOperatingSystemVersion appStoreOS = {27, 2, 1};
 static IMP realStoreOS, realStoreOSString, realStoreAtLeast, realStoreDeviceVersion;
 static BOOL appStoreReportsNewer(const void *caller) {
     Dl_info info;
     return caller && dladdr(caller, &info) && info.dli_fname && strstr(info.dli_fname, "/AppStore.app/") &&
-           ELFairPlayReadyForInstaller() && [pageVersion() isEqual:kNewestVersion];
+           [pageVersion() isEqual:kNewestVersion];
 }
 static NSOperatingSystemVersion appStoreVersion(id self, SEL cmd) {
     if (appStoreReportsNewer(__builtin_return_address(0))) return appStoreOS;

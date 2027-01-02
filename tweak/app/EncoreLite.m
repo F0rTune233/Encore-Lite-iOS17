@@ -4,8 +4,9 @@
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
 //   Apps                      those that need a newer iOS and what became of them, with Patch and Restore for each
 //   Live Log                  what encore-patch and its decryption helper write, as they write it
-//   Credentials               the gear at the top right lists and manages the FairPlay credentials that patching
-//                             uses to decrypt and patch apps automatically
+//   Credentials               the gear at the top right lists and manages the saved FairPlay credentials, which are only
+//                             for apps below iOS 26. iOS 26+ apps are decrypted automatically by the bundled hermes
+//                             decryptor, with the signed-in App Store account (the first use may need network)
 //   Stored Files              the App Store files that encore-patch keeps to restore an app, and its temporary folders
 //   Clear Logs                empties those logs
 //   Recent Crashes            what ended the listed apps, from the crash reports
@@ -171,8 +172,8 @@ static BOOL allowNetwork(void) {
 
 // ---- files as switches ------------------------------------------------------
 
-// App Store compatibility has no switch: the installer always chooses each app's store version. Only the marker that
-// lets a working app receive an update (the standard build) and the manual-updates marker are still files.
+// App Store compatibility has no switch: the installer always chooses each app's store version. Only the update
+// permission file (allowedFile, standard build) and the manual-updates marker are still files.
 static NSString *setSwitch(NSString *file, BOOL on) {
     if (on) return unlink(file.fileSystemRepresentation) && errno != ENOENT ? @(strerror(errno)) : nil;
     int fd = open(file.fileSystemRepresentation, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0644);
@@ -966,8 +967,14 @@ static NSString *stateStamp(NSString *path) {
     }
     NSMutableArray *found = [NSMutableArray array]; __block NSError *failed = nil; dispatch_group_t group = dispatch_group_create();
     // Whether an update needs a newer iOS is measured against the 18.7 update-list baseline: what the App Store's own
-    // list already offers needs no entry here. With a credential, iOS 26+ versions can be downloaded and adapted too.
-    const BOOL offers26 = ELFairPlayHasCredentials();
+    // list already offers needs no entry here. Apps needing iOS 26+ are offered only by the extended build: its bundled
+    // hermes decryptor handles them with the signed-in App Store account (the first use may need network), without a
+    // saved credential. The standard build cannot decrypt or install them.
+#ifdef ENCORE_IOS26
+    const BOOL offers26 = YES;
+#else
+    const BOOL offers26 = NO;
+#endif
     NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     config.timeoutIntervalForRequest = 15; config.timeoutIntervalForResource = 30;
     NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
@@ -1583,7 +1590,9 @@ static NSString *const kClear = @"logs";    // a request without an app
 
 // ---- credentials ----------------------------------------------------------------------------------------------
 // The gear at the top right lists and manages the 16-byte FairPlay credentials kept in FairPlayCredentials.h's list.
-// The root daemon (encore-patch) reads the same file and decrypts with the matching credential while it patches an app.
+// They are used only for apps below iOS 26: the root daemon (encore-patch) reads the same file and decrypts with the
+// matching credential while it patches such an app. iOS 26+ apps ignore the list: the bundled hermes decryptor decrypts
+// them with the signed-in App Store account, without any saved credential (the first use may need network).
 // Earlier builds kept one credential.bin in /private/var/tmp/encore-fairplay, or credential-retrieval left one in Documents.
 // While the list does not exist those files still decide (FairPlayCredentials.h); once credentials.plist exists, even as
 // an empty list, it is the truth, so removing the last credential cannot bring an old file back.
@@ -1595,7 +1604,6 @@ static void migrateLegacyCredential(void) {
             if (!ELFairPlayWriteCredentialList(legacy, &error)) NSLog(@"Encore Lite: could not migrate credential.bin: %@", error);
         }
     }
-    ELFairPlayUpdateReadyMarker();          // also for a list written by an earlier build without the marker
 }
 static NSString *fairplayTrimmed(id value) { return [text(value) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]; }
 static NSString *fairplayDisplayName(NSDictionary *entry, NSUInteger index) {
@@ -1631,7 +1639,7 @@ static NSData *credentialFromText(NSString *input) {
 }
 // ---- credential list ------------------------------------------------------------------------------------------
 // The gear on the Home screen opens this list. Every change is written through FairPlayCredentials.h, so
-// encore-patch and EncoreInstaller see it at once: they read the same credentials.plist.
+// encore-patch sees it at once: it reads the same credentials.plist for apps below iOS 26.
 
 @interface CredentialsController : UITableViewController <UIDocumentPickerDelegate>
 @end
@@ -1657,10 +1665,9 @@ static NSData *credentialFromText(NSString *input) {
     if (!(list == _credentials || [list isEqual:_credentials])) { _credentials = list; [self.tableView reloadData]; }
 }
 - (void)changed {
-    // The update list and the Home footer depend on whether a credential exists.
-    ask(@"encore-status", @"sync-ready");       // also refresh the copies installer processes can read (encore-patch)
+    // Saved credentials only matter for apps below iOS 26: the update list and what the Home screen offers do not depend
+    // on them. Observers reload the credentials list and redraw what they show.
     [NSNotificationCenter.defaultCenter postNotificationName:kCredentialsChanged object:nil];
-    [NewerVersions.shared load:YES];
 }
 - (void)tell:(NSString *)title because:(NSString *)message {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
@@ -1925,7 +1932,6 @@ static void presentCredentials(UIViewController *from) {
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     migrateLegacyCredential();              // an older credential.bin becomes the first entry of the list right away
-    ask(@"encore-status", @"sync-ready");    // App Store/appstored may read a marker from their own caches instead
     EncoreController *home = [EncoreController new], *help = [EncoreController new]; help.troubleshooting = YES;
     UINavigationController *first = [[UINavigationController alloc] initWithRootViewController:home];
     UINavigationController *second = [[UINavigationController alloc] initWithRootViewController:help];

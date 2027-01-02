@@ -1,13 +1,13 @@
 # Encore Lite for iOS 17.0 (Dopamine-RootHide)
 
 Encore Lite for iOS 17.0 runs App Store apps that require iOS 17.1–18 on a jailbroken iPhone or iPad with iOS 17.0.
-The experimental iOS 26+ path also downloads, decrypts and adapts apps that require iOS 26 or later; it needs a
-signed-in App Store account and network access on first use. The source is GPL-3.0; no Apple closed-source binaries
-are included.
+The experimental iOS 26+ path also downloads, decrypts and adapts apps that require iOS 26 or later, using the bundled
+hermes decryptor; it needs a signed-in App Store account and network access on first use. The source is GPL-3.0; no
+Apple closed-source binaries are included.
 
 ## Current build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.67** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.68** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. Page coverage is relative to the window safe area. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
@@ -19,7 +19,7 @@ system alarm on 17.0 and reports this explicitly.
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.67](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.67) is
+[v0.5.7-ios17.0-ios26.68](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.68) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 The companion AppSync Unified RootHide package is
@@ -27,6 +27,17 @@ The companion AppSync Unified RootHide package is
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.68
+
+- **Hermes is bundled; iOS 26+ no longer uses saved credentials.** The prebuilt hermes v5 decryptor now ships in the
+  package as `usr/libexec/encore-lite/hermes` (SHA-256 pinned; no runtime download). App Store routing, iOS 26+ update
+  offers and downloads no longer require a saved credential; hermes uses the App Store account signed in to the phone.
+  Saved 16-byte credentials remain only for apps below iOS 26.
+- Removed the legacy manual credential-decryption commands and IPA request endpoints, and the credential readiness
+  markers the installer used for the old gate. The credentials gear stays for apps below iOS 26. First use of hermes per
+  account still needs network for its Apple restore-image and account cache. See
+  [implementation and limitations](docs/IOS17.md#hermes-bundled-and-ios-26-credential-gate-removed-in-ios2668).
 
 ## What changed in ios26.67
 
@@ -154,15 +165,17 @@ remains available for rollback.
 - **Automatic patching.** The extended package runs `encore-patch auto`; App Store installs and updates are adapted in
   the background, usually within 20–60 seconds. If an app still shows as unpatched or fails, use **Patch** in Encore
   Lite. iOS 26+ patching is experimental and may need a manual retry.
-- **Credentials.** The gear at the top right manages 16-byte credentials and their optional labels and Apple IDs. They
-  stay on the phone and are never written to logs or exports. Patching tries the credential matching the app's Apple
-  ID first, then the others. iOS 26+ downloads need at least one saved credential.
+- **Credentials.** The gear at the top right manages 16-byte credentials and their optional labels and Apple IDs, for
+  apps below iOS 26. They stay on the phone and are never written to logs or exports. Patching tries the credential
+  matching the app's Apple ID first, then the others. iOS 26+ needs no saved credential: the bundled hermes decryptor
+  uses the App Store account signed in to the phone.
 - **Updates.** The App Store update list is fetched as iOS 18.7. A single-app download is reported as iOS 17.0, 18.7
-  or 27.2.1 according to the app's minimum iOS (27.2.1 only when a credential is saved). Normal updates appear in the
-  App Store's own Updates tab.
+  or 27.2.1 according to the app's minimum iOS; iOS 26+ versions use 27.2.1 and need no saved credential. Normal updates
+  appear in the App Store's own Updates tab.
 - **Apps You Can Update** is for updates that the iOS 18.7 update list cannot name. It reads every installed app,
   queries Apple's public lookup service by storefront, and lists newer versions whose minimum iOS is above 18.7.
-  Tap one to open the App Store page and update; iOS 26+ versions need a saved credential. Pull down to look again.
+  Tap one to open the App Store page and update; iOS 26+ versions are decrypted automatically with bundled hermes and
+  need no saved credential. Pull down to look again.
 - **Previous Versions** shows the versions replaced by updates of apps that need a newer iOS than the phone. The
   extended build records them from ios26.37 on. Earlier history was not recorded by ios26.36 and older, so it cannot
   be filled in retroactively.

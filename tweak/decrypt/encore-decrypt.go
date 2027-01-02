@@ -4,8 +4,9 @@
 // upstream Encore-Lite hermes v5 FairPlay decryptor. It packages the .app into
 // an IPA, runs hermes against it (reusing the device's StoreServices session, which
 // encore-patch supplies through the HERMES_TOKEN/HERMES_DSID/HERMES_STOREFRONT
-// environment), and extracts the decrypted app back out. hermes itself is fetched on
-// demand (HERMES_URL) and cached (HERMES_BIN) so it is not bundled in the package.
+// environment), and extracts the decrypted app back out. hermes is bundled in the
+// package beside this wrapper as usr/libexec/encore-lite/hermes and encore-patch
+// names it in HERMES_BIN; nothing is downloaded at runtime.
 package main
 
 /*
@@ -19,25 +20,15 @@ import "C"
 
 import (
 	"archive/zip"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
-	"time"
 )
-
-// hermesResult is what ensureHermes found, handed back to main while it packs the app.
-type hermesResult struct {
-	path string
-	err  error
-}
 
 func main() {
 	if len(os.Args) != 3 {
@@ -53,21 +44,15 @@ func main() {
 	defer os.Remove(decIPA)
 
 	fmt.Println("encore-decrypt: packaging", appName)
-	// A first run downloads hermes, which takes longer than packing the app and needs nothing from it: do both at once.
-	hermesReady := make(chan hermesResult, 1)
-	go func() {
-		path, err := ensureHermes()
-		hermesReady <- hermesResult{path: path, err: err}
-	}()
+	hermes, err := bundledHermes()
+	if err != nil {
+		fatal("hermes: %v", err)
+	}
 	if err := packIPA(appPath, tmpIPA); err != nil {
 		fatal("package: %v", err)
 	}
-	hermes := <-hermesReady
-	if hermes.err != nil {
-		fatal("hermes: %v", hermes.err)
-	}
 	fmt.Println("encore-decrypt: decrypting with hermes")
-	cmd := exec.Command(hermes.path, "-o", decIPA, tmpIPA)
+	cmd := exec.Command(hermes, "-o", decIPA, tmpIPA)
 	cmd.Env = os.Environ() // HERMES_TOKEN / HERMES_DSID / HERMES_STOREFRONT set by encore-patch
 	var said tail
 	cmd.Stdout, cmd.Stderr = os.Stdout, io.MultiWriter(os.Stderr, &said)
@@ -194,88 +179,25 @@ func copyMember(f *zip.File, target string) error {
 	return err
 }
 
-// ensureHermes returns the cached hermes path (HERMES_BIN), downloading it from
-// HERMES_URL on first use. The hosted binary is already signed with its JIT
-// entitlements, so no on-device signing is needed.
-func ensureHermes() (string, error) {
+// bundledHermes returns the prebuilt hermes binary named by HERMES_BIN, which
+// encore-patch sets to the copy shipped beside this wrapper. The package verifies
+// its digest and ships it with upstream's own code signature, so it is run as is.
+func bundledHermes() (string, error) {
 	bin := os.Getenv("HERMES_BIN")
 	if bin == "" {
 		return "", fmt.Errorf("HERMES_BIN is not set")
 	}
-	want := os.Getenv("HERMES_SHA256")
-	have, err := digestOf(bin)
-	if err == nil && (want == "" || strings.EqualFold(want, have)) {
-		return bin, nil
-	}
-	// An older hermes is there: it is better than none if the new one cannot be had.
-	older := err == nil
-	for attempt := 0; ; attempt++ {
-		if err = download(bin, want); err == nil {
-			return bin, nil
+	info, err := os.Stat(bin)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("bundled hermes is missing at %s", bin)
 		}
-		if attempt == 2 {
-			break
-		}
-		time.Sleep(time.Duration(attempt+1) * 2 * time.Second)
+		return "", fmt.Errorf("bundled hermes at %s: %w", bin, err)
 	}
-	if older {
-		fmt.Println("encore-decrypt: keeping the older hermes:", err)
-		return bin, nil
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("bundled hermes at %s is not a regular file", bin)
 	}
-	return "", err
-}
-
-func digestOf(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	hasher := sha256.New()
-	if n, err := io.Copy(hasher, file); err != nil || n == 0 {
-		return "", fmt.Errorf("%s cannot be read", path)
-	}
-	return hex.EncodeToString(hasher.Sum(nil)), nil
-}
-
-func download(bin, want string) error {
-	url := os.Getenv("HERMES_URL")
-	if url == "" {
-		return fmt.Errorf("hermes is not installed and HERMES_URL is not set")
-	}
-	fmt.Println("encore-decrypt: downloading hermes from", url)
-	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
-		return err
-	}
-	client := &http.Client{Timeout: 10 * time.Minute}
-	resp, err := client.Get(url)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download hermes: HTTP %d", resp.StatusCode)
-	}
-	tmp := bin + ".part"
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
-	if err != nil {
-		return err
-	}
-	hasher := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(out, hasher), resp.Body); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
-	}
-	out.Close()
-	if want != "" && !strings.EqualFold(want, hex.EncodeToString(hasher.Sum(nil))) {
-		os.Remove(tmp)
-		return fmt.Errorf("hermes download failed checksum")
-	}
-	if err := os.Rename(tmp, bin); err != nil {
-		return err
-	}
-	return nil
+	return bin, nil
 }
 
 // tail keeps the end of what hermes says on stderr.

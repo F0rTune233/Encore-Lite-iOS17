@@ -263,7 +263,6 @@ jobs:
           set -euo pipefail
           xcrun clang -fobjc-arc -Wall -Werror -framework Foundation -lsqlite3 \
             -DENCORE_SYSTEM=17 -DENCORE_IOS26 \
-            -DENCORE_FAIRPLAY_FOLDER="\"$RUNNER_TEMP/encore-fairplay-storeversion\"" \
             tweak/tests/StoreVersion.m -o "$RUNNER_TEMP/StoreVersion"
           "$RUNNER_TEMP/StoreVersion"
 

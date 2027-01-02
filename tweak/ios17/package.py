@@ -8,7 +8,10 @@ The install hook, the patcher with its decryption helpers and libraries, the con
 runs `encore-patch auto`, so App Store installs and updates are adapted like the package for iOS 18; the regular iOS 17 build runs
 `encore-patch requests`, which only does what the control app asks for. No hook in SpringBoard.
 
-The v5 (iOS 26/27) decryptor wrapper is cross-compiled for the phone with Go and cgo (decrypt_v5); hermes itself is not in the package."""
+The v5 (iOS 26/27) decryptor is the wrapper cross-compiled for the phone with Go and cgo
+(decrypt_v5), plus the prebuilt hermes binary bundled beside it as
+usr/libexec/encore-lite/hermes. hermes is copied verbatim, with upstream's own signature,
+after its SHA-256 is checked against HERMES_SHA256 below."""
 import hashlib
 import os
 import plistlib
@@ -31,7 +34,9 @@ SDK = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'],
 ROOTHIDE = '--roothide' in sys.argv
 RELEASE = '--release' in sys.argv
 IOS26 = '--ios26' in sys.argv
-IOS26_REVISION = 67
+IOS26_REVISION = 68
+HERMES = ROOT / 'third_party/hermes/hermes-arm64-3'
+HERMES_SHA256 = 'a06ec2cd4f461cfaca462542a2c9094f7c62883a4a3960b97b351de233727d82'
 BASE_VERSION = re.search(r'^Version: ([0-9.]+)-ios', (HERE / 'package/control').read_text(), re.M)[1]
 IOS = ['-target', 'arm64-apple-ios17.0', '-isysroot', SDK, '-O2', '-DENCORE_SYSTEM=17', *(['-DENCORE_IOS26'] if IOS26 else [])]
 CHOSEN = tuple(a for a in sys.argv[1:] if a not in ('--roothide', '--release', '--ios26'))
@@ -81,6 +86,15 @@ def decrypt_v5():                # the v5 (iOS 26/27) decryptor wrapper: Go + cg
     run('go', 'build', '-trimpath', '-ldflags', '-s -w', '-o', out, source, env=env, cwd=source.parent)
     run('ldid', '-S%s' % (ROOT / 'tweak/decrypt/entitlements.plist'), out)
     return out
+
+
+def hermes_binary():             # the prebuilt v5 decryptor: upstream's binary, copied verbatim and not re-signed
+    if not HERMES.is_file():
+        sys.exit('%s: bundled hermes is missing' % HERMES.relative_to(ROOT))
+    digest = hashlib.sha256(HERMES.read_bytes()).hexdigest()
+    if digest != HERMES_SHA256:
+        sys.exit('%s: SHA-256 %s does not match the pinned %s' % (HERMES.relative_to(ROOT), digest, HERMES_SHA256))
+    return HERMES
 
 
 def widget():                   # shims/widget-memory: the memory limit of third-party widget extensions
@@ -143,6 +157,7 @@ def library(path, name):
 
 
 def main():
+    hermes = hermes_binary()
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
     with ThreadPoolExecutor() as pool:
@@ -166,6 +181,7 @@ def main():
         'usr/bin/encore-patch': (patch, 0o755),
         'usr/libexec/encore-lite/decrypt': (helper, 0o755),
         'usr/libexec/encore-lite/encore-decrypt': (wrapper, 0o755),
+        'usr/libexec/encore-lite/hermes': (hermes, 0o755),
         'usr/libexec/encore-lite/widget-memory': (widgets, 0o755),
         **libraries, **texts,
         TWEAKS + 'EncoreInstaller.dylib': (hook, 0o755),
@@ -188,7 +204,12 @@ def main():
         KeepAlive=True, ProcessType='Interactive', EnablePressuredExit=False,
         EnvironmentVariables={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'})), 0o644)
     if ROOTHIDE: assert not any(b'/var/jb' in data[n][0] for n in data if n.endswith('.plist')), 'a path of a rootless jailbreak'
-    for name, (content, _mode) in data.items(): assert b'/Users/' not in content, 'a path of this computer in ' + name
+    # hermes is upstream's prebuilt binary, copied byte for byte: its strings keep the
+    # paths it was built at, which include /Users/. It is the only file allowed to.
+    for name, (content, _mode) in data.items():
+        if name == JB + 'usr/libexec/encore-lite/hermes':
+            continue
+        assert b'/Users/' not in content, 'a path of this computer in ' + name
     fill = lambda name: (HERE / 'package' / name).read_text().replace('@ROOT@', PREFIX).replace('@SYSTEM@', SYSTEM).replace('@ARCHITECTURE@', ARCHITECTURE)
     control_ = fill('control').rstrip('\n') + '\nInstalled-Size: %d\n' % (sum(len(d) for d, _ in data.values()) // 1024)
     meta = {'control': (control_.encode(), 0o644),

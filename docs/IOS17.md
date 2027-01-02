@@ -3,8 +3,9 @@
 `dev.px86.encore-lite17` runs App Store apps that require up to iOS 18 on iOS 17.0 with RootHide (`iphoneos-arm64e`).
 The package contains only the iOS 17.0 compatibility library; only iOS 17.0 is supported (see
 [Current release and support](#current-release-and-support)).
-With a saved credential the extended package also downloads, decrypts and patches apps that require iOS 26 or later
-(experimental; see [iOS 26+ compatibility](#ios-26-compatibility-experimental)).
+The extended package also downloads, decrypts and patches apps that require iOS 26 or later using the bundled hermes
+decryptor (experimental; see [iOS 26+ compatibility](#ios-26-compatibility-experimental)). iOS 26+ needs no saved
+credential; when hermes decrypts an app, the App Store account signed in to the phone is used.
 For installation and day-to-day use, see [README-iOS17.md](../README-iOS17.md).
 
 It shares the installer hook, the patcher and the control app with the package for iOS 16 ([TWEAK.md](TWEAK.md) describes
@@ -17,16 +18,16 @@ AppSync Unified is installed. On RootHide, enable Tweak Injection for the apps t
 
 ## Current release and support
 
-The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.64_iphoneos-arm64e.deb`.
-Its control app reports 0.5.7, build 64. GitHub Actions artifacts are separate from tagged releases.
+The current release package is `dev.px86.encore-lite17_0.5.7-ios17.0-ios26.68_iphoneos-arm64e.deb`.
+Its control app reports 0.5.7, build 68. GitHub Actions artifacts are separate from tagged releases.
 
-The latest tagged release is [v0.5.7-ios17.0-ios26.64](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.64).
+The latest tagged release is [v0.5.7-ios17.0-ios26.68](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.68).
 The companion AppSync Unified RootHide release is
 [appsync-v118.0-ios17-roothide2](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/appsync-v118.0-ios17-roothide2).
 
 - The artifact contains `usr/lib/encore-lite/17.0` only and is intended for **iOS 17.0** with RootHide
   (`iphoneos-arm64e`). Other iOS versions are not supported.
-- The previous release, `ios26.63`, remains on the release page for rollback.
+- The previous release, `ios26.67`, remains on the release page for rollback.
 
 ## Extended branch and upstream 0.5.x
 
@@ -34,7 +35,27 @@ This branch retains the separate `dev.px86.encore-lite17` package. The extended 
 The [upstream 0.5.7 package](https://github.com/px86-dev/Encore-Lite/blob/299a9d6605dbff9cf04c24a26c7b33092bcaa374/tweak/package/control)
 replaces the separate package. Keep only one installed.
 
+### Hermes bundled and iOS 26+ credential gate removed in ios26.68
+
+- **hermes is bundled.** The prebuilt hermes v5 decryptor is now packaged as `usr/libexec/encore-lite/hermes` (about
+  18.7 MB, installed 0755) instead of being downloaded at runtime. `tweak/ios17/package.py` checks
+  `third_party/hermes/hermes-arm64-3` against the pinned SHA-256 before packaging; the binary is copied verbatim with
+  its own signature. The wrapper starts no download. First use per App Store account still needs network for hermes'
+  Apple restore-image and account cache.
+- **No saved credential is needed for iOS 26+.** The installer no longer checks the saved 16-byte credentials for its
+  iOS 26+ routing. The extended build reports 27.2.1 / 24B156 on App Store pages and routes each purchase or download
+  to 17.0, 18.7 or 27.2.1 by the app's minimum (unknown minimum: 27.2.1; above 27.2.1: not routed). Store daemons keep
+  the 18.7 / 22H20 baseline for update lists, and **Apps You Can Update** now offers iOS 26+ updates without requiring
+  a saved credential.
+- **Old iOS 26+ credential machinery removed.** The legacy manual `decrypt-ipa` / `decrypt-app` commands, the
+  `fairplay-ipa` / `fairplay-decrypt` request endpoints, the `fairplay-apps.plist` list, the `encore-fairplay.ready`
+  markers and the `sync-ready` request are gone. The credentials gear and the offline credential engine remain for apps
+  **below iOS 26**; their SINF preflight and fallback decrypt helper are unchanged.
+
 ### v5 FairPlay via hermes in ios26.64
+
+**Update (ios26.68):** hermes is now bundled and the installer no longer requires a saved credential for iOS 26+.
+The paragraphs below describe the `.64` integration history.
 
 New App Store downloads of apps whose minimum is iOS 26 or later can use v5 FairPlay key material. The 16-byte offline
 credential route reports this as `credential does not match this app's Apple ID`, and the old helper cannot open it on
@@ -200,14 +221,14 @@ still used the 18.7 baseline (or the real OS), so Apple could reject a newer-iOS
   `appstored` also announces the chosen version over Darwin notify so the other store daemons use it for the following
   download.
 - A minimum is read from the purchase or request when present, otherwise from the process-cached
-  `itunes.apple.com/lookup` answer. If the lookup gives no answer, a saved credential falls back to 27.2.1; without
-  one, the 18.7 baseline stays. The credential is still required for the 26+ download and patch.
+  `itunes.apple.com/lookup` answer. If the lookup gives no answer, the request falls back to 27.2.1 (in `.55` this
+  fallback required a saved credential; since `.68` hermes is bundled and no saved credential is required).
 - Diagnostics: status lines add `mreqHook`, `bodyHook` and `purchaseHook`; the action log adds
   `purchase-route track=... bundle=... minimum=... chosen=...` and `buy-route(header|body) ...`. If a download is
   still refused, these lines together with `install-check` distinguish a purchase refusal from install validation.
 
 The offline tests cover purchase objects (properties and dictionaries), the StoreServices headers and body,
-`Content-Length`, and the credential/no-credential choices. CI cannot verify Apple's server response; a device run is
+`Content-Length`, and the per-minimum routing choices. CI cannot verify Apple's server response; a device run is
 still needed.
 
 ### iOS 26 interface review in ios26.54
@@ -446,8 +467,8 @@ Only iOS 17.0 is supported; the report below is for an earlier 17.0 build.
 
 That an app opens does not say that all of it works. Known problems: Airalo ends itself in its payment library, ChatGPT's widget exceeds
 the memory limit, and features that need a whole framework of iOS 18, such as Vision's new requests, are not there.
-Apps that require iOS 26 can be downloaded, decrypted and patched when a credential is saved (below); features that need iOS 26 frameworks
-which were not backported may still be missing.
+Apps that require iOS 26 can be downloaded, decrypted and patched with the bundled hermes decryptor (below); no saved
+credential is needed. Features that need iOS 26 frameworks which were not backported may still be missing.
 
 ## Changes since 0.4.15-ios17.0-ios26.36
 
@@ -488,9 +509,10 @@ Released as [ios26.36](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/
   arrives or a request is made, so App Store installs and updates are patched without opening the control app, as in the
   package for iOS 18. The regular iOS 17 package keeps `encore-patch requests`, which only does what the control app asks
   for. There is no hook in SpringBoard or CommCenter.
-- **App updates are installed and then adapted.** The App Store offers versions for iOS 18 (and iOS 26 while a credential is
-  saved) also for installed apps; the extended build lets those updates install and `encore-patch` adapts them afterwards,
-  as the package for iOS 18 does. The standard iOS 17 build keeps its update hold and `/private/var/tmp/encore-update.<bundle id>`
+- **App updates are installed and then adapted.** The App Store offers versions for iOS 18 and iOS 26+ (the extended build
+  uses bundled hermes for 26+ and needs no saved credential) also for installed apps; the extended build lets those
+  updates install and `encore-patch` adapts them afterwards, as the package for iOS 18 does. The standard iOS 17 build keeps
+  its update hold and `/private/var/tmp/encore-update.<bundle id>`
   markers. `Apps You Can Update` checks every installed app with Apple's public lookup service (`itunes.apple.com/lookup`)
   and lists the versions that need more than the iOS 18.7 update-list baseline; the App Store's own update list cannot
   name those, because it is also fetched as iOS 18.7.
@@ -519,18 +541,19 @@ Released as [ios26.36](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/
 - **The control app gets permission for the network.** iPhones made for mainland China ask for each app, but may not ask for one that a
   jailbreak installed. `encore-patch network` allows it once, on those iPhones only; `encore-patch network always` does it on any.
   This has not been tried on such an iPhone.
-- decrypt.day downloads are no longer included; the local-decryption row and the Decrypt tab were removed in ios26.27, so credentials
-  are managed from the gear and decryption happens automatically during Patch. Exporting an app as an IPA,
+- decrypt.day downloads are no longer included; the local-decryption row and the Decrypt tab were removed in ios26.27, so
+  saved credentials are managed from the gear for apps below iOS 26, and decryption happens automatically during Patch
+  (bundled hermes for iOS 26+). Exporting an app as an IPA,
   TestFlight betas, and the App Store page without its "Requires iOS" banner are for iOS 16 only.
 
 ## Update list and previous versions
 
 **Compatibility is always on.** There is no switch in the iOS 17 builds. The App Store update list is fetched as
 iOS 18.7 / 22H20. In the extended build a single-app download is reported as iOS 17.0 / 21A329 (minimum at most 17.0),
-iOS 18.7 / 22H20 (minimum up to 18.7), or iOS 27.2.1 / 24B156 (minimum 26 or later, only when a credential is ready);
-the standard iOS 17 build reports up to 18.7. In the extended build, App Store page scripts see 27.2.1 when a credential
-is ready, 18.7 otherwise. An old `/private/var/tmp/encore-installer.off` file is ignored and removed at install. The
-credential manager is unaffected.
+iOS 18.7 / 22H20 (minimum up to 18.7), or iOS 27.2.1 / 24B156 (minimum 26 or later). No saved credential is needed for
+the 26+ route: hermes is bundled. The standard iOS 17 build reports up to 18.7. In the extended build, App Store page
+scripts and the App Store's own OS checks always see 27.2.1. An old `/private/var/tmp/encore-installer.off` file is
+ignored and removed at install. The credential manager is unchanged and still serves apps below iOS 26.
 
 The same per-app version is applied to `appstored`'s `PurchaseService` and StoreServices buy request, so the purchase,
 the download and install validation agree (see [App Store purchase routing in ios26.55](#app-store-purchase-routing-in-ios2655)).
@@ -539,9 +562,10 @@ the download and install validation agree (see [App Store purchase routing in io
 `installed-apps.plist` (bundle ID, name, installed version, minimum iOS, App Store item ID, storefront). The control app
 groups them by storefront, asks Apple's public lookup service (`itunes.apple.com/lookup`) in batches of up to 50, and
 lists an app only when the lookup version is newer than installed and its minimum iOS is above 18.7. Versions with a
-minimum of 26 or later additionally need a saved credential. Apps that need no patch are checked too, but remain out
-of the Apps lists. Normal updates (minimum 18.7 or lower) are handled by the App Store's own update list; **Apps You Can
-Update** is for the versions that list cannot name. If no installed app has such an update, the list is empty.
+minimum of 26 or later are offered too (no saved credential is needed); hermes decrypts them after installation. Apps
+that need no patch are checked too, but remain out of the Apps lists. Normal updates (minimum 18.7 or lower) are handled
+by the App Store's own update list; **Apps You Can Update** is for the versions that list cannot name. If no installed
+app has such an update, the list is empty.
 
 **Previous Versions.** `versions.plist` keeps each app's installed version and, for apps that need a later iOS than the
 phone, the versions it replaced. In the extended build `encore-patch auto` calls `noteVersions()` on every pass; before
@@ -561,36 +585,31 @@ follows the app's original minimum iOS:
   It supports encrypted arm64 Mach-O slices in the layouts used by those apps and falls back to the original decrypt
   helper when a credential does not decode the app.
 - **iOS 26 or 27:** these apps use v5 FairPlay and are decrypted by hermes through
-  `usr/libexec/encore-lite/encore-decrypt`. The 16-byte credential route and the old helper are not tried. hermes needs
-  a signed-in App Store account, and its first use downloads the hosted hermes binary (about 18.7 MB, SHA-256 pinned) and
-  prepares an account cache: upstream reports about 7 minutes for the first app and about 1 minute for later ones.
-  This path is experimental: some apps, libraries or networks may still be unsupported. See
+  `usr/libexec/encore-lite/encore-decrypt`. The 16-byte credential route and the old helper are not tried, and no saved
+  credential is needed. hermes is bundled in the package as `usr/libexec/encore-lite/hermes` (about 18.7 MB, SHA-256
+  pinned at package build time); the wrapper does not download it. A signed-in App Store account is required. First use
+  per account still needs network for hermes' Apple restore-image preparation and account cache: upstream reports about
+  7 minutes for the first app and about 1 minute for later ones. This path is experimental: some apps, libraries or
+  networks may still be unsupported. See
   [v5 FairPlay via hermes](#v5-fairplay-via-hermes-in-ios2664).
 
-The 16-byte credential belongs to the Apple ID that bought the apps. The gear at the top right of the home tab opens the
-credential manager. Add a credential by pasting its 32 hex characters (Base64 of 16 bytes is also accepted) or by
-choosing a `credential.bin` file; an optional label and Apple ID can be given to each. The list lives in a private
-folder under `/private/var/tmp` (folder mode 0700, file mode 0600, owner `mobile`). On launch a single old `credential.bin` left in the earlier
-locations is migrated into the list. An existing list, even an empty one, hides those older copies, so deleting the last
-credential in the manager sticks. The full credential is never shown, written to the logs or included in an exported log
-archive; only a short fingerprint is displayed.
-Because the App Store, appstored and installd processes may not be able to read that owner-only list, the control app also
-keeps a secret-free readiness marker (`1` while a credential is saved); the installer uses it only as a fallback and never
-exposes the credential itself.
+The 16-byte credential belongs to the Apple ID that bought the apps, and is used only for apps below iOS 26. The gear at
+the top right of the home tab opens the credential manager. Add a credential by pasting its 32 hex characters (Base64 of
+16 bytes is also accepted) or by choosing a `credential.bin` file; an optional label and Apple ID can be given to each.
+The list lives in a private folder under `/private/var/tmp` (folder mode 0700, file mode 0600, owner `mobile`). On launch
+a single old `credential.bin` left in the earlier locations is migrated into the list. An existing list, even an empty
+one, hides those older copies, so deleting the last credential in the manager sticks. The full credential is never shown,
+written to the logs or included in an exported log archive; only a short fingerprint is displayed.
 
 For apps below iOS 26, when a credential is saved, `encore-patch` reads the Apple ID from the installed app's
 `iTunesMetadata.plist` and tries the credentials that name it first, then every other one, each on a fresh copy. A cheap
 main-SINF preflight skips the copy for a credential that cannot decode the license. If none opens the app, the original
-decrypt helper is tried as before. A requested IPA job can name one credential id in `job.plist` to try first; without
-one, every saved credential is tried. Apps for iOS 26 or 27 use hermes instead; the saved 16-byte credential is still
-used by the installer and App Store routing to obtain those downloads, but the hermes step uses the signed-in App Store
-account session.
+decrypt helper is tried as before. Apps for iOS 26 or 27 use hermes instead and do not consult the saved credential list;
+the installer and App Store routing no longer require a saved credential for them either.
 
-The control app no longer has a Decrypt tab: decrypting an installed app or a chosen IPA by hand in the app was removed in
-ios26.27. The daemon and command line still offer manual decryption for an installed app or an IPA; the normal workflow is
-to install an iOS 26+ app from the App Store and let Patch (or the automatic adaptation pass) decrypt and adapt it.
-The manual `decrypt-ipa`/`decrypt-app` commands still use the offline credential engine; the hermes v5 path is used by
-Patch and the automatic adaptation pass for iOS 26+ apps.
+The control app has no Decrypt tab (removed in ios26.27), and ios26.68 removed the old manual `decrypt-ipa`/`decrypt-app`
+commands and the FairPlay IPA request endpoints. Decryption happens automatically during Patch (or the automatic
+adaptation pass): install an iOS 26+ app from the App Store and let Encore Lite decrypt and adapt it.
 
 For iOS 26+ apps installed from the App Store, hermes decrypts the installed copy and `encore-patch` then adapts it on
 iOS 17. If hermes cannot run (no App Store account is signed in, the app was bought with another account, the network
@@ -627,6 +646,9 @@ Then run the two build commands above. `reference.py` writes `build/ios17/ref/17
 `build/ios17/dev.px86.encore-lite17_<version>_iphoneos-arm64e.deb`. The `ios26.N` suffix is set in
 `tweak/ios17/package.py`; the base version is in `tweak/ios17/package/control`. On pushes to `main` that change build
 inputs, the GitHub workflow builds both the standalone runtime and the `.deb`; documentation-only pushes are skipped.
+The workflow does not rebuild or re-sign hermes: `package.py` verifies `third_party/hermes/hermes-arm64-3` against
+`HERMES_SHA256` and copies the prebuilt binary into the package at `usr/libexec/encore-lite/hermes`. The Go-built
+`encore-decrypt` wrapper is separate and is built by the same package step.
 
 `build_compat.py` compiles the shims this repository has for iOS 16 together with [tweak/ios17/compat](../tweak/ios17/compat), and exports
 what the SDK or iOS 18.6 has and the system lacks. `salvage.py` and `without_dups.py` leave out declarations the system has.

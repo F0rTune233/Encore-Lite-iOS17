@@ -1,10 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,34 +25,32 @@ func TestReason(t *testing.T) {
 	}
 }
 
-func TestEnsureHermes(t *testing.T) {
-	asked, broken := 0, 1
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if asked++; asked <= broken {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		w.Write([]byte("new"))
-	}))
-	defer server.Close()
-	sum := sha256.Sum256([]byte("new"))
-	bin := filepath.Join(t.TempDir(), "lib/hermes")
-	t.Setenv("HERMES_BIN", bin)
-	t.Setenv("HERMES_URL", server.URL)
-	t.Setenv("HERMES_SHA256", hex.EncodeToString(sum[:]))
-	check := func(what, content string, times int) {
-		t.Helper()
-		_, err := ensureHermes()
-		data, _ := os.ReadFile(bin)
-		if err != nil || string(data) != content || asked != times {
-			t.Fatalf("%s: %v, %q, asked %d times", what, err, data, asked)
-		}
+func TestBundledHermes(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "hermes")
+	if err := os.WriteFile(bin, []byte("prebuilt"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	check("a failed download is tried again", "new", 2)
-	check("nothing is downloaded twice", "new", 2)
-	os.WriteFile(bin, []byte("old"), 0o755)
-	check("an older one is replaced", "new", 3)
-	os.WriteFile(bin, []byte("old"), 0o755)
-	broken = 100
-	check("an older one is kept if there is no new one", "old", 6)
+	for _, test := range []struct {
+		name, path, wantErr string
+	}{
+		{"missing environment variable", "", "HERMES_BIN is not set"},
+		{"missing file", filepath.Join(dir, "absent"), "missing at"},
+		{"directory", dir, "not a regular file"},
+		{"regular file", bin, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("HERMES_BIN", test.path)
+			got, err := bundledHermes()
+			if test.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantErr) || got != "" {
+					t.Fatalf("bundledHermes() = %q, %v; want error containing %q", got, err, test.wantErr)
+				}
+				return
+			}
+			if err != nil || got != bin {
+				t.Fatalf("bundledHermes() = %q, %v; want %q", got, err, bin)
+			}
+		})
+	}
 }

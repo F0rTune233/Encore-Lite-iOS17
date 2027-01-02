@@ -124,7 +124,7 @@
 "apps17to18" = "iOS 17.1–18 Apps";
 "apps26" = "iOS 26+ Apps";
 "newer.row" = "Apps You Can Update";
-"newer.hint" = "Updates whose latest version needs a newer iOS than the update-list baseline (iOS 18.7), found by checking every installed app with Apple's public lookup service. Tap one to start the update; iOS 26 downloads need a saved credential.";
+"newer.hint" = "Updates whose latest version needs a newer iOS than the update-list baseline (iOS 18.7), found by checking every installed app with Apple's public lookup service. Tap one to start the update; iOS 26+ versions are decrypted automatically by the built-in hermes decryptor and need no saved credential: stay signed in to the App Store (the first use may need network). Saved credentials are only for apps below iOS 26.";
 "newer.header" = "Latest version needs a newer iOS";
 "newer.footer" = "Tap an app to start its update now. Normal updates are fetched as iOS 18.7 and install automatically; this list handles the versions that need a newer iOS. It is checked with Apple's public lookup service; pull down to look again.";
 "newer.loading" = "Checking…";
@@ -137,7 +137,7 @@
 "newer.open" = "Open App Store";
 "newer.needs" = "%@ → %@, needs iOS %@";
 "newer.minimum27" = "This version requires iOS 27 or later. It may fail at launch because some required system APIs are missing. Consider keeping your current version.";
-"newer.warning" = "You have version %@.\nThe new version is %@ and needs iOS %@.\n\n1. Tap Update in the App Store.\n2. Wait a moment: Encore Lite decrypts the new version with the matching saved credential and patches it automatically. If it still shows as unpatched, come back here and tap Patch. It may not open before that.\n\nNot every app works after patching. The version you have now is noted under Previous Versions.";
+"newer.warning" = "You have version %@.\nThe new version is %@ and needs iOS %@.\n\n1. Tap Update in the App Store.\n2. Wait a moment: Encore Lite decrypts the new version automatically with the built-in hermes decryptor and patches it. iOS 26+ apps need no saved credential: just stay signed in to the App Store, and keep a network connection the first time. If it still shows as unpatched, come back here and tap Patch. It may not open before that.\n\nNot every app works after patching. The version you have now is noted under Previous Versions.";
 "versions" = "Previous Versions";
 "versions.id" = "%@ (version ID %@)";
 "versions.row" = "%@ → %@, %@";
@@ -150,7 +150,7 @@
 "cred.title" = "Credentials";
 "cred.section" = "Saved Credentials (%lu)";
 "cred.empty" = "No credentials yet";
-"cred.empty.detail" = "Tap Add Credential below to import a 16-byte credential.";
+"cred.empty.detail" = "Tap Add Credential below to import a 16-byte credential. Saved credentials are only used for apps below iOS 26.";
 "cred.defaultName" = "Credential %lu";
 "cred.created" = "Added %@";
 "cred.fingerprint" = "ID %@";
@@ -163,7 +163,7 @@
 "cred.add.file" = "Choose File…";
 "cred.next" = "Next";
 "cred.add.details.title" = "Credential Details";
-"cred.add.details" = "Optionally name this credential and enter the Apple ID it belongs to. The Apple ID lets patching choose the right credential automatically.";
+"cred.add.details" = "Optionally name this credential and enter the Apple ID it belongs to. For apps below iOS 26, the Apple ID lets patching choose the right credential automatically.";
 "cred.add.details.duplicate" = "This credential is already saved. Saving updates the name and Apple ID of that entry.";
 "cred.label.placeholder" = "Name (optional)";
 "cred.appleid.placeholder" = "Apple ID (optional)";
@@ -173,5 +173,5 @@
 "cred.edit.message" = "The 16-byte credential itself is not changed.";
 "cred.delete" = "Delete";
 "cred.delete.title" = "Delete Credential?";
-"cred.delete.message" = "“%@” will be removed from this phone. Without any credential, the App Store is told iOS 18.7 and iOS 26 apps are not offered or decrypted automatically.";
-"cred.footer" = "Credentials are stored only on this phone and are never written to logs or exports. When patching, Encore Lite first tries the credential matching an installed app’s Apple ID in its App Store metadata, then the others, and decrypts automatically. With at least one credential saved, iOS 26 apps can be downloaded and patched automatically.";
+"cred.delete.message" = "“%@” will be removed from this phone. Saved credentials are only used for apps below iOS 26; iOS 26+ apps are decrypted automatically by the built-in hermes decryptor, so deleting all credentials does not affect them.";
+"cred.footer" = "Saved credentials are only used for apps below iOS 26. They are stored only on this phone and never written to logs or exports; when patching such an app, Encore Lite first tries the credential matching the app’s Apple ID in its App Store metadata, then the others, and decrypts automatically. iOS 26+ apps need no saved credential: the built-in hermes decryptor decrypts them automatically with the App Store account signed in (the first use may need network), and deleting all credentials does not affect them.";

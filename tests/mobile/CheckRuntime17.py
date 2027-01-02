@@ -4,6 +4,9 @@ Pass a dylib or .deb and either reference.py's have.txt or CI's ios17.0.idx.
 Reject missing imports of either strength. The only permitted weak references
 outside the target are reviewed Swift protocol entries absent from iOS 17.
 A default witness may remain weak only with its absent requirement.
+
+The prebuilt hermes binary in the package is checked by its pinned SHA-256 and
+Mach-O shape instead: it is a thin arm64 iOS executable targeting iOS 13.0.
 """
 import hashlib
 import io
@@ -41,6 +44,12 @@ METADATA_ONLY = {
     # AssociatedWitness17.c looks up AppContext from the concrete conformance.
     '_$s10AppContext0A7Intents19CameraCaptureIntentPTl',
 }
+
+# hermes is upstream's prebuilt decryptor: it targets iOS 13.0 and carries its own
+# code signature and imports. Its exact bytes are pinned, so check the digest and
+# the Mach-O shape rather than the iOS 17.0 minos and import rules.
+HERMES = 'usr/libexec/encore-lite/hermes'
+HERMES_SHA256 = 'a06ec2cd4f461cfaca462542a2c9094f7c62883a4a3960b97b351de233727d82'
 
 
 def check_optional(optional, runtime):
@@ -120,6 +129,23 @@ def data_archive(path):
     raise ValueError('Missing data.tar.xz')
 
 
+def verify_hermes(data):
+    if hashlib.sha256(data).hexdigest() != HERMES_SHA256:
+        raise ValueError('Unexpected hermes SHA-256')
+    magic, cpu, _, kind, commands = struct.unpack_from('<5I', data)
+    if (magic, cpu, kind) != (0xfeedfacf, 0x100000c, 2):
+        raise ValueError('Expected a thin arm64 Mach-O executable for hermes')
+    offset, builds = 32, []
+    for _ in range(commands):
+        cmd, size = struct.unpack_from('<II', data, offset)
+        if cmd == 0x32:  # LC_BUILD_VERSION
+            builds.append(struct.unpack_from('<II', data, offset + 8))
+        offset += size
+    if len(builds) != 1 or builds[0][0] != 2 or builds[0][1] > 17 << 16:
+        raise ValueError(f'Expected hermes to target iOS 17.0 or earlier, got {builds}')
+    print('hermes: prebuilt arm64 iOS executable, SHA-256 verified')
+
+
 def verify_package(path, contains):
     archive = data_archive(path)
     expected = {
@@ -127,7 +153,7 @@ def verify_package(path, contains):
         'Library/MobileSubstrate/DynamicLibraries/EncoreInstaller.dylib',
         'usr/bin/encore-patch', 'usr/libexec/encore-lite/widget-memory',
         'usr/libexec/encore-lite/encore-decrypt',
-        'usr/libexec/encore-lite/decrypt', 'usr/lib/encore-lite/17.0/EncoreApps16.dylib',
+        'usr/libexec/encore-lite/decrypt', 'usr/lib/encore-lite/17.0/EncoreApps16.dylib', HERMES,
     }
     overlays = {f'usr/lib/encore-lite/17.0/libswift_{name}.dylib'
                 for name in ('errno', 'signal', 'stdio')}
@@ -145,6 +171,9 @@ def verify_package(path, contains):
             if name == plist:
                 if plistlib.loads(data).get('MinimumOSVersion') != '17.0':
                     raise ValueError('Unexpected app minimum OS')
+            elif name == HERMES:
+                print('Checking', name)
+                verify_hermes(data)
             elif name in expected or data[:4].hex() in ('cffaedfe', 'cafebabe', 'cafebabf'):
                 for image in slices(data):
                     print('Checking', name)
