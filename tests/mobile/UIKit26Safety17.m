@@ -312,6 +312,15 @@ NS_ASSUME_NONNULL_END
 
 #import "../../tweak/ios17/compat/UIKitControls26.m"
 
+// Model the system class without its newer factory.
+@implementation UIColorEffect
+@end
+@interface NativeEffect17 : UIColorEffect
+@end
+@implementation NativeEffect17
++ (instancetype)effectWithColor:(id)color { return [self new]; }
+@end
+
 // Responder subclass overriding providerForDeferredMenuElement: to verify chain walk.
 NS_ASSUME_NONNULL_BEGIN
 @interface TestProviderResponder : UIResponder
@@ -328,6 +337,10 @@ static CGFloat simulateZeroDoubleStub(id self, SEL _cmd) { return 0.0; }
 
 static void checkColorEffect(void) {
     UIColor *red = [UIColor colorWithRed:0.9 green:0.2 blue:0.1 alpha:1.0];
+    IMP native = class_getMethodImplementation(object_getClass(NativeEffect17.class), @selector(effectWithColor:));
+    encoreAddClassMethodIfMissing(NativeEffect17.class, "effectWithColor:", (IMP)encoreColorEffectFactory17, "@@:@");
+    assert(native == class_getMethodImplementation(object_getClass(NativeEffect17.class), @selector(effectWithColor:)));
+    assert([[NativeEffect17 effectWithColor:red] isMemberOfClass:NativeEffect17.class]);
     UIColorEffect *effect = [UIColorEffect effectWithColor:red];
     assert([effect isKindOfClass:UIVisualEffect.class]);
     assert([effect.color isEqual:red]);

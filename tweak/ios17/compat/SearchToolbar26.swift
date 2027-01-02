@@ -181,7 +181,9 @@ private struct HostedDefaultItem17: View {
     }
 }
 
-public struct DefaultToolbarItem: ToolbarContent {
+// Construction is nonisolated in the SDK. Only the toolbar body needs
+// access to main actor UI state.
+nonisolated public struct DefaultToolbarItem: ToolbarContent {
     private let kind: ToolbarDefaultItemKind
     private let placement: ToolbarItemPlacement
 
@@ -189,8 +191,7 @@ public struct DefaultToolbarItem: ToolbarContent {
         self.kind = kind
         self.placement = placement
     }
-
-    public var body: some ToolbarContent {
+    @MainActor public var body: some ToolbarContent {
         ToolbarItem(placement: placement) { HostedDefaultItem17(kind: kind) }
     }
 }

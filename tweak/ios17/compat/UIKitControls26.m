@@ -22,21 +22,21 @@ NS_ASSUME_NONNULL_BEGIN
 
 // ---- iOS 26.1 UIColorEffect ----------------------------------------------------------------------
 
-__attribute__((visibility("default")))
+// The iOS 17 UIKit binary already owns UIColorEffect. Prefer its factory
+// and renderer, including when the implementation is inherited.
 @interface UIColorEffect : UIVisualEffect
-@property (nonatomic, copy, nullable) id color;
+@end
+@interface UIColorEffect (EncoreColorAPI)
+@property (nonatomic, readonly, nullable) id color;
 + (instancetype)effectWithColor:(nullable id)color;
+- (instancetype)initWithColor:(nullable id)color;
 @end
 
-@implementation UIColorEffect
-
+@interface EncoreColorEffect17 : UIColorEffect
+@property (nonatomic, copy, nullable) id color;
+@end
+@implementation EncoreColorEffect17
 + (BOOL)supportsSecureCoding { return YES; }
-
-+ (instancetype)effectWithColor:(nullable id)color {
-    UIColorEffect *effect = [[self alloc] init];
-    effect.color = color;
-    return effect;
-}
 
 - (void)encodeWithCoder:(NSCoder *)coder {
     [super encodeWithCoder:coder];
@@ -54,14 +54,14 @@ __attribute__((visibility("default")))
 }
 
 - (id)copyWithZone:(nullable NSZone *)zone {
-    UIColorEffect *copy = [[[self class] allocWithZone:zone] init];
+    EncoreColorEffect17 *copy = [[[self class] allocWithZone:zone] init];
     copy.color = self.color;
     return copy;
 }
 
 - (BOOL)isEqual:(nullable id)other {
     if (self == other) return YES;
-    if (![other isKindOfClass:UIColorEffect.class]) return NO;
+    if (![other isKindOfClass:EncoreColorEffect17.class]) return NO;
     UIColorEffect *o = (UIColorEffect *)other;
     return (self.color == o.color) || [self.color isEqual:o.color];
 }
@@ -71,6 +71,15 @@ __attribute__((visibility("default")))
 }
 
 @end
+
+static id encoreColorEffectFactory17(Class cls, SEL cmd, id _Nullable color) {
+    if (class_getInstanceMethod(cls, @selector(initWithColor:))) {
+        return [(UIColorEffect *)[cls alloc] initWithColor:color];
+    }
+    EncoreColorEffect17 *effect = [[EncoreColorEffect17 alloc] init];
+    effect.color = color;
+    return effect;
+}
 
 // ---- iOS 26.0 Menu System & Scene classes --------------------------------------------------------
 
@@ -739,6 +748,8 @@ static void encoreWrapNonNullGetter(Class _Nullable cls, const char *name, id _N
 }
 
 static void encoreInstallUIKitControls26Impl(void) {
+    encoreAddClassMethodIfMissing(objc_getClass("UIColorEffect"), "effectWithColor:",
+                                  (IMP)encoreColorEffectFactory17, "@@:@");
     // Non-null getter crash fixes that override UIKitSelectorTable.inc nil stubs.
     Class nav = objc_getClass("UINavigationController");
     if (nav) {

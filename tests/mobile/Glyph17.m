@@ -3,7 +3,7 @@
 
 static void addStrike(CGImageDestinationRef target, size_t width, CGFloat red) {
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef ctx = CGBitmapContextCreate(NULL, width, width / 2, 8, 0, space, kCGImageAlphaPremultipliedLast);
+    CGContextRef ctx = CGBitmapContextCreate(NULL, width, width / 2, 8, 0, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     assert(ctx);
     CGContextSetRGBFillColor(ctx, red, 0, 1 - red, 1);
     CGContextFillRect(ctx, CGRectMake(0, 0, width, width / 2));

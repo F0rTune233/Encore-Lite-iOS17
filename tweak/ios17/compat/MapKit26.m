@@ -293,12 +293,23 @@ static NSString * _Nullable EncoreSafeStringProperty(id _Nullable obj, const cha
 
 // MARK: - MKMapItemIdentifier
 
-@interface MKMapItemIdentifier : NSObject <NSCopying, NSSecureCoding>
+// iOS 17.0 already exports both MapKit classes. Keep the system classes
+// and their existing feature-annotation lookup. Only supply constructors
+// that the running OS lacks. Private subclasses own fallback storage so we
+// never read a system instance using the layout of a compatibility object.
+@interface MKMapItemIdentifier : NSObject
+@end
+@interface MKMapItemIdentifier (EncoreIdentifierAPI) <NSCopying, NSSecureCoding>
 @property (nonatomic, readonly) NSString *identifierString;
 - (nullable instancetype)initWithIdentifierString:(NSString *)string;
 @end
 
-@implementation MKMapItemIdentifier
+@interface EncoreMapIdentifier17 : MKMapItemIdentifier <NSCopying, NSSecureCoding>
+@end
+@implementation EncoreMapIdentifier17 {
+    NSString *_identifierString;
+}
+- (NSString *)identifierString { return _identifierString; }
 
 + (BOOL)supportsSecureCoding { return YES; }
 
@@ -326,9 +337,9 @@ static NSString * _Nullable EncoreSafeStringProperty(id _Nullable obj, const cha
 
 - (BOOL)isEqual:(nullable id)object {
     if (self == object) return YES;
-    if (![object isKindOfClass:[MKMapItemIdentifier class]]) return NO;
+    if (![object isKindOfClass:[EncoreMapIdentifier17 class]]) return NO;
     MKMapItemIdentifier *other = (MKMapItemIdentifier *)object;
-    return [_identifierString isEqualToString:other->_identifierString];
+    return [_identifierString isEqualToString:other.identifierString];
 }
 
 - (NSUInteger)hash {
@@ -358,17 +369,21 @@ static MKAddress * _Nullable EncoreAddressFromPlacemark(id _Nullable placemark) 
     return [[MKAddress alloc] initWithFullAddress:full shortAddress:shortAddr];
 }
 
+// Typed init messages preserve ARC's consumed receiver and retained result.
+@protocol EncoreMapInitializers17
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate;
+- (instancetype)initWithPlacemark:(id)placemark;
+@end
+
 static MKMapItem * _Nullable EncoreMapItemFromCLPlacemark(CLPlacemark *placemark) {
     Class mkPlacemarkClass = NSClassFromString(@"MKPlacemark");
     Class mkMapItemClass = NSClassFromString(@"MKMapItem");
     if (!mkPlacemarkClass || !mkMapItemClass || !placemark) return nil;
 
-    id mkPlacemark = ((id (*)(id, SEL, id))objc_msgSend)(
-        [mkPlacemarkClass alloc], sel_registerName("initWithPlacemark:"), placemark);
+    id mkPlacemark = [(id<EncoreMapInitializers17>)[mkPlacemarkClass alloc] initWithPlacemark:placemark];
     if (!mkPlacemark) return nil;
 
-    MKMapItem *item = ((id (*)(id, SEL, id))objc_msgSend)(
-        [mkMapItemClass alloc], sel_registerName("initWithPlacemark:"), mkPlacemark);
+    MKMapItem *item = (MKMapItem *)[(id<EncoreMapInitializers17>)[mkMapItemClass alloc] initWithPlacemark:mkPlacemark];
     if (!item) return nil;
 
     if (placemark.location) {
@@ -618,6 +633,8 @@ static MKMapItem * _Nullable EncoreMapItemFromCLPlacemark(CLPlacemark *placemark
 // MARK: - MKMapItemRequest (iOS 18.0)
 
 @interface MKMapItemRequest : NSObject
+@end
+@interface MKMapItemRequest (EncoreRequestAPI)
 @property (nonatomic, readonly, getter=isCancelled) BOOL cancelled;
 @property (nonatomic, readonly, getter=isLoading) BOOL loading;
 @property (nonatomic, readonly, nullable) MKMapItemIdentifier *mapItemIdentifier;
@@ -628,7 +645,10 @@ static MKMapItem * _Nullable EncoreMapItemFromCLPlacemark(CLPlacemark *placemark
 - (void)getMapItemWithCompletionHandler:(void (^)(MKMapItem * _Nullable mapItem, NSError * _Nullable error))completionHandler;
 @end
 
-@implementation MKMapItemRequest {
+@interface EncoreMapIdentifierRequest17 : MKMapItemRequest
+@end
+@implementation EncoreMapIdentifierRequest17 {
+    MKMapItemIdentifier *_mapItemIdentifier;
     BOOL _cancelled;
     BOOL _loading;
 }
@@ -640,12 +660,8 @@ static MKMapItem * _Nullable EncoreMapItemFromCLPlacemark(CLPlacemark *placemark
     return self;
 }
 
-- (instancetype)initWithMapFeatureAnnotation:(id)mapFeatureAnnotation {
-    if ((self = [super init])) {
-        _mapFeatureAnnotation = mapFeatureAnnotation;
-    }
-    return self;
-}
+- (nullable MKMapItemIdentifier *)mapItemIdentifier { return _mapItemIdentifier; }
+- (nullable id)mapFeatureAnnotation { return nil; }
 
 - (BOOL)isCancelled {
     @synchronized(self) { return _cancelled; }
@@ -678,6 +694,36 @@ static MKMapItem * _Nullable EncoreMapItemFromCLPlacemark(CLPlacemark *placemark
 }
 
 @end
+
+// These are init-family implementations. Consume the original allocation
+// and transfer the replacement to the caller with the same ARC convention.
+__attribute__((ns_returns_retained))
+static id _Nullable EncoreInitMapIdentifier17(__attribute__((ns_consumed)) id original, SEL cmd, NSString *text) {
+    return [[EncoreMapIdentifier17 alloc] initWithIdentifierString:text];
+}
+__attribute__((ns_returns_retained))
+static id EncoreInitMapRequest17(__attribute__((ns_consumed)) id original, SEL cmd, MKMapItemIdentifier *identifier) {
+    return [[EncoreMapIdentifierRequest17 alloc] initWithMapItemIdentifier:identifier];
+}
+
+// Pass through a typed feature identifier if MapKit provides one.
+static id _Nullable EncoreFeatureIdentifier17(MKMapItemRequest *request, SEL cmd) {
+    if (![request respondsToSelector:@selector(mapFeatureAnnotation)]) return nil;
+    id feature = request.mapFeatureAnnotation;
+    if (feature == request || ![feature respondsToSelector:cmd]) return nil;
+    id identifier = ((id (*)(id, SEL))objc_msgSend)(feature, cmd);
+    return [identifier isKindOfClass:MKMapItemIdentifier.class] ? identifier : nil;
+}
+
+static void EncoreAddMapMethod17(Class _Nullable cls, SEL selector, IMP method, const char *encoding) {
+    if (cls && !class_getInstanceMethod(cls, selector)) class_addMethod(cls, selector, method, encoding);
+}
+
+static void EncoreInstallMapRequests17(Class _Nullable identifier, Class _Nullable request) {
+    EncoreAddMapMethod17(identifier, @selector(initWithIdentifierString:), (IMP)EncoreInitMapIdentifier17, "@@:@");
+    EncoreAddMapMethod17(request, @selector(initWithMapItemIdentifier:), (IMP)EncoreInitMapRequest17, "@@:@");
+    EncoreAddMapMethod17(request, @selector(mapItemIdentifier), (IMP)EncoreFeatureIdentifier17, "@@:");
+}
 
 // MARK: - MKMapItemDetailViewController (iOS 18.0)
 
@@ -794,19 +840,19 @@ static MKMapItem * _Nullable EncoreMapItemFromCLPlacemark(CLPlacemark *placemark
 
 // MARK: - Runtime MKMapItem iOS 18 & 26 selectors
 
-static id _Nullable EncoreMapItemInitWithLocationAddress(id self, SEL _cmd, CLLocation *location, MKAddress * _Nullable address) {
+__attribute__((ns_returns_retained))
+static id _Nullable EncoreMapItemInitWithLocationAddress(__attribute__((ns_consumed)) id self, SEL _cmd, CLLocation *location, MKAddress * _Nullable address) {
     (void)_cmd;
     Class mkPlacemarkClass = NSClassFromString(@"MKPlacemark");
     id placemark = nil;
     if (mkPlacemarkClass && location) {
         CLLocationCoordinate2D coord = location.coordinate;
-        placemark = ((id (*)(id, SEL, CLLocationCoordinate2D))objc_msgSend)(
-            [mkPlacemarkClass alloc], sel_registerName("initWithCoordinate:"), coord);
+        placemark = [(id<EncoreMapInitializers17>)[mkPlacemarkClass alloc] initWithCoordinate:coord];
     }
     if (placemark) {
-        self = ((id (*)(id, SEL, id))objc_msgSend)(self, sel_registerName("initWithPlacemark:"), placemark);
+        self = [(id<EncoreMapInitializers17>)self initWithPlacemark:placemark];
     } else {
-        self = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("init"));
+        self = [self init];
     }
     if (!self) return nil;
     if (location) {
@@ -884,14 +930,15 @@ NS_ASSUME_NONNULL_END
 
 __attribute__((constructor)) static void EncoreInstallMapKit26Methods(void) {
     @autoreleasepool {
+        EncoreInstallMapRequests17(NSClassFromString(@"MKMapItemIdentifier"), NSClassFromString(@"MKMapItemRequest"));
         Class mapItem = NSClassFromString(@"MKMapItem");
         if (!mapItem) return;
-        // class_addMethod only attaches if the OS does not already implement the selector.
-        class_addMethod(mapItem, sel_registerName("initWithLocation:address:"), (IMP)EncoreMapItemInitWithLocationAddress, "@@:@@");
-        class_addMethod(mapItem, sel_registerName("location"), (IMP)EncoreMapItemLocation, "@@:");
-        class_addMethod(mapItem, sel_registerName("address"), (IMP)EncoreMapItemAddress, "@@:");
-        class_addMethod(mapItem, sel_registerName("addressRepresentations"), (IMP)EncoreMapItemAddressReps, "@@:");
-        class_addMethod(mapItem, sel_registerName("identifier"), (IMP)EncoreMapItemIdentifier, "@@:");
-        class_addMethod(mapItem, sel_registerName("alternateIdentifiers"), (IMP)EncoreMapItemAlternateIdentifiers, "@@:");
+        // Preserve inherited methods as well as methods defined on MKMapItem.
+        EncoreAddMapMethod17(mapItem, sel_registerName("initWithLocation:address:"), (IMP)EncoreMapItemInitWithLocationAddress, "@@:@@");
+        EncoreAddMapMethod17(mapItem, sel_registerName("location"), (IMP)EncoreMapItemLocation, "@@:");
+        EncoreAddMapMethod17(mapItem, sel_registerName("address"), (IMP)EncoreMapItemAddress, "@@:");
+        EncoreAddMapMethod17(mapItem, sel_registerName("addressRepresentations"), (IMP)EncoreMapItemAddressReps, "@@:");
+        EncoreAddMapMethod17(mapItem, sel_registerName("identifier"), (IMP)EncoreMapItemIdentifier, "@@:");
+        EncoreAddMapMethod17(mapItem, sel_registerName("alternateIdentifiers"), (IMP)EncoreMapItemAlternateIdentifiers, "@@:");
     }
 }

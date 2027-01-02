@@ -4,6 +4,22 @@
 #define ENCORE_MAPKIT_HOST_TEST 1
 #import "../../tweak/ios17/compat/MapKit26.m"
 
+// Model the 17.0 native class identities, including an existing lookup.
+@implementation MKMapItemIdentifier
+@end
+@implementation MKMapItemRequest {
+    id _feature;
+}
+- (instancetype)initWithMapFeatureAnnotation:(id)annotation {
+    if ((self = [super init])) _feature = annotation;
+    return self;
+}
+- (id)mapFeatureAnnotation { return _feature; }
+- (void)getMapItemWithCompletionHandler:(void (^)(MKMapItem * _Nullable, NSError * _Nullable))handler {
+    handler((MKMapItem *)_feature, nil);
+}
+@end
+
 // Minimal host stubs so MapKit26.m compiles and runs with only -framework Foundation.
 @implementation CLLocation {
     CLLocationCoordinate2D _coord;
@@ -177,7 +193,20 @@ int main(void) {
         }];
         assert(revCalled && rev.isCancelled && !rev.isLoading);
 
-        // 6. MKMapItemRequest honest unsupported/not-found completion
+        // Native feature requests must survive installation, including reinstallation.
+        IMP native = class_getMethodImplementation(MKMapItemRequest.class, @selector(getMapItemWithCompletionHandler:));
+        EncoreInstallMapRequests17(MKMapItemIdentifier.class, MKMapItemRequest.class);
+        assert(class_getMethodImplementation(MKMapItemRequest.class, @selector(getMapItemWithCompletionHandler:)) == native);
+        id feature = [NSObject new];
+        MKMapItemRequest *nativeReq = [[MKMapItemRequest alloc] initWithMapFeatureAnnotation:feature];
+        assert(nativeReq.mapItemIdentifier == nil && nativeReq.mapFeatureAnnotation == feature);
+        __block BOOL gotNative = NO;
+        [nativeReq getMapItemWithCompletionHandler:^(MKMapItem *item, NSError *error) {
+            gotNative = item == feature && !error;
+        }];
+        assert(gotNative);
+
+        // 6. Missing identifier lookup must report an error only on the fallback.
         MKMapItemRequest *itemReq = [[MKMapItemRequest alloc] initWithMapItemIdentifier:id1];
         assert([itemReq.mapItemIdentifier isEqual:id1] && !itemReq.isCancelled && !itemReq.isLoading);
         __block BOOL itemReqCalled = NO;

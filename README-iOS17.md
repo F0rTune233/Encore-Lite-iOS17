@@ -7,7 +7,7 @@ are included.
 
 ## Current build
 
-The RootHide workflow builds **0.5.7-ios17.0-ios26.65** for iOS 17.0. This fork ports selected
+The RootHide workflow builds **0.5.7-ios17.0-ios26.66** for iOS 17.0. This fork ports selected
 [upstream changes](docs/IOS17.md#extended-branch-and-upstream-05x) and adds glass button, menu,
 toolbar and app-lock backdrop fallbacks. Page coverage is relative to the window safe area. Verify each app lock with
 non-sensitive content before relying on it. See [glass limitations](docs/IOS17.md#liquid-glass-on-ios-170).
@@ -19,7 +19,7 @@ system alarm on 17.0 and reports this explicitly.
 
 ## Current release
 
-[v0.5.7-ios17.0-ios26.65](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.65) is
+[v0.5.7-ios17.0-ios26.66](https://github.com/F0rTune233/Encore-Lite-iOS17/releases/tag/v0.5.7-ios17.0-ios26.66) is
 the current release. It is the RootHide package `dev.px86.encore-lite17` for `iphoneos-arm64e`, built by
 [`build-encore-lite17-ios26-roothide.yml`](.github/workflows/build-encore-lite17-ios26-roothide.yml).
 The companion AppSync Unified RootHide package is
@@ -27,6 +27,15 @@ The companion AppSync Unified RootHide package is
 
 The release artifact contains the **iOS 17.0** compatibility library (`usr/lib/encore-lite/17.0`) and targets
 iOS 17.0 with RootHide (`iphoneos-arm64e`). Only iOS 17.0 is supported.
+
+## What changed in ios26.66
+
+- Keep the iOS 17.0 implementations of MKMapItemIdentifier, MKMapItemRequest and UIColorEffect.
+  New constructors are supplied only when absent. Existing map feature lookups remain native.
+  An identifier-only lookup without system support reports an error.
+- Extend MapKit address and geocoding support, UIKit menu and scene integration, Vision,
+  Metal and Swift concurrency compatibility. These additions still depend on the device's capabilities.
+- Retain the typed SwiftUI row and background registration fixes from ios26.65.
 
 ## What changed in ios26.65
 
