@@ -28,6 +28,7 @@ static BOOL nativeSubmit(id scheduler, SEL sel, BGTaskRequest *task, NSError **e
 }
 int main(void) {
     @autoreleasepool {
+        NSObject *scheduler = [NSObject new];
         nativeRegister17 = nativeRegister;
         nativeSubmit17 = nativeSubmit;
         permitted17 = @[@"sample.refresh", @"sample.sync.*", @"sample.sync.exact", @42, @"bad.*.*"];
@@ -41,19 +42,19 @@ int main(void) {
         assert(!encoreContinuedOnly17(@"unrelated", permitted17));
         __block NSInteger invoked = 0;
         EncoreLaunchTask17 handler = ^(BGTask *task) { ++invoked; };
-        for (int i = 0; i < 2; ++i) assert(!registerTask17(nil, NULL, @"sample.sync.123", nil, handler));
+        for (int i = 0; i < 2; ++i) assert(!registerTask17(scheduler, @selector(init), @"sample.sync.123", nil, handler));
         assert(!invoked && !registrations);
-        assert(registerTask17(nil, NULL, @"sample.refresh", nil, handler));
-        assert(registerTask17(nil, NULL, @"sample.sync.exact", nil, handler));
+        assert(registerTask17(scheduler, @selector(init), @"sample.refresh", nil, handler));
+        assert(registerTask17(scheduler, @selector(init), @"sample.sync.exact", nil, handler));
         assert(invoked == 2 && registrations == 2);
         NSError *error = nil;
         BGContinuedProcessingTaskRequest *request = [[BGContinuedProcessingTaskRequest alloc]
             initWithIdentifier:@"sample.sync.123" title:@"Title" subtitle:@"Progress"];
-        assert(!submitTask17(nil, NULL, request, &error));
+        assert(!submitTask17(scheduler, @selector(init), request, &error));
         assert(error.code == 1 && [error.domain isEqualToString:BGTaskSchedulerErrorDomain]);
-        assert(!submitTask17(nil, NULL, request, NULL));
+        assert(!submitTask17(scheduler, @selector(init), request, NULL));
         assert(!submissions);
-        assert(submitTask17(nil, NULL, [BGProcessingTaskRequest new], NULL));
+        assert(submitTask17(scheduler, @selector(init), [BGProcessingTaskRequest new], NULL));
         assert(submissions == 1);
         puts("Verified wildcard isolation and native background task forwarding");
     }

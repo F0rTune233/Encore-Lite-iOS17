@@ -5,6 +5,8 @@
 #import <objc/runtime.h>
 #import "ContinuedTaskPolicy17.h"
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface BGTaskRequest : NSObject <NSCopying>
 @property (readonly, copy) NSString *identifier;
 @property (copy, nullable) NSDate *earliestBeginDate;
@@ -62,7 +64,7 @@ typedef NS_OPTIONS(NSInteger, BGContinuedProcessingTaskRequestResources) {
 - (void)setTitle:(NSString *)title { _title = [title copy] ?: @""; }
 - (NSString *)subtitle { return _subtitle; }
 - (void)setSubtitle:(NSString *)subtitle { _subtitle = [subtitle copy] ?: @""; }
-- (id)copyWithZone:(NSZone *)zone {
+- (id)copyWithZone:(nullable NSZone *)zone {
     BGContinuedProcessingTaskRequest *copy = [[[self class] allocWithZone:zone] initWithIdentifier:self.identifier title:self.title subtitle:self.subtitle];
     copy.earliestBeginDate = self.earliestBeginDate;
     copy.strategy = self.strategy;
@@ -97,19 +99,19 @@ typedef NS_OPTIONS(NSInteger, BGContinuedProcessingTaskRequestResources) {
 
 extern NSErrorDomain const BGTaskSchedulerErrorDomain;
 typedef void (^EncoreLaunchTask17)(BGTask *);
-typedef BOOL (*EncoreRegister17)(id, SEL, NSString *, dispatch_queue_t, EncoreLaunchTask17);
-typedef BOOL (*EncoreSubmit17)(id, SEL, BGTaskRequest *, NSError *__autoreleasing *);
+typedef BOOL (*EncoreRegister17)(id, SEL, NSString *, dispatch_queue_t _Nullable, EncoreLaunchTask17);
+typedef BOOL (*EncoreSubmit17)(id, SEL, BGTaskRequest *, NSError * _Nullable __autoreleasing * _Nullable);
 static EncoreRegister17 nativeRegister17;
 static EncoreSubmit17 nativeSubmit17;
-static NSArray *permitted17;
+static NSArray * _Nullable permitted17;
 
-static BOOL registerTask17(id scheduler, SEL selector, NSString *identifier, dispatch_queue_t queue,
+static BOOL registerTask17(id scheduler, SEL selector, NSString *identifier, dispatch_queue_t _Nullable queue,
                            EncoreLaunchTask17 handler) {
     if (encoreContinuedOnly17(identifier, permitted17)) return NO;
     return nativeRegister17(scheduler, selector, identifier, queue, handler);
 }
 
-static BOOL submitTask17(id scheduler, SEL selector, BGTaskRequest *request, NSError *__autoreleasing *error) {
+static BOOL submitTask17(id scheduler, SEL selector, BGTaskRequest *request, NSError * _Nullable __autoreleasing * _Nullable error) {
     if (![request isKindOfClass:BGContinuedProcessingTaskRequest.class])
         return nativeSubmit17(scheduler, selector, request, error);
     // BGTaskSchedulerErrorCodeUnavailable. Never enqueue a plain processing
@@ -117,6 +119,8 @@ static BOOL submitTask17(id scheduler, SEL selector, BGTaskRequest *request, NSE
     if (error) *error = [NSError errorWithDomain:BGTaskSchedulerErrorDomain code:1 userInfo:nil];
     return NO;
 }
+
+NS_ASSUME_NONNULL_END
 
 __attribute__((constructor)) static void installContinuedTasks17(void) {
     @autoreleasepool {
